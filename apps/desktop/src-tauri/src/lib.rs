@@ -1,0 +1,216 @@
+//! Trusted desktop host (blueprint section 08). The renderer gets these narrow
+//! commands and nothing else: no filesystem, no SQL, no generic bridge.
+
+mod assets;
+mod db;
+
+use db::{HostError, NewRevision, Result};
+use rusqlite::Connection;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{ipc::Response, AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+struct Host {
+    // One serialized writer, as section 14 asks.
+    conn: Mutex<Connection>,
+    assets: PathBuf,
+    backups: PathBuf,
+}
+
+impl Host {
+    fn db<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        let mut conn = self.conn.lock().map_err(|_| HostError::Internal("database lock poisoned".into()))?;
+        f(&mut conn)
+    }
+}
+
+fn describe(grant: &str) -> String {
+    let (instance, capability) = grant.split_once(':').unwrap_or((grant, ""));
+    let what = match capability {
+        "collection.read" => "read its records",
+        "collection.write" => "add and change its records",
+        "asset.import" => "import files you pick",
+        "asset.read" => "open files you imported",
+        other => other,
+    };
+    format!("• {instance}: {what}")
+}
+
+#[tauri::command]
+async fn apps_list(host: State<'_, Host>) -> Result<Vec<db::AppSummary>> {
+    host.db(|c| db::list_apps(c))
+}
+
+#[tauri::command]
+async fn revision_head(host: State<'_, Host>, app_id: String) -> Result<Option<db::Revision>> {
+    host.db(|c| db::head(c, &app_id))
+}
+
+#[tauri::command]
+async fn revision_get(host: State<'_, Host>, id: String) -> Result<Option<db::Revision>> {
+    host.db(|c| db::get_revision(c, &id))
+}
+
+#[tauri::command]
+async fn grants_list(host: State<'_, Host>, app_id: String) -> Result<Vec<String>> {
+    host.db(|c| Ok(db::grants(c, &app_id)?.into_iter().collect()))
+}
+
+/// New grants are confirmed in a native dialog the renderer can't draw over or click
+/// for the user; then the commit re-checks the head under the lock.
+#[tauri::command]
+async fn revision_commit(
+    app: AppHandle,
+    host: State<'_, Host>,
+    revision: NewRevision,
+    expected_head_id: Option<String>,
+    grants: Vec<String>,
+) -> Result<db::Revision> {
+    let pending = host.db(|c| db::pending_grants(c, &revision.app_id, &grants))?;
+    let mut approved = BTreeSet::new();
+    if !pending.is_empty() {
+        let lines: Vec<String> = pending.iter().map(|g| describe(g)).collect();
+        let yes = app
+            .dialog()
+            .message(format!("{} wants to:\n\n{}", revision.app_id, lines.join("\n")))
+            .title("Allow access?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Don't allow".into()))
+            .blocking_show();
+        if !yes {
+            return Err(HostError::GrantDenied(pending.join(", ")));
+        }
+        approved.extend(pending);
+    }
+    host.db(|c| db::commit_revision(c, &revision, expected_head_id.as_deref(), &grants, &approved))
+}
+
+#[tauri::command]
+async fn records_list(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String) -> Result<Vec<db::Record>> {
+    host.db(|c| {
+        db::authorize(c, &app_id, &instance_id, "collection.read", Some(&collection_id))?;
+        db::list_records(c, &collection_id)
+    })
+}
+
+#[tauri::command]
+async fn record_create(
+    host: State<'_, Host>,
+    app_id: String,
+    instance_id: String,
+    collection_id: String,
+    schema: String,
+    values: serde_json::Value,
+) -> Result<db::Record> {
+    host.db(|c| {
+        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
+        db::create_record(c, &collection_id, &schema, &values)
+    })
+}
+
+#[tauri::command]
+async fn record_update(
+    host: State<'_, Host>,
+    app_id: String,
+    instance_id: String,
+    collection_id: String,
+    id: String,
+    values: serde_json::Value,
+    version: i64,
+) -> Result<db::Record> {
+    host.db(|c| {
+        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
+        db::update_record(c, &collection_id, &id, &values, version)
+    })
+}
+
+#[tauri::command]
+async fn record_delete(
+    host: State<'_, Host>,
+    app_id: String,
+    instance_id: String,
+    collection_id: String,
+    id: String,
+    version: i64,
+) -> Result<()> {
+    host.db(|c| {
+        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
+        db::delete_record(c, &collection_id, &id, version)
+    })
+}
+
+/// The host opens the picker itself, so the renderer never hands it a path.
+#[tauri::command]
+async fn sources_import(
+    app: AppHandle,
+    host: State<'_, Host>,
+    app_id: String,
+    instance_id: String,
+    collection_id: String,
+) -> Result<assets::ImportReport> {
+    host.db(|c| {
+        db::authorize(c, &app_id, &instance_id, "asset.import", None)?;
+        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))
+    })?;
+    let picked = app.dialog().file().set_title("Import PDFs").add_filter("PDF", &["pdf"]).blocking_pick_files();
+    let Some(picked) = picked else {
+        return Ok(assets::ImportReport { records: vec![], rejected: vec![] });
+    };
+    let paths = picked
+        .into_iter()
+        .map(|p| p.into_path().map_err(|e| HostError::Invalid(format!("unusable file selection: {e}"))))
+        .collect::<Result<Vec<_>>>()?;
+    host.db(|c| assets::import_sources(c, &host.assets, &collection_id, &paths))
+}
+
+#[tauri::command]
+async fn asset_read(host: State<'_, Host>, app_id: String, instance_id: String, asset_id: String) -> Result<Response> {
+    let bytes = host.db(|c| {
+        db::authorize(c, &app_id, &instance_id, "asset.read", None)?;
+        assets::read_asset(c, &host.assets, &asset_id)
+    })?;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+async fn backup_create(host: State<'_, Host>) -> Result<assets::BackupReport> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| HostError::Internal(e.to_string()))?
+        .as_secs();
+    let dest = host.backups.join(stamp.to_string());
+    host.db(|c| assets::backup(c, &host.assets, &dest))
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let assets = data.join("assets");
+            let backups = data.join("backups");
+            std::fs::create_dir_all(&assets)?;
+            std::fs::create_dir_all(&backups)?;
+            let conn = db::open(&data.join("matter.sqlite"))?;
+            app.manage(Host { conn: Mutex::new(conn), assets, backups });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            apps_list,
+            revision_head,
+            revision_get,
+            grants_list,
+            revision_commit,
+            records_list,
+            record_create,
+            record_update,
+            record_delete,
+            sources_import,
+            asset_read,
+            backup_create,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Matter");
+}
