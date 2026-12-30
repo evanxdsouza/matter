@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { validateGraph } from "@matter/protocol";
 import { createApp, createBus, type Revision } from "@matter/runtime";
 import { createBackup, errorText, isHostError, revisionStore, scopedHost } from "./host";
@@ -32,7 +32,9 @@ export const App = () => {
       if (!head) {
         // First run: the host shows a native "Allow access?" dialog for the kit's grants.
         const created = await createApp(revisionStore, packages, researchKit(), researchGrants);
-        if (!created.ok) return setBoot({ state: "broken", error: created.diagnostics.map((d) => d.message).join("; ") });
+        // Losing a creation race is fine: someone else made it, so read theirs.
+        const raced = !created.ok && created.diagnostics.every((d) => d.code === "APP_EXISTS");
+        if (!created.ok && !raced) return setBoot({ state: "broken", error: created.diagnostics.map((d) => d.message).join("; ") });
         head = await revisionStore.head(RESEARCH_APP);
       }
       if (!head) return setBoot({ state: "broken", error: "the workspace was created but can't be read back" });
@@ -48,7 +50,13 @@ export const App = () => {
     }
   }, []);
 
-  useEffect(() => void start(), [start]);
+  // StrictMode runs effects twice in dev; one first-run setup means one Allow dialog.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void start();
+  }, [start]);
 
   if (boot.state === "loading") return <main className="splash"><p className="muted">Opening your workspace…</p></main>;
   if (boot.state === "declined") {
