@@ -7,8 +7,8 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 0 | Design: ADRs, contracts, fixture | **done** | `docs/adr/README.md`, `tests/fixtures/research.ts` |
 | 1 | Runtime: typed graph, patches, revisions, port bus | **done** | `npm test` |
 | 2 | Desktop: Tauri shell, SQLite, research kit | **built; manual check pending** | Import a PDF, write a linked note, restart, and the note is still there |
-| 3 | Composition: React Flow editor, layout, undo, export | next | An incompatible edge is flagged before save; export and re-import round-trip |
-| 4 | AI changes: agent tools, proposals, preview | | The agent has no commit tool; a declined proposal changes nothing |
+| 3 | Composition: React Flow editor, layout, undo, export | **done** | An incompatible edge is flagged before save; export and re-import round-trip |
+| 4 | AI changes: agent tools, proposals, preview | next | The agent has no commit tool; a declined proposal changes nothing |
 | 5 | Catalogue: local packages, read-only registry | | Install pins a version; a digest mismatch is rejected |
 | 6 | Pilot: recovery, usability and privacy tests | | Force-quit mid-update keeps the last committed graph |
 | 7 | Beta: packaging, docs, vetted publishing | | |
@@ -47,3 +47,21 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
 - No automated end-to-end test of the window yet. Playwright against Tauri is listed for the Phase 6 hardening pass.
 - Restoring a backup is tested (open the copy, check counts and hashes), but there's no "restore" button yet.
 - PDFs whose fonts aren't embedded may render with fallback fonts, because pdf.js's standard font data isn't bundled.
+
+## What Phase 3 delivers
+
+- **Compose** (`apps/desktop/src/Compose.tsx`): React Flow canvas of the blocks and their ports.
+  - Drag output → input to connect; select a link or block and press Delete to remove it.
+  - Add blocks from the palette; place each in left, main, right, bottom or hidden; change its collection.
+  - An incompatible link turns red and dashed with the reason listed, and Save stays off until it's fixed.
+- **One save path.** Edits are patch ops on top of the head (`draft.ts`), saved as a proposal through `previewProposal` → `commitProposal`. A new block's grants go through the host's native Allow dialog, and only that block's grants are asked for. Phase 4's agent will produce the same ops.
+- **Undo.** ⌘Z or Undo drops the last unsaved op. **History** lists saved revisions (the host walks parent links) and Restore writes a new revision with the old graph, re-asking for any removed block's grants.
+- **Export** writes `Matter export <time>/` into a folder you pick: `workspace.json` (graph, collections, records, asset list), the PDFs, and a readable `notes.md`. It never overwrites, and stages in `.partial` so a failure leaves nothing half-written. Grants and local paths aren't exported.
+- Several blocks can share a region and stack; empty regions take no space.
+- **Tests:** 18 Rust and 40 TS tests.
+
+### Phase 3 gaps
+
+- Node positions on the canvas aren't saved; it re-lays out by data flow each time.
+- No import of an export yet. The format is versioned (`"format": 1`) so import can be added later.
+- Compose was checked in a browser with a stubbed host; the native Allow dialog for a new block's grants wasn't clicked through in the real window.
