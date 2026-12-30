@@ -32,21 +32,21 @@ describe("commitProposal", () => {
     const p = citationProposal();
     const preview = await previewProposal(store, packages, p);
     expect(preview).toMatchObject({ ok: true, newGrants: ["cite:collection.read"] });
-    expect(store.head("research-01")!.graph.revision).toBe(1); // preview never mutates
+    expect((await store.head("research-01"))!.graph.revision).toBe(1); // preview never mutates
 
     const r = await commitProposal(store, packages, p, await approve(p));
     expect(r.ok).toBe(true);
-    const head = store.head("research-01")!;
+    const head = (await store.head("research-01"))!;
     expect(head.graph.revision).toBe(2);
     expect(head.graph.instances.cite).toBeDefined();
-    expect(store.grants("research-01").has("cite:collection.read")).toBe(true);
+    expect((await store.grants("research-01")).has("cite:collection.read")).toBe(true);
   });
 
   it("rejects a stale proposal and leaves the app unchanged", async () => {
-    const before = store.head("research-01");
+    const before = (await store.head("research-01"));
     const r = await commitProposal(store, packages, citationProposal(7), await approve(citationProposal(7)));
     expect(codes(r)).toEqual(["REVISION_CONFLICT"]);
-    expect(store.head("research-01")).toEqual(before);
+    expect((await store.head("research-01"))).toEqual(before);
   });
 
   it("lets only the first of two proposals on the same base win", async () => {
@@ -76,22 +76,22 @@ describe("commitProposal", () => {
   it("rejects a patch that produces an invalid graph, with no partial change", async () => {
     const p: Proposal = { ...citationProposal(), ops: [{ op: "connect", from: "sources.selected", to: "notes.nope" }], requestedGrants: [] };
     expect(codes(await commitProposal(store, packages, p, await approve(p)))).toContain("PORT_UNKNOWN");
-    expect(store.head("research-01")!.graph.revision).toBe(1);
+    expect((await store.head("research-01"))!.graph.revision).toBe(1);
   });
 });
 
 describe("rollback", () => {
   it("restores an old graph as a new revision and drops grants for removed blocks", async () => {
-    const first = store.head("research-01")!;
+    const first = (await store.head("research-01"))!;
     const p = citationProposal();
     await commitProposal(store, packages, p, await approve(p));
 
     const r = await rollback(store, packages, "research-01", first.id);
     expect(r.ok).toBe(true);
-    const head = store.head("research-01")!;
+    const head = (await store.head("research-01"))!;
     expect(head.graph.revision).toBe(3);
     expect(head.graph.instances.cite).toBeUndefined();
-    expect(store.grants("research-01").has("cite:collection.read")).toBe(false);
+    expect((await store.grants("research-01")).has("cite:collection.read")).toBe(false);
     expect(store.history("research-01").map((x) => x.graph.revision)).toEqual([3, 2, 1]);
   });
 });

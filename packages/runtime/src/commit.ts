@@ -43,8 +43,8 @@ const checkGrants = (graph: Graph, required: { instance: string; capability: str
   return { diagnostics, missing, grants: new Set([...kept, ...missing]) };
 };
 
-const build = (store: RevisionStore, packages: PackageIndex, p: Proposal) => {
-  const head = store.head(p.appId);
+const build = async (store: RevisionStore, packages: PackageIndex, p: Proposal) => {
+  const head = await store.head(p.appId);
   if (!head) return { diagnostics: [error("APP_NOT_FOUND", `no app ${p.appId}`)] };
   if (head.graph.revision !== p.baseRevision) {
     return {
@@ -56,14 +56,14 @@ const build = (store: RevisionStore, packages: PackageIndex, p: Proposal) => {
   if (!patched.ok) return { head, diagnostics: patched.diagnostics };
   const graph = { ...patched.graph, revision: head.graph.revision + 1 };
   const v = validateGraph(graph, packages);
-  const grants = checkGrants(graph, v.required, store.grants(p.appId), p.requestedGrants);
+  const grants = checkGrants(graph, v.required, await store.grants(p.appId), p.requestedGrants);
   return { head, graph, grants, diagnostics: [...v.diagnostics, ...grants.diagnostics] };
 };
 
 const hasErrors = (ds: Diagnostic[]) => ds.some((d) => d.severity === "error");
 
 export const previewProposal = async (store: RevisionStore, packages: PackageIndex, p: Proposal): Promise<Preview> => {
-  const b = build(store, packages, p);
+  const b = await build(store, packages, p);
   return {
     ok: !hasErrors(b.diagnostics),
     diagnostics: b.diagnostics,
@@ -92,7 +92,7 @@ const writeRevision = async (
     createdAt: new Date().toISOString(),
   };
   try {
-    store.commit(revision, head.id, grants);
+    await store.commit(revision, head.id, grants);
   } catch (e) {
     if (e instanceof RevisionConflict) return { ok: false, diagnostics: [error(e.code, e.message)] };
     throw e;
@@ -110,7 +110,7 @@ export const commitProposal = async (
   if ((await digest(p)) !== approval.proposalDigest) {
     return { ok: false, diagnostics: [error("APPROVAL_MISMATCH", "proposal changed after approval")] };
   }
-  const b = build(store, packages, p);
+  const b = await build(store, packages, p);
   if (hasErrors(b.diagnostics) || !b.head || !b.graph || !b.grants) return { ok: false, diagnostics: b.diagnostics };
   return writeRevision(store, b.head, b.graph, b.grants.grants, "user", p.reason);
 };
@@ -134,7 +134,7 @@ export const createApp = async (store: RevisionStore, packages: PackageIndex, gr
     createdAt: new Date().toISOString(),
   };
   try {
-    store.commit(revision, null, grants.grants);
+    await store.commit(revision, null, grants.grants);
   } catch (e) {
     if (e instanceof RevisionConflict) return { ok: false as const, diagnostics: [error("APP_EXISTS", `${graph.appId} already exists`)] };
     throw e;
@@ -151,14 +151,14 @@ export const rollback = async (
   toRevisionId: string,
   approvedGrants: Grant[] = [],
 ): Promise<CommitResult> => {
-  const head = store.head(appId);
-  const target = store.get(toRevisionId);
+  const head = await store.head(appId);
+  const target = await store.get(toRevisionId);
   if (!head || !target || target.appId !== appId) {
     return { ok: false, diagnostics: [error("REVISION_NOT_FOUND", `no revision ${toRevisionId} for ${appId}`)] };
   }
   const graph = { ...target.graph, revision: head.graph.revision + 1 };
   const v = validateGraph(graph, packages);
-  const grants = checkGrants(graph, v.required, store.grants(appId), approvedGrants);
+  const grants = checkGrants(graph, v.required, await store.grants(appId), approvedGrants);
   const diagnostics = [...v.diagnostics, ...grants.diagnostics];
   if (hasErrors(diagnostics)) return { ok: false, diagnostics };
   return writeRevision(store, head, graph, grants.grants, "user", `rollback to revision ${target.graph.revision}`);

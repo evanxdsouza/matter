@@ -19,11 +19,12 @@ export class RevisionConflict extends Error {
 }
 
 export interface RevisionStore {
-  head(appId: string): Revision | undefined;
-  get(id: string): Revision | undefined;
-  grants(appId: string): ReadonlySet<Grant>;
-  // Atomic compare-and-set: throws RevisionConflict unless the head is still `expectedHeadId`.
-  commit(revision: Revision, expectedHeadId: string | null, grants: ReadonlySet<Grant>): void;
+  head(appId: string): Promise<Revision | undefined>;
+  get(id: string): Promise<Revision | undefined>;
+  grants(appId: string): Promise<ReadonlySet<Grant>>;
+  // Atomic compare-and-set: rejects with RevisionConflict unless the head is still `expectedHeadId`.
+  // The store may also refuse new grants (the desktop host asks the user natively).
+  commit(revision: Revision, expectedHeadId: string | null, grants: ReadonlySet<Grant>): Promise<void>;
 }
 
 // shortcut: in-memory only; the SQLite store behind Tauri IPC replaces it in Phase 2.
@@ -32,28 +33,31 @@ export class MemoryRevisionStore implements RevisionStore {
   private heads = new Map<string, string>();
   private grantSets = new Map<string, ReadonlySet<Grant>>();
 
-  head(appId: string) {
+  async head(appId: string) {
     const id = this.heads.get(appId);
     return id ? this.get(id) : undefined;
   }
 
   // Clones so callers can't mutate committed history.
-  get(id: string) {
+  async get(id: string) {
     const r = this.revisions.get(id);
     return r && structuredClone(r);
   }
 
-  grants(appId: string) {
+  async grants(appId: string) {
     return this.grantSets.get(appId) ?? new Set<Grant>();
   }
 
   history(appId: string): Revision[] {
     const out: Revision[] = [];
-    for (let r = this.head(appId); r; r = r.parentId ? this.revisions.get(r.parentId) : undefined) out.push(r);
+    const id = this.heads.get(appId);
+    for (let r = id ? this.revisions.get(id) : undefined; r; r = r.parentId ? this.revisions.get(r.parentId) : undefined) {
+      out.push(structuredClone(r));
+    }
     return out;
   }
 
-  commit(revision: Revision, expectedHeadId: string | null, grants: ReadonlySet<Grant>) {
+  async commit(revision: Revision, expectedHeadId: string | null, grants: ReadonlySet<Grant>) {
     if ((this.heads.get(revision.appId) ?? null) !== expectedHeadId) {
       throw new RevisionConflict(`head of ${revision.appId} moved; expected ${expectedHeadId}`);
     }
