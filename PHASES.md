@@ -39,7 +39,7 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
   - `assets.rs`: the host opens the file picker itself. Imports are checked for PDF magic bytes and a 200 MB cap enforced while copying, hashed with SHA-256, written to a temp file and renamed into place. The same file twice is de-duplicated, and the user's original is never touched.
   - Backups are `VACUUM INTO` snapshots plus an asset-hash manifest. Each one is re-opened and every blob re-hashed before it counts as done.
 - **Research kit** (`apps/desktop/src`): Sources, Reader (pdf.js with a selectable text layer), Notes and Tasks, wired through the port bus. Picking a source opens it in the Reader. Selecting text quotes it into a note linked to the source and page. A crashing block falls back to a card and its data is untouched.
-- **Tests:** 16 Rust tests (CAS, denied access, schema checks, import refusals, path escape, backup restore and tamper detection) and 30 TS tests.
+- **Tests:** 16 Rust tests (CAS, denied access, schema checks, import refusals, path escape, backup restore and tamper detection) and 28 TS tests.
 
 ## Not covered yet
 
