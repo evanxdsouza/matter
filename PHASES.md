@@ -5,9 +5,9 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | # | Phase | Status | Exit check |
 |---|-------|--------|------------|
 | 0 | Design: ADRs, contracts, fixture | **done** | `docs/adr/README.md`, `tests/fixtures/research.ts` |
-| 1 | Runtime: typed graph, patches, revisions | **done (in-memory)** | `npm test`: 21 tests |
-| 2 | Desktop: Tauri shell, SQLite, research kit | next | Import a PDF, write a linked note, restart, and the note is still there |
-| 3 | Composition: React Flow editor, layout, undo, export | | An incompatible edge is flagged before save; export and re-import round-trip |
+| 1 | Runtime: typed graph, patches, revisions, port bus | **done** | `npm test` |
+| 2 | Desktop: Tauri shell, SQLite, research kit | **built; manual check pending** | Import a PDF, write a linked note, restart, and the note is still there |
+| 3 | Composition: React Flow editor, layout, undo, export | next | An incompatible edge is flagged before save; export and re-import round-trip |
 | 4 | AI changes: agent tools, proposals, preview | | The agent has no commit tool; a declined proposal changes nothing |
 | 5 | Catalogue: local packages, read-only registry | | Install pins a version; a digest mismatch is rejected |
 | 6 | Pilot: recovery, usability and privacy tests | | Force-quit mid-update keeps the last committed graph |
@@ -28,10 +28,22 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 - **Collections and records** (CRUD with optimistic versions), plus resource-scoped grants such as `sources-db:read`. For now a grant is `instance:capability`.
 - **Instance lifecycle and the event broker** (section 13). These need real blocks to mount, so they arrive with the research kit.
 
-## Phase 2 plan (W03–W06)
+## What Phase 2 delivers
 
-1. Scaffold `apps/desktop` with Tauri v2, React and TypeScript. Rust and Cargo are already installed.
-2. Rust host: one SQLite file per profile, the section-14 tables, and a single writer. IPC commands are narrow: `revision.commit`, `record.*` and `asset.import`. There is no generic bridge.
-3. Content-addressed asset import through the native file picker (SHA-256, temp file, then atomic rename).
-4. Built-in blocks Sources, PDF viewer, Notes and Tasks, wired into the research kit graph from the fixture.
-5. Tests: denied-IPC cases, restart persistence, and backup/restore with the record count checked.
+Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/Application Support/dev.matter.desktop/`.
+
+- **Rust host** (`apps/desktop/src-tauri/src`) owns every write. The renderer gets 12 narrow commands and no filesystem or SQL access.
+  - `db.rs`: one SQLite file and one writer, holding the section-14 tables. Revision commits are compare-and-set, and the host refuses commits authored by `agent`. Records use optimistic versions and are checked against the curated schemas (`matter.source@1`, `note@1`, `task@1`); unknown schemas are refused.
+  - `authorize` runs on every data call. It checks that the calling instance is in the head graph, holds `instance:capability`, and that the collection matches the one its config is bound to.
+  - New grants are approved in a **native** dialog, which the renderer can't draw over or click.
+  - `assets.rs`: the host opens the file picker itself. Imports are checked for PDF magic bytes and a 200 MB cap enforced while copying, hashed with SHA-256, written to a temp file and renamed into place. The same file twice is de-duplicated, and the user's original is never touched.
+  - Backups are `VACUUM INTO` snapshots plus an asset-hash manifest. Each one is re-opened and every blob re-hashed before it counts as done.
+- **Research kit** (`apps/desktop/src`): Sources, Reader (pdf.js with a selectable text layer), Notes and Tasks, wired through the port bus. Picking a source opens it in the Reader. Selecting text quotes it into a note linked to the source and page. A crashing block falls back to a card and its data is untouched.
+- **Tests:** 16 Rust tests (CAS, denied access, schema checks, import refusals, path escape, backup restore and tamper detection) and 30 TS tests.
+
+## Not covered yet
+
+- The renderer is trusted. Every v1 block is first-party code in one webview, so host checks are defence in depth, not isolation. Real isolation arrives with third-party code (L3, gated).
+- No automated end-to-end test of the window yet. Playwright against Tauri is listed for the Phase 6 hardening pass.
+- Restoring a backup is tested (open the copy, check counts and hashes), but there's no "restore" button yet.
+- PDFs whose fonts aren't embedded may render with fallback fonts, because pdf.js's standard font data isn't bundled.
