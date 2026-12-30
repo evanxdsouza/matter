@@ -564,6 +564,21 @@ fn stale_or_missing(conn: &Connection, collection: &str, id: &str, version: i64)
     })
 }
 
+/// Newest first, following parent links from the head so abandoned branches never show.
+pub fn history(conn: &Connection, app_id: &str, limit: usize) -> Result<Vec<Revision>> {
+    let mut stmt = conn.prepare(&format!(
+        "WITH RECURSIVE chain(id, depth) AS (
+           SELECT head_revision_id, 0 FROM apps WHERE id = ?1 AND workspace_id = ?2
+           UNION ALL
+           SELECT r.parent_id, c.depth + 1 FROM revisions r JOIN chain c ON r.id = c.id
+           WHERE r.parent_id IS NOT NULL AND c.depth + 1 < ?3
+         )
+         SELECT {REVISION_COLS} FROM revisions JOIN chain USING (id) ORDER BY chain.depth"
+    ))?;
+    let rows = stmt.query_map(params![app_id, WORKSPACE, limit as i64], row_to_revision)?;
+    rows.map(|r| parse_revision(r?)).collect()
+}
+
 pub fn count_records(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("SELECT count(*) FROM records WHERE workspace_id = ?1", [WORKSPACE], |r| r.get(0))?)
 }
@@ -711,6 +726,17 @@ mod tests {
         create_record(&mut c, "notes", "matter.note@1", &json!({ "content": "hi" })).unwrap();
         let err = create_record(&mut c, "notes", "matter.task@1", &json!({ "title": "x", "status": "todo" })).unwrap_err();
         assert_eq!(err.code(), "INVALID");
+    }
+
+    #[test]
+    fn history_walks_back_from_the_head() {
+        let mut c = seeded();
+        commit_revision(&mut c, &rev("r2", Some("r1"), 2), Some("r1"), &[], &BTreeSet::new()).unwrap();
+        commit_revision(&mut c, &rev("r3", Some("r2"), 3), Some("r2"), &[], &BTreeSet::new()).unwrap();
+        let ids: Vec<_> = history(&c, "research", 50).unwrap().into_iter().map(|r| r.id).collect();
+        assert_eq!(ids, ["r3", "r2", "r1"]);
+        assert_eq!(history(&c, "research", 2).unwrap().len(), 2);
+        assert!(history(&c, "nope", 50).unwrap().is_empty());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 mod assets;
 mod db;
+mod export;
 
 use db::{HostError, NewRevision, Result};
 use rusqlite::Connection;
@@ -51,6 +52,26 @@ async fn revision_head(host: State<'_, Host>, app_id: String) -> Result<Option<d
 #[tauri::command]
 async fn revision_get(host: State<'_, Host>, id: String) -> Result<Option<db::Revision>> {
     host.db(|c| db::get_revision(c, &id))
+}
+
+#[tauri::command]
+async fn revision_history(host: State<'_, Host>, app_id: String) -> Result<Vec<db::Revision>> {
+    host.db(|c| db::history(c, &app_id, 100))
+}
+
+/// The user picks a parent folder natively; the export goes into a new folder inside it.
+#[tauri::command]
+async fn workspace_export(app: AppHandle, host: State<'_, Host>, app_id: String) -> Result<Option<export::ExportReport>> {
+    let Some(parent) = app.dialog().file().set_title("Export workspace to…").blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let parent = parent.into_path().map_err(|e| HostError::Invalid(format!("unusable folder: {e}")))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| HostError::Internal(e.to_string()))?
+        .as_secs();
+    let dest = parent.join(format!("Matter export {stamp}"));
+    host.db(|c| export::export_workspace(c, &host.assets, &app_id, &dest)).map(Some)
 }
 
 #[tauri::command]
@@ -201,6 +222,8 @@ pub fn run() {
             apps_list,
             revision_head,
             revision_get,
+            revision_history,
+            workspace_export,
             grants_list,
             revision_commit,
             records_list,
