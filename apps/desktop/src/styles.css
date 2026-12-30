@@ -61,14 +61,13 @@ textarea { resize: vertical; }
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(260px, 340px);
-  grid-template-rows: minmax(0, 1fr) minmax(150px, 30%);
-  grid-template-areas: "left main right" "left bottom right";
   gap: 1px;
   background: var(--line);
   min-height: 0;
 }
-.region { background: var(--paper); min-height: 0; min-width: 0; display: flex; }
+.region { background: var(--paper); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.slot { flex: 1; min-height: 0; display: flex; }
+.slot + .slot { border-top: 1px solid var(--line); }
 .region-left { grid-area: left; }
 .region-main { grid-area: main; }
 .region-right { grid-area: right; }
@@ -124,3 +123,42 @@ blockquote { margin: 0; padding: 4px 10px; border-left: 3px solid var(--accent);
 .textLayer br::selection { background: transparent; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+select { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; background: var(--paper); }
+
+.tabs { display: grid; gap: 2px; margin-top: 18px; }
+.rail .tab { background: transparent; color: inherit; border: 0; text-align: left; padding: 6px 8px; }
+.rail .tab.on { background: #23463c; }
+.rail .tab:hover:not(.on) { background: #1b372f; }
+
+.compose { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.compose-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.compose-bar .muted { margin-right: auto; }
+.compose-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 0; }
+.flow { min-height: 0; }
+.inspector { border-left: 1px solid var(--line); background: var(--paper); padding: 12px 14px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.inspector h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0; }
+.inspect { display: grid; gap: 10px; }
+.inspect label, .inspect form { display: grid; gap: 4px; }
+.inspect form button { justify-self: start; }
+.problems { background: #fdecea; border: 1px solid #f1c3bc; border-radius: var(--radius); padding: 8px 10px; color: var(--danger); }
+.problems ul { margin: 4px 0 0; padding-left: 18px; }
+.palette { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.palette button { width: 100%; text-align: left; display: grid; gap: 2px; }
+
+.flow-block { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); min-width: 200px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.08); }
+.flow-block.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.flow-block.missing { border-style: dashed; }
+.flow-head { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.flow-ports { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 6px 0; font-size: 12px; }
+.flow-ports ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; }
+.flow-ports li { position: relative; padding: 0 12px; }
+.flow-ports .out { text-align: right; }
+.react-flow__handle { width: 9px; height: 9px; background: var(--accent); }
+.react-flow__edge.bad .react-flow__edge-path { stroke: var(--danger); stroke-dasharray: 5 4; }
+.react-flow__edge.selected .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.5; }
+
+.history { padding: 24px 28px; overflow: auto; display: grid; gap: 12px; align-content: start; max-width: 760px; }
+.revisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.revisions li { background: var(--paper); display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; }

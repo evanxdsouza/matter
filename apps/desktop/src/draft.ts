@@ -1,0 +1,71 @@
+// The editor's model: a draft is the live head plus a list of patch ops. Saving goes through
+// the same preview → approve → commit path an AI proposal will (blueprint sections 19–20).
+import { validateGraph, type Diagnostic, type Graph, type PackageIndex } from "@matter/protocol";
+import { applyPatch, commitProposal, previewProposal, rollback, type PatchOp, type Revision, type RevisionStore } from "@matter/runtime";
+
+export const draftOf = (head: Graph, ops: readonly PatchOp[], packages: PackageIndex) => {
+  const patched = applyPatch(head, ops);
+  if (!patched.ok) return { graph: head, diagnostics: patched.diagnostics, badEdges: new Set<number>() };
+  const v = validateGraph(patched.graph, packages);
+  const badEdges = new Set(
+    v.diagnostics.flatMap((d) => {
+      const m = d.severity === "error" && d.path?.match(/^\/edges\/(\d+)/);
+      return m ? [Number(m[1])] : [];
+    }),
+  );
+  return { graph: patched.graph, diagnostics: v.diagnostics, badEdges };
+};
+
+// Columns by longest path from a source, so data flows left to right.
+export const autoLayout = (graph: Graph) => {
+  const ids = Object.keys(graph.instances);
+  const depth = new Map(ids.map((id) => [id, 0]));
+  for (let pass = 0; pass < ids.length; pass++) {
+    for (const e of graph.edges) {
+      const d = (depth.get(e.from.instance) ?? 0) + 1;
+      if (depth.has(e.to.instance) && d > depth.get(e.to.instance)! && d < ids.length) depth.set(e.to.instance, d);
+    }
+  }
+  const rows = new Map<number, number>();
+  return new Map(
+    ids.map((id) => {
+      const col = depth.get(id)!;
+      const row = rows.get(col) ?? 0;
+      rows.set(col, row + 1);
+      return [id, { x: col * 300, y: row * 190 }] as const;
+    }),
+  );
+};
+
+export const freshId = (graph: Graph, base: string) => {
+  if (!graph.instances[base]) return base;
+  let n = 2;
+  while (graph.instances[`${base}${n}`]) n++;
+  return `${base}${n}`;
+};
+
+const plain = (ds: Diagnostic[]) => ds.filter((d) => d.severity === "error").map((d) => d.message).join("; ");
+
+export type SaveResult = { ok: true; revision: Revision } | { ok: false; error: string };
+
+// Asks only for grants the new graph needs and doesn't hold; the host's native dialog does the asking.
+export const saveDraft = async (store: RevisionStore, packages: PackageIndex, head: Revision, ops: PatchOp[], reason: string): Promise<SaveResult> => {
+  const base = { proposalId: crypto.randomUUID(), appId: head.appId, baseRevision: head.graph.revision, reason, ops };
+  const first = await previewProposal(store, packages, { ...base, requestedGrants: [] });
+  const proposal = { ...base, requestedGrants: first.newGrants };
+  const preview = await previewProposal(store, packages, proposal);
+  if (!preview.ok) return { ok: false, error: plain(preview.diagnostics) };
+  const done = await commitProposal(store, packages, proposal, { proposalDigest: preview.proposalDigest });
+  return done.ok ? done : { ok: false, error: plain(done.diagnostics) };
+};
+
+export const restoreRevision = async (store: RevisionStore, packages: PackageIndex, appId: string, target: Revision): Promise<SaveResult> => {
+  const needed = validateGraph(target.graph, packages).required.map((r) => `${r.instance}:${r.capability}`);
+  const done = await rollback(store, packages, appId, target.id, needed);
+  return done.ok ? done : { ok: false, error: plain(done.diagnostics) };
+};
+
+// Default config for a new block: copy the one the starter kit uses for that package, so a
+// second Notes block shares the notes collection instead of failing validation.
+export const defaultConfig = (kit: Graph, pkg: string) =>
+  structuredClone(Object.values(kit.instances).find((i) => i.package === pkg)?.config);

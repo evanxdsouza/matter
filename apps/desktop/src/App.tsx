@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { validateGraph } from "@matter/protocol";
 import { createApp, createBus, type Revision } from "@matter/runtime";
-import { createBackup, errorText, isHostError, revisionStore, scopedHost } from "./host";
+import { createBackup, errorText, exportWorkspace, isHostError, revisionStore, scopedHost } from "./host";
 import { packages, RESEARCH_APP, researchGrants, researchKit } from "./kit";
 import { BlockBoundary, Panel, type BlockProps } from "./blocks/shared";
 import { Sources } from "./blocks/Sources";
 import { PdfViewer } from "./blocks/PdfViewer";
 import { Notes } from "./blocks/Notes";
 import { Tasks } from "./blocks/Tasks";
+import { Compose } from "./Compose";
+import { History } from "./History";
+import { gridFor, panelsByRegion, REGIONS } from "./layout";
 
 const handlers = new Map<string, ComponentType<BlockProps>>([
   ["sources", Sources],
@@ -78,30 +81,51 @@ export const App = () => {
       </main>
     );
   }
-  return <Workspace revision={boot.revision} />;
+  return <Workspace revision={boot.revision} onChanged={(revision) => setBoot({ state: "ready", revision })} />;
 };
 
-const Workspace = ({ revision }: { revision: Revision }) => {
+type Mode = "app" | "compose" | "history";
+
+const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r: Revision) => void }) => {
   const { graph } = revision;
   const bus = useMemo(() => createBus(graph, packages), [graph]);
   const hosts = useMemo(
     () => new Map(Object.keys(graph.instances).map((id) => [id, scopedHost(graph.appId, id)] as const)),
     [graph],
   );
+  const regions = useMemo(() => panelsByRegion(graph), [graph]);
+  const [mode, setMode] = useState<Mode>("app");
   const [status, setStatus] = useState<string | null>(null);
-  const [backingUp, setBackingUp] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const backup = async () => {
-    setBackingUp(true);
+  const run = async (label: string, job: () => Promise<string | null>) => {
+    setBusy(label);
     try {
-      const r = await createBackup();
-      setStatus(`Backed up ${r.records} records and ${r.assets} files, and checked the copy.`);
+      const said = await job();
+      if (said) setStatus(said);
     } catch (e) {
-      setStatus(`Backup failed: ${errorText(e)}`);
+      setStatus(`${label} failed: ${errorText(e)}`);
     } finally {
-      setBackingUp(false);
+      setBusy(null);
     }
   };
+  const backup = () => run("Backup", async () => {
+    const r = await createBackup();
+    return `Backed up ${r.records} records and ${r.assets} files, and checked the copy.`;
+  });
+  const exportAll = () => run("Export", async () => {
+    const r = await exportWorkspace(graph.appId);
+    return r && `Exported ${r.records} records and ${r.assets} files to ${r.path}`;
+  });
+  const saved = (r: Revision) => {
+    onChanged(r);
+    setMode("app");
+    setStatus(`Saved revision ${r.graph.revision}.`);
+  };
+
+  const tab = (m: Mode, label: string) => (
+    <button className={`tab${mode === m ? " on" : ""}`} aria-pressed={mode === m} onClick={() => setMode(m)}>{label}</button>
+  );
 
   return (
     <div className="shell">
@@ -109,35 +133,55 @@ const Workspace = ({ revision }: { revision: Revision }) => {
         <p className="brand">matter.</p>
         <p className="app-name">Research Workspace</p>
         <p className="muted small">Revision {graph.revision}</p>
+        <div className="tabs">
+          {tab("app", "Workspace")}
+          {tab("compose", "Compose")}
+          {tab("history", "History")}
+        </div>
         <div className="rail-foot">
-          <button onClick={backup} disabled={backingUp}>{backingUp ? "Backing up…" : "Back up"}</button>
+          <button onClick={exportAll} disabled={busy !== null}>{busy === "Export" ? "Exporting…" : "Export"}</button>
+          <button onClick={backup} disabled={busy !== null}>{busy === "Backup" ? "Backing up…" : "Back up"}</button>
           {status && <p className="small" role="status">{status}</p>}
         </div>
       </nav>
-      <div className="workspace">
-        {graph.layout.panels.map((panel) => {
-          const instance = graph.instances[panel.instance];
-          const manifest = instance && packages.get(instance.package);
-          const Block = manifest?.entry.type === "builtin" ? handlers.get(manifest.entry.handler) : undefined;
-          const host = hosts.get(panel.instance);
-          return (
-            <div key={panel.instance} className={`region region-${panel.region}`}>
-              {manifest && Block && host ? (
-                <BlockBoundary title={manifest.title}>
-                  <Block instanceId={panel.instance} title={manifest.title} config={instance.config ?? {}} bus={bus} host={host} />
-                </BlockBoundary>
-              ) : (
-                <Panel title={panel.instance}>
-                  <div className="empty">
-                    <p>{instance?.package ?? panel.instance} isn't installed.</p>
-                    <p className="muted">Its settings and data are kept until it's back.</p>
+      {mode === "compose" ? (
+        <Compose head={revision} onSaved={saved} />
+      ) : mode === "history" ? (
+        <History head={revision} onRestored={saved} />
+      ) : regions.size === 0 ? (
+        <div className="splash">
+          <p>No blocks are placed. Open Compose to add some.</p>
+        </div>
+      ) : (
+        <div className="workspace" style={gridFor(new Set(regions.keys()))}>
+          {REGIONS.filter((r) => regions.has(r)).map((region) => (
+            <div key={region} className={`region region-${region}`}>
+              {regions.get(region)!.map((id) => {
+                const instance = graph.instances[id];
+                const manifest = instance && packages.get(instance.package);
+                const Block = manifest?.entry.type === "builtin" ? handlers.get(manifest.entry.handler) : undefined;
+                const host = hosts.get(id);
+                return (
+                  <div key={id} className="slot">
+                    {manifest && Block && host ? (
+                      <BlockBoundary title={manifest.title}>
+                        <Block instanceId={id} title={manifest.title} config={instance.config ?? {}} bus={bus} host={host} />
+                      </BlockBoundary>
+                    ) : (
+                      <Panel title={id}>
+                        <div className="empty">
+                          <p>{instance?.package ?? id} isn't installed.</p>
+                          <p className="muted">Its settings and data are kept until it's back.</p>
+                        </div>
+                      </Panel>
+                    )}
                   </div>
-                </Panel>
-              )}
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

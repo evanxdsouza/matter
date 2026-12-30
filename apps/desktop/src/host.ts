@@ -36,6 +36,10 @@ export const revisionStore: RevisionStore = {
 };
 
 export const createBackup = () => invoke<BackupReport>("backup_create");
+export const revisionHistory = (appId: string) => invoke<Revision[]>("revision_history", { appId });
+export type ExportReport = { path: string; records: number; assets: number };
+// null when the user cancels the folder picker.
+export const exportWorkspace = (appId: string) => invoke<ExportReport | null>("workspace_export", { appId });
 
 // Every data call carries the calling instance; the host checks its grant and collection binding.
 export const scopedHost = (appId: string, instanceId: string) => ({
