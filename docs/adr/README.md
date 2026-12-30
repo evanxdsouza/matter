@@ -1,0 +1,22 @@
+# Architecture decisions
+
+Taken from the blueprint (section 36). These hold until a new ADR replaces one.
+
+| ADR | Decision | Where it shows up in code |
+|-----|----------|---------------------------|
+| 001 | Desktop-first local runtime; optional cloud registry | Phase 2 (Tauri), Phase 5 (registry) |
+| 002 | Typed, declarative graphs are the app's source of truth | `protocol/src/graph.ts` |
+| 003 | User data lives apart from immutable definitions | Graph holds `collectionId` bindings, never records |
+| 004 | No arbitrary third-party executable code in v1 | `entry.type` is only `builtin` or `declarative` |
+| 005 | User-approved patches bound to an exact revision and digest | `runtime/src/commit.ts` |
+| 006 | Version-pinned packages and canonical schemas | `package: "id@x.y.z"`; schema refs are `name@major` |
+| 007 | Optional observation, scoped to the workspace | Phase 4+ |
+| 008 | One kit and block protocol across all app modes | `protocol/src/manifest.ts` |
+| 009 | No sync until local integrity is proven | Not planned before beta |
+| 010 | Offline app execution never needs the registry | Runtime resolves packages from a local map only |
+
+## Choices made in Phase 0 that the blueprint left open
+
+- **npm workspaces instead of pnpm.** pnpm isn't installed, and npm handles a few packages just as well. Switching later costs one lockfile.
+- **Ajv validates instance config** against each manifest's `configSchema`, as section 09 suggests.
+- **The digest is SHA-256 over canonical JSON (sorted keys)**, computed with Web Crypto so the same code runs in Node and in the renderer.

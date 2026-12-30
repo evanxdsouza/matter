@@ -1,0 +1,80 @@
+// Graph patch operations (blueprint section 20). Pure: never touches the input graph.
+import type { Diagnostic, Graph, Region } from "@matter/protocol";
+
+export type PatchOp =
+  | { op: "addInstance"; id: string; package: string; config?: Record<string, unknown> }
+  | { op: "removeInstance"; id: string }
+  | { op: "setConfig"; id: string; config: Record<string, unknown> }
+  | { op: "connect"; from: string; to: string; id?: string } // "instance.port"
+  | { op: "disconnect"; id: string }
+  | { op: "addPanel"; instance: string; region: Region }
+  | { op: "removePanel"; instance: string };
+
+export const MAX_OPS = 50;
+
+const endpoint = (ref: string) => {
+  const dot = ref.indexOf(".");
+  return dot > 0 ? { instance: ref.slice(0, dot), port: ref.slice(dot + 1) } : undefined;
+};
+
+export const applyPatch = (
+  base: Graph,
+  ops: readonly PatchOp[],
+): { ok: true; graph: Graph } | { ok: false; diagnostics: Diagnostic[] } => {
+  const fail = (message: string) => ({
+    ok: false as const,
+    diagnostics: [{ code: "INVALID_PATCH", severity: "error" as const, message }],
+  });
+  if (ops.length > MAX_OPS) return fail(`patch has ${ops.length} ops; limit is ${MAX_OPS}`);
+
+  const g = structuredClone(base);
+  for (const [i, op] of ops.entries()) {
+    const at = `op ${i} (${op.op})`;
+    switch (op.op) {
+      case "addInstance":
+        if (g.instances[op.id]) return fail(`${at}: instance ${op.id} already exists`);
+        g.instances[op.id] = op.config ? { package: op.package, config: op.config } : { package: op.package };
+        break;
+      case "removeInstance":
+        if (!g.instances[op.id]) return fail(`${at}: no instance ${op.id}`);
+        // Records live in collections, not the graph, so removing an instance never deletes data.
+        delete g.instances[op.id];
+        g.edges = g.edges.filter((e) => e.from.instance !== op.id && e.to.instance !== op.id);
+        g.layout.panels = g.layout.panels.filter((p) => p.instance !== op.id);
+        break;
+      case "setConfig": {
+        const inst = g.instances[op.id];
+        if (!inst) return fail(`${at}: no instance ${op.id}`);
+        inst.config = op.config;
+        break;
+      }
+      case "connect": {
+        const from = endpoint(op.from);
+        const to = endpoint(op.to);
+        if (!from || !to) return fail(`${at}: endpoints must look like "instance.port"`);
+        const id = op.id ?? `${op.from}->${op.to}`;
+        if (g.edges.some((e) => e.id === id)) return fail(`${at}: edge ${id} already exists`);
+        g.edges.push({ id, from, to });
+        break;
+      }
+      case "disconnect": {
+        const before = g.edges.length;
+        g.edges = g.edges.filter((e) => e.id !== op.id);
+        if (g.edges.length === before) return fail(`${at}: no edge ${op.id}`);
+        break;
+      }
+      case "addPanel":
+        g.layout.panels.push({ instance: op.instance, region: op.region });
+        break;
+      case "removePanel": {
+        const before = g.layout.panels.length;
+        g.layout.panels = g.layout.panels.filter((p) => p.instance !== op.instance);
+        if (g.layout.panels.length === before) return fail(`${at}: ${op.instance} has no panel`);
+        break;
+      }
+      default:
+        return fail(`${at}: unknown op`);
+    }
+  }
+  return { ok: true, graph: g };
+};
