@@ -1,0 +1,53 @@
+// Typed wrappers over the host's commands. This file is the renderer's only door to data.
+import { invoke } from "@tauri-apps/api/core";
+import { RevisionConflict, type Revision, type RevisionStore } from "@matter/runtime";
+
+export type HostError = { code: string; message: string };
+
+export const isHostError = (e: unknown): e is HostError =>
+  typeof e === "object" && e !== null && "code" in e && "message" in e;
+
+export const errorText = (e: unknown) => (isHostError(e) ? e.message : e instanceof Error ? e.message : String(e));
+
+export type StoredRecord<T> = {
+  id: string;
+  collectionId: string;
+  values: T;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ImportReport<T> = { records: StoredRecord<T>[]; rejected: { name: string; reason: string }[] };
+export type BackupReport = { path: string; records: number; assets: number };
+
+export const revisionStore: RevisionStore = {
+  head: async (appId) => (await invoke<Revision | null>("revision_head", { appId })) ?? undefined,
+  get: async (id) => (await invoke<Revision | null>("revision_get", { id })) ?? undefined,
+  grants: async (appId) => new Set(await invoke<string[]>("grants_list", { appId })),
+  commit: async (revision, expectedHeadId, grants) => {
+    try {
+      await invoke("revision_commit", { revision, expectedHeadId, grants: [...grants] });
+    } catch (e) {
+      if (isHostError(e) && e.code === "REVISION_CONFLICT") throw new RevisionConflict(e.message);
+      throw e;
+    }
+  },
+};
+
+export const createBackup = () => invoke<BackupReport>("backup_create");
+
+// Every data call carries the calling instance; the host checks its grant and collection binding.
+export const scopedHost = (appId: string, instanceId: string) => ({
+  list: <T>(collectionId: string) => invoke<StoredRecord<T>[]>("records_list", { appId, instanceId, collectionId }),
+  create: <T>(collectionId: string, schema: string, values: T) =>
+    invoke<StoredRecord<T>>("record_create", { appId, instanceId, collectionId, schema, values }),
+  update: <T>(collectionId: string, record: StoredRecord<T>, values: T) =>
+    invoke<StoredRecord<T>>("record_update", { appId, instanceId, collectionId, id: record.id, values, version: record.version }),
+  remove: (collectionId: string, record: StoredRecord<unknown>) =>
+    invoke<void>("record_delete", { appId, instanceId, collectionId, id: record.id, version: record.version }),
+  importSources: <T>(collectionId: string) => invoke<ImportReport<T>>("sources_import", { appId, instanceId, collectionId }),
+  readAsset: (assetId: string) => invoke<ArrayBuffer>("asset_read", { appId, instanceId, assetId }),
+});
+
+export type ScopedHost = ReturnType<typeof scopedHost>;

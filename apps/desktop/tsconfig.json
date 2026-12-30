@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "paths": {
+      "@matter/protocol": ["../../packages/protocol/src/index.ts"],
+      "@matter/runtime": ["../../packages/runtime/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}
