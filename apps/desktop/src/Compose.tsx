@@ -353,7 +353,11 @@ const ConfigForm = ({ manifest, config, onApply }: { manifest: Manifest; config:
 /** What the saved revision's block is doing right now. Never record contents: counts and states only. */
 const LiveState = ({ id, session, edited }: { id: string; session: Session; edited: boolean }) => {
   const [, bump] = useState(0);
-  useEffect(() => session.watch(id, () => bump((n) => n + 1)), [session, id]);
+  useEffect(() => {
+    const stop = session.watch(id, () => bump((n) => n + 1));
+    bump((n) => n + 1); // catch anything that changed between render and subscribe
+    return stop;
+  }, [session, id]);
   const d = session.diagnostics().find((x) => x.instance === id);
   if (!d) return <p className="error small">Not running: {session.problems.map((p) => p.message).join(" ") || "its package can't run here."}</p>;
   const row = (dir: string, ports: Record<string, string>) => Object.entries(ports).map(([p, s]) => <li key={dir + p}><b>{dir} {p}</b>: {s}</li>);

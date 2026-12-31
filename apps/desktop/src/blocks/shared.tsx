@@ -49,7 +49,12 @@ export const useWrite = (reload: () => Promise<void>, setError: (e: string | nul
 export const useBlock = (session: Session, instanceId: string) => {
   const [seen] = useState(() => ({ n: 0 }));
   return useSyncExternalStore(
-    useCallback((done: () => void) => session.watch(instanceId, () => (seen.n++, done())), [session, instanceId, seen]),
+    useCallback((done: () => void) => {
+      const stop = session.watch(instanceId, () => (seen.n++, done()));
+      // A reply can land between the first render and this subscribe; bumping makes React look again.
+      seen.n++;
+      return stop;
+    }, [session, instanceId, seen]),
     () => seen.n,
   );
 };

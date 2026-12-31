@@ -15,7 +15,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 8 | Platform generalisation: app library, templates, app-owned data | **done; general app creation not yet** | Boot into a blank app without the research kit; two apps keep separate graphs and data |
 | 9 | Dynamic data model: schema registry, explicit collections, generic records, Data Manager | **done; real Tauri window not driven** | A Student Planner needs only a schema; a Phase 8 research store upgrades with every record intact |
 | 9.1 | Data hardening: host defaults, schema dependencies, scoped grants, families everywhere | **done; real Tauri window still not driven** | `cargo test` H–M in `src/hardening.rs`; each check, switched off, fails one of them |
-| 10 | Functional runtime: execution sessions, one contract registry, generic block library | **done; real Tauri window not driven, CI not run** | `tests/acceptance.test.ts` and `src-tauri/src/phase10.rs`: a planner and a CRM from the same blocks; `packages/runtime/test/headless.test.ts` with no React or Tauri |
+| 10 | Functional runtime: execution sessions, one contract registry, generic block library | **done; native smoke steps 1–6 and the planner flow passed, 7–11 not run** | `tests/acceptance.test.ts` and `src-tauri/src/phase10.rs`: a planner and a CRM from the same blocks; `packages/runtime/test/headless.test.ts` with no React or Tauri |
 
 ## What Phase 1 delivers
 
@@ -263,8 +263,10 @@ Run on 2026-12-31 against the working tree that became the last Phase 10 commit:
 
 ### Phase 10 limitations
 
-1. **The real Tauri window wasn't driven,** and the Phase 9.1 smoke test is still unrun. Host behaviour is covered by `cargo test`; the UI by the stubbed browser check above, which doesn't exercise native dialogs, file import or the real event bridge.
-2. **CI hasn't run.** Nothing was pushed.
+1. **Native smoke test, half done.** Run on 2026-12-31, debug `Matter.app` built from 625b91d plus the fix below, macOS (Darwin 27.3.0), on a throwaway HOME. `docs/data/SMOKE_TEST.md` steps 1–6 passed: empty library, blank Planner, `student.assignment@1.0.0`, `assignments`, Essay/Lab with default, deadline, edit, filter and sort, all intact after quit and relaunch. In Compose, Collection Query → Collection Table saved through the native "Allow access?" dialog (read-only `assignments`, as previewed), showed both records, and picked up a record added in Data without a reload. Steps 7–11 (sharing, re-prompt and revoke, package refusal, migration, cancelled dialogs) were not run; each needs several native dialogs answered by hand.
+   - The window found a bug the stubbed check missed: blocks sat at "Loading…" for good when the first reply landed between React's first render and its subscription. `useBlock` and Compose's live-state panel now look again right after subscribing. No DOM test harness exists to pin it; the native run is the check.
+   - Smaller things seen: Enter in the Data tab's filter value doesn't apply it (the button does); the Data tab sorts empty deadlines first while the Sort block puts them last; a fresh Collection Query shows a raw schema error until its collection is set.
+2. **CI passed** on 625b91d (run 52914214543). The fix above hasn't been through CI.
 3. **A query over a collection that doesn't exist yet fails** (`NOT_FOUND`) until its first write. Sources' `records` output reads as failed before the first import; its own view is fine.
 4. **Notes' `notes` output is every note in its collection,** not filtered by the selected source the way its view is.
 5. **Kit views still do their own reads** for what they draw, so a change reloads twice (view and session). Declarative tables run in the session but publish nothing.
