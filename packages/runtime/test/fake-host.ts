@@ -60,6 +60,17 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
       grab(`${owner}/${name}`).records.delete(id);
       changed({ owner, collection: name });
     },
+    /** The Data tab's migration: every record must fit `pin` (defaults filled in) or nothing moves. */
+    migrate(owner: string, name: string, pin: string) {
+      const c = grab(`${owner}/${name}`);
+      const doc = registry.get(pin)!;
+      const moved = [...c.records.values()].map((r) => ({ ...r, version: r.version + 1, values: applyDefaults(doc, r.values) }));
+      const misfit = moved.find((r) => validateRecord(doc, r.values).length);
+      if (misfit) throw { code: "INVALID", message: `record ${misfit.id} doesn't fit ${pin}` };
+      c.pin = pin;
+      for (const r of moved) (c.records.set(r.id, r), stamp(c, r.id));
+      changed({ owner, collection: name });
+    },
     changed,
 
     /** The adapter one app's session gets. `grants` are what that app holds, host keys included. */

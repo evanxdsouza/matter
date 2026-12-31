@@ -1,0 +1,1433 @@
+{
+ "note": "Phase 11 acceptance apps A to D, built only from matter.* library blocks. Driven by tests/interactive.test.ts and src-tauri/src/phase11.rs.",
+ "assignments": {
+  "schema": {
+   "apiVersion": "matter/schema/v1",
+   "id": "student.assignment",
+   "version": "1.0.0",
+   "title": "Assignment",
+   "definition": {
+    "type": "object",
+    "required": [
+     "title",
+     "subject",
+     "completed"
+    ],
+    "properties": {
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "title": "Title"
+     },
+     "subject": {
+      "type": "string",
+      "enum": [
+       "Maths",
+       "English",
+       "Science",
+       "History"
+      ],
+      "title": "Subject"
+     },
+     "deadline": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date",
+      "title": "Deadline"
+     },
+     "completed": {
+      "type": "boolean",
+      "default": false,
+      "title": "Done"
+     }
+    }
+   }
+  },
+  "collection": "assignments",
+  "records": [
+   {
+    "title": "Essay on causes of WW1",
+    "subject": "History",
+    "deadline": "2027-02-10"
+   },
+   {
+    "title": "Algebra worksheet",
+    "subject": "Maths",
+    "deadline": "2027-01-20"
+   },
+   {
+    "title": "Lab report: titration",
+    "subject": "Science",
+    "deadline": "2027-01-25",
+    "completed": true
+   },
+   {
+    "title": "Poetry analysis",
+    "subject": "English",
+    "deadline": null
+   },
+   {
+    "title": "Geometry proofs",
+    "subject": "Maths",
+    "deadline": "2027-02-01"
+   },
+   {
+    "title": "Source evaluation",
+    "subject": "History",
+    "deadline": "2027-01-15",
+    "completed": true
+   }
+  ],
+  "graph": {
+   "schemaVersion": 1,
+   "appId": "assignments",
+   "revision": 1,
+   "instances": {
+    "search": {
+     "package": "matter.search-input@1.0.0",
+     "config": {
+      "label": "Search titles"
+     }
+    },
+    "subject": {
+     "package": "matter.select@1.0.0",
+     "config": {
+      "label": "Subject",
+      "options": [
+       {
+        "value": "Maths"
+       },
+       {
+        "value": "English"
+       },
+       {
+        "value": "Science"
+       },
+       {
+        "value": "History"
+       }
+      ]
+     }
+    },
+    "list": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "assignments",
+      "searchFields": [
+       "title"
+      ],
+      "whereField": "subject",
+      "sort": [
+       {
+        "field": "deadline"
+       }
+      ],
+      "pageSize": 20
+     }
+    },
+    "table": {
+     "package": "matter.table@1.1.0",
+     "config": {
+      "columns": [
+       "title",
+       "subject",
+       "deadline",
+       "completed"
+      ],
+      "editable": true
+     }
+    },
+    "save": {
+     "package": "matter.update-record@1.1.0",
+     "config": {
+      "collectionId": "assignments"
+     }
+    },
+    "remove": {
+     "package": "matter.delete-record@1.0.0",
+     "config": {
+      "collectionId": "assignments"
+     }
+    },
+    "form": {
+     "package": "matter.form@1.0.0",
+     "config": {
+      "collectionId": "assignments",
+      "fields": [
+       "title",
+       "subject",
+       "deadline"
+      ],
+      "submitLabel": "Add assignment"
+     }
+    },
+    "add": {
+     "package": "matter.create-record@1.1.0",
+     "config": {
+      "collectionId": "assignments"
+     }
+    },
+    "open": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "assignments",
+      "filter": [
+       {
+        "field": "completed",
+        "op": "eq",
+        "value": false
+       }
+      ],
+      "pageSize": 1
+     }
+    },
+    "openCount": {
+     "package": "matter.count@1.0.0"
+    },
+    "openCard": {
+     "package": "matter.metric-card@1.0.0",
+     "config": {
+      "label": "Still to do"
+     }
+    },
+    "allDone": {
+     "package": "matter.compare@1.0.0",
+     "config": {
+      "op": "eq",
+      "value": 0
+     }
+    },
+    "cheer": {
+     "package": "matter.message@1.0.0",
+     "config": {
+      "text": "Everything is done.",
+      "tone": "success"
+     }
+    }
+   },
+   "edges": [
+    {
+     "id": "search.value -> list.search",
+     "from": {
+      "instance": "search",
+      "port": "value"
+     },
+     "to": {
+      "instance": "list",
+      "port": "search"
+     }
+    },
+    {
+     "id": "subject.value -> list.where",
+     "from": {
+      "instance": "subject",
+      "port": "value"
+     },
+     "to": {
+      "instance": "list",
+      "port": "where"
+     }
+    },
+    {
+     "id": "list.records -> table.records",
+     "from": {
+      "instance": "list",
+      "port": "records"
+     },
+     "to": {
+      "instance": "table",
+      "port": "records"
+     }
+    },
+    {
+     "id": "table.page -> list.page",
+     "from": {
+      "instance": "table",
+      "port": "page"
+     },
+     "to": {
+      "instance": "list",
+      "port": "page"
+     }
+    },
+    {
+     "id": "table.current -> save.record",
+     "from": {
+      "instance": "table",
+      "port": "current"
+     },
+     "to": {
+      "instance": "save",
+      "port": "record"
+     }
+    },
+    {
+     "id": "table.edit -> save.save",
+     "from": {
+      "instance": "table",
+      "port": "edit"
+     },
+     "to": {
+      "instance": "save",
+      "port": "save"
+     }
+    },
+    {
+     "id": "table.current -> remove.record",
+     "from": {
+      "instance": "table",
+      "port": "current"
+     },
+     "to": {
+      "instance": "remove",
+      "port": "record"
+     }
+    },
+    {
+     "id": "form.submit -> add.submit",
+     "from": {
+      "instance": "form",
+      "port": "submit"
+     },
+     "to": {
+      "instance": "add",
+      "port": "submit"
+     }
+    },
+    {
+     "id": "form.valid -> add.enabled",
+     "from": {
+      "instance": "form",
+      "port": "valid"
+     },
+     "to": {
+      "instance": "add",
+      "port": "enabled"
+     }
+    },
+    {
+     "id": "open.records -> openCount.records",
+     "from": {
+      "instance": "open",
+      "port": "records"
+     },
+     "to": {
+      "instance": "openCount",
+      "port": "records"
+     }
+    },
+    {
+     "id": "openCount.count -> openCard.value",
+     "from": {
+      "instance": "openCount",
+      "port": "count"
+     },
+     "to": {
+      "instance": "openCard",
+      "port": "value"
+     }
+    },
+    {
+     "id": "openCount.count -> allDone.a",
+     "from": {
+      "instance": "openCount",
+      "port": "count"
+     },
+     "to": {
+      "instance": "allDone",
+      "port": "a"
+     }
+    }
+   ],
+   "layout": {
+    "panels": [
+     {
+      "instance": "search",
+      "region": "left"
+     },
+     {
+      "instance": "subject",
+      "region": "left"
+     },
+     {
+      "instance": "form",
+      "region": "left",
+      "title": "New assignment",
+      "collapsed": false
+     },
+     {
+      "instance": "table",
+      "region": "main",
+      "size": "large"
+     },
+     {
+      "instance": "openCard",
+      "region": "right"
+     },
+     {
+      "instance": "cheer",
+      "region": "right",
+      "when": {
+       "instance": "allDone",
+       "port": "result"
+      }
+     },
+     {
+      "instance": "remove",
+      "region": "right"
+     }
+    ]
+   }
+  }
+ },
+ "evolution": {
+  "request": "I want to prioritize assignments, search by subject and see how many high-priority assignments are still incomplete",
+  "schema": {
+   "apiVersion": "matter/schema/v1",
+   "id": "student.assignment",
+   "version": "1.1.0",
+   "title": "Assignment",
+   "definition": {
+    "type": "object",
+    "required": [
+     "title",
+     "subject",
+     "completed"
+    ],
+    "properties": {
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "title": "Title"
+     },
+     "subject": {
+      "type": "string",
+      "enum": [
+       "Maths",
+       "English",
+       "Science",
+       "History"
+      ],
+      "title": "Subject"
+     },
+     "deadline": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date",
+      "title": "Deadline"
+     },
+     "completed": {
+      "type": "boolean",
+      "default": false,
+      "title": "Done"
+     },
+     "priority": {
+      "type": "string",
+      "enum": [
+       "high",
+       "medium",
+       "low"
+      ],
+      "default": "medium",
+      "title": "Priority"
+     }
+    }
+   }
+  },
+  "ops": [
+   {
+    "op": "setConfig",
+    "id": "list",
+    "config": {
+     "collectionId": "assignments",
+     "searchFields": [
+      "subject",
+      "title"
+     ],
+     "whereField": "priority",
+     "sort": [
+      {
+       "field": "deadline"
+      }
+     ],
+     "pageSize": 20
+    }
+   },
+   {
+    "op": "setConfig",
+    "id": "search",
+    "config": {
+     "label": "Search by subject"
+    }
+   },
+   {
+    "op": "setConfig",
+    "id": "subject",
+    "config": {
+     "label": "Priority",
+     "options": [
+      {
+       "value": "high"
+      },
+      {
+       "value": "medium"
+      },
+      {
+       "value": "low"
+      }
+     ]
+    }
+   },
+   {
+    "op": "setConfig",
+    "id": "table",
+    "config": {
+     "columns": [
+      "title",
+      "subject",
+      "priority",
+      "deadline",
+      "completed"
+     ],
+     "editable": true
+    }
+   },
+   {
+    "op": "setConfig",
+    "id": "form",
+    "config": {
+     "collectionId": "assignments",
+     "fields": [
+      "title",
+      "subject",
+      "priority",
+      "deadline"
+     ],
+     "submitLabel": "Add assignment"
+    }
+   },
+   {
+    "op": "addInstance",
+    "id": "urgent",
+    "package": "matter.collection-query@1.1.0",
+    "config": {
+     "collectionId": "assignments",
+     "filter": [
+      {
+       "field": "completed",
+       "op": "eq",
+       "value": false
+      },
+      {
+       "field": "priority",
+       "op": "eq",
+       "value": "high"
+      }
+     ],
+     "pageSize": 1
+    }
+   },
+   {
+    "op": "addInstance",
+    "id": "urgentCount",
+    "package": "matter.count@1.0.0"
+   },
+   {
+    "op": "addInstance",
+    "id": "urgentCard",
+    "package": "matter.metric-card@1.0.0",
+    "config": {
+     "label": "High priority, not done"
+    }
+   },
+   {
+    "op": "connect",
+    "from": "urgent.records",
+    "to": "urgentCount.records"
+   },
+   {
+    "op": "connect",
+    "from": "urgentCount.count",
+    "to": "urgentCard.value"
+   },
+   {
+    "op": "addPanel",
+    "instance": "urgentCard",
+    "region": "right"
+   }
+  ]
+ },
+ "money": {
+  "schema": {
+   "apiVersion": "matter/schema/v1",
+   "id": "money.transaction",
+   "version": "1.0.0",
+   "title": "Transaction",
+   "definition": {
+    "type": "object",
+    "required": [
+     "date",
+     "description",
+     "amount",
+     "category",
+     "kind"
+    ],
+    "properties": {
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     },
+     "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "title": "Description"
+     },
+     "amount": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Amount"
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "groceries",
+       "rent",
+       "transport",
+       "fun",
+       "salary"
+      ],
+      "title": "Category"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "income",
+       "expense"
+      ],
+      "title": "Kind"
+     }
+    }
+   }
+  },
+  "collection": "transactions",
+  "generate": {
+   "count": 3000,
+   "rule": "record i: category = categories[i % 5]; kind = income when category is salary, else expense; amount = 3000 for salary, else ((i * 37) % 20000) / 100; date = 2026-MM-DD with MM = i % 12 + 1 and DD = i % 28 + 1 (two digits); description = \"<category> <i>\"",
+   "categories": [
+    "groceries",
+    "rent",
+    "transport",
+    "fun",
+    "salary"
+   ]
+  },
+  "graph": {
+   "schemaVersion": 1,
+   "appId": "money",
+   "revision": 1,
+   "instances": {
+    "category": {
+     "package": "matter.select@1.0.0",
+     "config": {
+      "label": "Category",
+      "options": [
+       {
+        "value": "groceries"
+       },
+       {
+        "value": "rent"
+       },
+       {
+        "value": "transport"
+       },
+       {
+        "value": "fun"
+       }
+      ]
+     }
+    },
+    "search": {
+     "package": "matter.search-input@1.0.0",
+     "config": {
+      "label": "Search descriptions"
+     }
+    },
+    "spent": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "transactions",
+      "filter": [
+       {
+        "field": "kind",
+        "op": "eq",
+        "value": "expense"
+       }
+      ],
+      "whereField": "category",
+      "searchFields": [
+       "description"
+      ],
+      "summarize": [
+       "amount"
+      ],
+      "sort": [
+       {
+        "field": "date",
+        "desc": true
+       }
+      ],
+      "pageSize": 50
+     }
+    },
+    "table": {
+     "package": "matter.table@1.1.0",
+     "config": {
+      "columns": [
+       "date",
+       "description",
+       "category",
+       "amount"
+      ]
+     }
+    },
+    "total": {
+     "package": "matter.aggregate@1.0.0",
+     "config": {
+      "field": "amount",
+      "op": "sum"
+     }
+    },
+    "totalCard": {
+     "package": "matter.metric-card@1.0.0",
+     "config": {
+      "label": "Spent",
+      "format": "currency",
+      "currency": "USD"
+     }
+    },
+    "count": {
+     "package": "matter.count@1.0.0"
+    },
+    "countCard": {
+     "package": "matter.metric-card@1.0.0",
+     "config": {
+      "label": "Transactions",
+      "format": "number"
+     }
+    },
+    "earned": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "transactions",
+      "filter": [
+       {
+        "field": "kind",
+        "op": "eq",
+        "value": "income"
+       }
+      ],
+      "summarize": [
+       "amount"
+      ],
+      "pageSize": 1
+     }
+    },
+    "income": {
+     "package": "matter.aggregate@1.0.0",
+     "config": {
+      "field": "amount",
+      "op": "sum"
+     }
+    },
+    "incomeCard": {
+     "package": "matter.metric-card@1.0.0",
+     "config": {
+      "label": "Earned",
+      "format": "currency",
+      "currency": "USD"
+     }
+    },
+    "form": {
+     "package": "matter.form@1.0.0",
+     "config": {
+      "collectionId": "transactions",
+      "submitLabel": "Add transaction"
+     }
+    },
+    "add": {
+     "package": "matter.create-record@1.1.0",
+     "config": {
+      "collectionId": "transactions"
+     }
+    }
+   },
+   "edges": [
+    {
+     "id": "category.value -> spent.where",
+     "from": {
+      "instance": "category",
+      "port": "value"
+     },
+     "to": {
+      "instance": "spent",
+      "port": "where"
+     }
+    },
+    {
+     "id": "search.value -> spent.search",
+     "from": {
+      "instance": "search",
+      "port": "value"
+     },
+     "to": {
+      "instance": "spent",
+      "port": "search"
+     }
+    },
+    {
+     "id": "spent.records -> table.records",
+     "from": {
+      "instance": "spent",
+      "port": "records"
+     },
+     "to": {
+      "instance": "table",
+      "port": "records"
+     }
+    },
+    {
+     "id": "table.page -> spent.page",
+     "from": {
+      "instance": "table",
+      "port": "page"
+     },
+     "to": {
+      "instance": "spent",
+      "port": "page"
+     }
+    },
+    {
+     "id": "spent.records -> total.records",
+     "from": {
+      "instance": "spent",
+      "port": "records"
+     },
+     "to": {
+      "instance": "total",
+      "port": "records"
+     }
+    },
+    {
+     "id": "total.result -> totalCard.value",
+     "from": {
+      "instance": "total",
+      "port": "result"
+     },
+     "to": {
+      "instance": "totalCard",
+      "port": "value"
+     }
+    },
+    {
+     "id": "spent.records -> count.records",
+     "from": {
+      "instance": "spent",
+      "port": "records"
+     },
+     "to": {
+      "instance": "count",
+      "port": "records"
+     }
+    },
+    {
+     "id": "count.count -> countCard.value",
+     "from": {
+      "instance": "count",
+      "port": "count"
+     },
+     "to": {
+      "instance": "countCard",
+      "port": "value"
+     }
+    },
+    {
+     "id": "earned.records -> income.records",
+     "from": {
+      "instance": "earned",
+      "port": "records"
+     },
+     "to": {
+      "instance": "income",
+      "port": "records"
+     }
+    },
+    {
+     "id": "income.result -> incomeCard.value",
+     "from": {
+      "instance": "income",
+      "port": "result"
+     },
+     "to": {
+      "instance": "incomeCard",
+      "port": "value"
+     }
+    },
+    {
+     "id": "form.submit -> add.submit",
+     "from": {
+      "instance": "form",
+      "port": "submit"
+     },
+     "to": {
+      "instance": "add",
+      "port": "submit"
+     }
+    },
+    {
+     "id": "form.valid -> add.enabled",
+     "from": {
+      "instance": "form",
+      "port": "valid"
+     },
+     "to": {
+      "instance": "add",
+      "port": "enabled"
+     }
+    }
+   ],
+   "layout": {
+    "panels": [
+     {
+      "instance": "category",
+      "region": "left"
+     },
+     {
+      "instance": "search",
+      "region": "left"
+     },
+     {
+      "instance": "form",
+      "region": "left",
+      "collapsed": true,
+      "title": "Add a transaction"
+     },
+     {
+      "instance": "table",
+      "region": "main"
+     },
+     {
+      "instance": "totalCard",
+      "region": "right"
+     },
+     {
+      "instance": "countCard",
+      "region": "right"
+     },
+     {
+      "instance": "incomeCard",
+      "region": "right"
+     }
+    ]
+   }
+  }
+ },
+ "sales": {
+  "schema": {
+   "apiVersion": "matter/schema/v1",
+   "id": "sales.contact",
+   "version": "1.0.0",
+   "title": "Contact",
+   "definition": {
+    "type": "object",
+    "required": [
+     "name",
+     "stage",
+     "value"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "title": "Name"
+     },
+     "company": {
+      "type": "string",
+      "maxLength": 120,
+      "title": "Company"
+     },
+     "stage": {
+      "type": "string",
+      "enum": [
+       "lead",
+       "qualified",
+       "customer",
+       "lost"
+      ],
+      "default": "lead",
+      "title": "Stage"
+     },
+     "value": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "title": "Deal value"
+     },
+     "nextStep": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date",
+      "title": "Next step"
+     }
+    }
+   }
+  },
+  "collection": "contacts",
+  "records": [
+   {
+    "name": "Ada Byron",
+    "company": "Analytical Ltd",
+    "stage": "customer",
+    "value": 1200
+   },
+   {
+    "name": "Grace Hopper",
+    "company": "Compilers Inc",
+    "stage": "qualified",
+    "value": 5400,
+    "nextStep": "2027-01-12"
+   },
+   {
+    "name": "Alan Turing",
+    "company": "Bletchley",
+    "stage": "lead",
+    "value": 800
+   },
+   {
+    "name": "Edsger Dijkstra",
+    "company": "Shortest Path BV",
+    "stage": "lost",
+    "value": 3000
+   },
+   {
+    "name": "Barbara Liskov",
+    "company": "Substitution Co",
+    "stage": "qualified",
+    "value": 2600
+   }
+  ],
+  "graph": {
+   "schemaVersion": 1,
+   "appId": "sales",
+   "revision": 1,
+   "instances": {
+    "search": {
+     "package": "matter.search-input@1.0.0",
+     "config": {
+      "label": "Find a contact"
+     }
+    },
+    "people": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "contacts",
+      "searchFields": [
+       "name",
+       "company"
+      ],
+      "sort": [
+       {
+        "field": "name"
+       }
+      ],
+      "pageSize": 25
+     }
+    },
+    "list": {
+     "package": "matter.record-list@1.0.0",
+     "config": {
+      "titleField": "name",
+      "subtitleField": "company",
+      "badgeField": "stage"
+     }
+    },
+    "edit": {
+     "package": "matter.form@1.0.0",
+     "config": {
+      "collectionId": "contacts",
+      "mode": "edit",
+      "fields": [
+       "name",
+       "company",
+       "stage",
+       "value",
+       "nextStep"
+      ]
+     }
+    },
+    "save": {
+     "package": "matter.update-record@1.1.0",
+     "config": {
+      "collectionId": "contacts"
+     }
+    },
+    "remove": {
+     "package": "matter.delete-record@1.0.0",
+     "config": {
+      "collectionId": "contacts"
+     }
+    },
+    "newContact": {
+     "package": "matter.form@1.0.0",
+     "config": {
+      "collectionId": "contacts",
+      "fields": [
+       "name",
+       "company",
+       "stage",
+       "value"
+      ],
+      "submitLabel": "Add contact"
+     }
+    },
+    "add": {
+     "package": "matter.create-record@1.1.0",
+     "config": {
+      "collectionId": "contacts"
+     }
+    },
+    "pipeline": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "contacts",
+      "filter": [
+       {
+        "field": "stage",
+        "op": "ne",
+        "value": "lost"
+       }
+      ],
+      "summarize": [
+       "value"
+      ],
+      "pageSize": 1
+     }
+    },
+    "pipelineValue": {
+     "package": "matter.aggregate@1.0.0",
+     "config": {
+      "field": "value",
+      "op": "sum"
+     }
+    },
+    "pipelineCard": {
+     "package": "matter.metric-card@1.0.0",
+     "config": {
+      "label": "Open pipeline",
+      "format": "currency",
+      "currency": "EUR"
+     }
+    },
+    "won": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "contacts",
+      "filter": [
+       {
+        "field": "stage",
+        "op": "eq",
+        "value": "customer"
+       }
+      ],
+      "pageSize": 1
+     }
+    },
+    "wonCount": {
+     "package": "matter.count@1.0.0"
+    },
+    "all": {
+     "package": "matter.collection-query@1.1.0",
+     "config": {
+      "collectionId": "contacts",
+      "pageSize": 1
+     }
+    },
+    "allCount": {
+     "package": "matter.count@1.0.0"
+    },
+    "progress": {
+     "package": "matter.progress@1.0.0",
+     "config": {
+      "label": "Customers"
+     }
+    },
+    "nothingPicked": {
+     "package": "matter.compare@1.0.0",
+     "config": {
+      "op": "empty"
+     }
+    },
+    "hint": {
+     "package": "matter.message@1.0.0",
+     "config": {
+      "text": "Pick a contact to edit it."
+     }
+    },
+    "picked": {
+     "package": "matter.record-field@1.0.0",
+     "config": {
+      "field": "name"
+     }
+    }
+   },
+   "edges": [
+    {
+     "id": "search.value -> people.search",
+     "from": {
+      "instance": "search",
+      "port": "value"
+     },
+     "to": {
+      "instance": "people",
+      "port": "search"
+     }
+    },
+    {
+     "id": "people.records -> list.records",
+     "from": {
+      "instance": "people",
+      "port": "records"
+     },
+     "to": {
+      "instance": "list",
+      "port": "records"
+     }
+    },
+    {
+     "id": "list.page -> people.page",
+     "from": {
+      "instance": "list",
+      "port": "page"
+     },
+     "to": {
+      "instance": "people",
+      "port": "page"
+     }
+    },
+    {
+     "id": "list.current -> edit.record",
+     "from": {
+      "instance": "list",
+      "port": "current"
+     },
+     "to": {
+      "instance": "edit",
+      "port": "record"
+     }
+    },
+    {
+     "id": "list.current -> save.record",
+     "from": {
+      "instance": "list",
+      "port": "current"
+     },
+     "to": {
+      "instance": "save",
+      "port": "record"
+     }
+    },
+    {
+     "id": "edit.submit -> save.save",
+     "from": {
+      "instance": "edit",
+      "port": "submit"
+     },
+     "to": {
+      "instance": "save",
+      "port": "save"
+     }
+    },
+    {
+     "id": "list.current -> remove.record",
+     "from": {
+      "instance": "list",
+      "port": "current"
+     },
+     "to": {
+      "instance": "remove",
+      "port": "record"
+     }
+    },
+    {
+     "id": "newContact.submit -> add.submit",
+     "from": {
+      "instance": "newContact",
+      "port": "submit"
+     },
+     "to": {
+      "instance": "add",
+      "port": "submit"
+     }
+    },
+    {
+     "id": "newContact.valid -> add.enabled",
+     "from": {
+      "instance": "newContact",
+      "port": "valid"
+     },
+     "to": {
+      "instance": "add",
+      "port": "enabled"
+     }
+    },
+    {
+     "id": "pipeline.records -> pipelineValue.records",
+     "from": {
+      "instance": "pipeline",
+      "port": "records"
+     },
+     "to": {
+      "instance": "pipelineValue",
+      "port": "records"
+     }
+    },
+    {
+     "id": "pipelineValue.result -> pipelineCard.value",
+     "from": {
+      "instance": "pipelineValue",
+      "port": "result"
+     },
+     "to": {
+      "instance": "pipelineCard",
+      "port": "value"
+     }
+    },
+    {
+     "id": "won.records -> wonCount.records",
+     "from": {
+      "instance": "won",
+      "port": "records"
+     },
+     "to": {
+      "instance": "wonCount",
+      "port": "records"
+     }
+    },
+    {
+     "id": "all.records -> allCount.records",
+     "from": {
+      "instance": "all",
+      "port": "records"
+     },
+     "to": {
+      "instance": "allCount",
+      "port": "records"
+     }
+    },
+    {
+     "id": "wonCount.count -> progress.value",
+     "from": {
+      "instance": "wonCount",
+      "port": "count"
+     },
+     "to": {
+      "instance": "progress",
+      "port": "value"
+     }
+    },
+    {
+     "id": "allCount.count -> progress.max",
+     "from": {
+      "instance": "allCount",
+      "port": "count"
+     },
+     "to": {
+      "instance": "progress",
+      "port": "max"
+     }
+    },
+    {
+     "id": "list.current -> picked.record",
+     "from": {
+      "instance": "list",
+      "port": "current"
+     },
+     "to": {
+      "instance": "picked",
+      "port": "record"
+     }
+    },
+    {
+     "id": "picked.value -> nothingPicked.a",
+     "from": {
+      "instance": "picked",
+      "port": "value"
+     },
+     "to": {
+      "instance": "nothingPicked",
+      "port": "a"
+     }
+    },
+    {
+     "id": "nothingPicked.result -> hint.when",
+     "from": {
+      "instance": "nothingPicked",
+      "port": "result"
+     },
+     "to": {
+      "instance": "hint",
+      "port": "when"
+     }
+    }
+   ],
+   "layout": {
+    "panels": [
+     {
+      "instance": "search",
+      "region": "left"
+     },
+     {
+      "instance": "list",
+      "region": "left",
+      "size": "large"
+     },
+     {
+      "instance": "hint",
+      "region": "main"
+     },
+     {
+      "instance": "edit",
+      "region": "main"
+     },
+     {
+      "instance": "remove",
+      "region": "main"
+     },
+     {
+      "instance": "pipelineCard",
+      "region": "right"
+     },
+     {
+      "instance": "progress",
+      "region": "right"
+     },
+     {
+      "instance": "newContact",
+      "region": "right",
+      "collapsed": true
+     }
+    ]
+   }
+  }
+ }
+}
