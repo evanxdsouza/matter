@@ -1,0 +1,38 @@
+{
+  "note": "The renderer (runtime/src/access.ts) and the host (db::grants_needed) must derive the same keys from the same graph, so previews and native prompts describe the same access.",
+  "cases": [
+    {
+      "name": "own collection, file capability, and a binding",
+      "graph": {
+        "schemaVersion": 1, "appId": "planner", "revision": 3,
+        "instances": {
+          "q": { "package": "matter.collection-query@1.0.0", "config": { "collectionId": "homework" } },
+          "done": { "package": "matter.update-record@1.0.0", "config": { "collectionId": "shared", "set": { "completed": true } } },
+          "reader": { "package": "matter.pdf-viewer@1.0.0" }
+        },
+        "edges": [], "layout": { "panels": [] },
+        "bindings": { "shared": { "app": "school", "collection": "assignments" } }
+      },
+      "grants": ["q:collection.read", "done:collection.write", "reader:asset.read"],
+      "expected": [
+        "q:collection.read",
+        "done:collection.write",
+        "reader:asset.read",
+        "@scope:q:collection.read=matter.collection-query@1.0.0>planner/homework",
+        "@scope:done:collection.write=matter.update-record@1.0.0>school/assignments",
+        "@scope:reader:asset.read=matter.pdf-viewer@1.0.0>-",
+        "@bind:shared=school/assignments"
+      ]
+    },
+    {
+      "name": "keys sent by the page with @ are ignored and re-derived",
+      "graph": {
+        "schemaVersion": 1, "appId": "crm", "revision": 1,
+        "instances": { "q": { "package": "matter.collection-query@1.0.0", "config": { "collectionId": "contacts" } } },
+        "edges": [], "layout": { "panels": [] }
+      },
+      "grants": ["q:collection.read", "@scope:q:collection.read=matter.collection-query@1.0.0>other/secrets"],
+      "expected": ["q:collection.read", "@scope:q:collection.read=matter.collection-query@1.0.0>crm/contacts"]
+    }
+  ]
+}

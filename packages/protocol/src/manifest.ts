@@ -2,7 +2,9 @@
 import { FAMILY_REF, FIELD_NAME, type SchemaDefinition } from "./data.js";
 
 export type PortKind = "value" | "event" | "query" | "action";
-export type Port = { type: PortKind; schema: string };
+// `from` narrows a generic RECORD port: "config:<field>" is the family of the collection that
+// config field names, "input:<port>" is whatever arrives on that input (ADR 013).
+export type Port = { type: PortKind; schema: string; from?: string };
 
 export type Manifest = {
   apiVersion: "matter/v1";
@@ -25,6 +27,7 @@ export const PACKAGE_ID = "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$";
 export const SEMVER = "^\\d+\\.\\d+\\.\\d+$";
 export const SCHEMA_REF = "^[a-z][a-zA-Z0-9.-]*@\\d+$";
 export const CAPABILITY = "^[a-z]+(\\.[a-z]+)+$";
+export const PORT_FROM = "^(config|input):[a-zA-Z][a-zA-Z0-9_]*$";
 
 const port = {
   type: "object",
@@ -33,6 +36,7 @@ const port = {
   properties: {
     type: { enum: ["value", "event", "query", "action"] },
     schema: { type: "string", pattern: SCHEMA_REF },
+    from: { type: "string", pattern: PORT_FROM },
   },
 } as const;
 

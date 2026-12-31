@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digest, validateGraph, validateManifest } from "@matter/protocol";
+import { digest, validateGraph, validateManifest, type Manifest } from "@matter/protocol";
 import { citations, packages, researchGraph } from "../../../tests/fixtures/research.js";
 
 const codes = (g: unknown) => validateGraph(g, packages).diagnostics.map((d) => d.code);
@@ -39,7 +39,7 @@ describe("validateGraph", () => {
       inputs: { a: { type: "value" as const, schema: "test.x@1" } },
       outputs: { b: { type: "value" as const, schema: "test.x@1" } },
     } };
-    const pkgs = new Map([...packages, ["test.loop@1.0.0", loop]]);
+    const pkgs = new Map<string, Manifest>([...packages, ["test.loop@1.0.0", loop]]);
     const g = researchGraph();
     g.instances.x = { package: "test.loop@1.0.0" };
     g.instances.y = { package: "test.loop@1.0.0" };

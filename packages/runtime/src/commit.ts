@@ -3,6 +3,7 @@
 import { digest, validateGraph, type Diagnostic, type Graph, type PackageIndex } from "@matter/protocol";
 import { applyPatch, type PatchOp } from "./patch.js";
 import { RevisionConflict, type Grant, type Revision, type RevisionStore } from "./store.js";
+import { hostGrants } from "./access.js";
 
 export type Proposal = {
   proposalId: string;
@@ -21,6 +22,9 @@ export type Preview = {
   proposalDigest: string;
   graph?: Graph;
   newGrants: Grant[]; // what the user is being asked to allow
+  // The same, as the host will key and describe it: which package reaches which collection, and
+  // which bindings. Includes access that changes scope without a new block grant.
+  newAccess: Grant[];
 };
 
 export type CommitResult = { ok: true; revision: Revision } | { ok: false; diagnostics: Diagnostic[] };
@@ -56,8 +60,10 @@ const build = async (store: RevisionStore, packages: PackageIndex, p: Proposal) 
   if (!patched.ok) return { head, diagnostics: patched.diagnostics };
   const graph = { ...patched.graph, revision: head.graph.revision + 1 };
   const v = validateGraph(graph, packages);
-  const grants = checkGrants(graph, v.required, await store.grants(p.appId), p.requestedGrants);
-  return { head, graph, grants, diagnostics: [...v.diagnostics, ...grants.diagnostics] };
+  const held = await store.grants(p.appId);
+  const grants = checkGrants(graph, v.required, held, p.requestedGrants);
+  const newAccess = hostGrants(graph, [...grants.grants]).filter((g) => g.startsWith("@") && !held.has(g));
+  return { head, graph, grants, newAccess, diagnostics: [...v.diagnostics, ...grants.diagnostics] };
 };
 
 const hasErrors = (ds: Diagnostic[]) => ds.some((d) => d.severity === "error");
@@ -70,6 +76,7 @@ export const previewProposal = async (store: RevisionStore, packages: PackageInd
     proposalDigest: await digest(p),
     graph: b.graph,
     newGrants: b.grants?.missing ?? [],
+    newAccess: b.newAccess ?? [],
   };
 };
 

@@ -1,7 +1,8 @@
 // App graph contract + deterministic validator (blueprint section 12).
 import { schemaCheck, type SchemaProblem } from "./schema.js";
 import { manifestSchema, type Manifest, type PortKind } from "./manifest.js";
-import { checkSchemaDefinition } from "./data.js";
+import { checkSchemaDefinition, familyOf } from "./data.js";
+import { compatible, RECORD } from "./contracts.js";
 
 export type Endpoint = { instance: string; port: string };
 export type Edge = { id: string; from: Endpoint; to: Endpoint };
@@ -132,12 +133,58 @@ const configValidator = (ref: string, manifest: Manifest): Check | Error => {
   return fn;
 };
 
-const schemaMajor = (ref: string) => {
-  const at = ref.lastIndexOf("@");
-  return { name: ref.slice(0, at), major: Number(ref.slice(at + 1)) };
+const REACTIVE: ReadonlySet<PortKind> = new Set(["value", "query"]);
+
+// What the validator may know about this app's collections: local name (bindings included) →
+// the exact schema it's pinned to. Without it, generic ports stay unproven, never wrong.
+export type GraphContext = { pins?: ReadonlyMap<string, string> };
+
+/** Where a collection name used inside `graph` lives: (owner app, collection). One hop, like the host. */
+export const collectionTarget = (graph: Graph, local: string): [string, string] => {
+  const b = graph.bindings?.[local];
+  return b ? [b.app, b.collection] : [graph.appId, local];
 };
 
-const REACTIVE: ReadonlySet<PortKind> = new Set(["value", "query"]);
+/**
+ * The contract each port really carries in this graph: its declared schema, or for a port with
+ * `from`, the family of the configured collection (pinned, else the package's declared family)
+ * or of whatever feeds the named input. Unknown stays RECORD. Key: "instance.port".
+ */
+export const effectiveContracts = (graph: Graph, packages: PackageIndex, context: GraphContext = {}) => {
+  const memo = new Map<string, string>();
+  const incoming = new Map<string, Endpoint>(graph.edges.map((e) => [`${e.to.instance}.${e.to.port}`, e.from]));
+  const resolve = (instance: string, port: string, dir: "inputs" | "outputs", seen: Set<string>): string | undefined => {
+    const key = `${instance}.${port}`;
+    if (dir === "outputs" && memo.has(key)) return memo.get(key);
+    const inst = graph.instances[instance];
+    const m = inst && packages.get(inst.package);
+    const p = m?.ports[dir]?.[port];
+    if (!m || !p) return undefined;
+    let ref = p.schema;
+    if (dir === "inputs") {
+      const src = incoming.get(key);
+      if (p.schema === RECORD && src && !seen.has(key)) ref = resolve(src.instance, src.port, "outputs", new Set<string>([...seen, key])) ?? RECORD;
+      return ref;
+    }
+    const [source, name = ""] = (p.from ?? "").split(":");
+    if (source === "config") {
+      const local = inst.config?.[name];
+      const pin = typeof local === "string" ? context.pins?.get(local) : undefined;
+      ref = pin ? familyOf(pin) : (m.data?.collections?.[name] ?? p.schema);
+    } else if (source === "input") {
+      ref = resolve(instance, name, "inputs", seen) ?? p.schema;
+    }
+    memo.set(key, ref);
+    return ref;
+  };
+  const out = new Map<string, string>();
+  for (const [id, inst] of Object.entries(graph.instances)) {
+    const ports = packages.get(inst.package)?.ports;
+    for (const port of Object.keys(ports?.outputs ?? {})) out.set(`${id}.${port}`, resolve(id, port, "outputs", new Set())!);
+    for (const port of Object.keys(ports?.inputs ?? {})) out.set(`${id}>${port}`, resolve(id, port, "inputs", new Set())!);
+  }
+  return { output: (i: string, p: string) => out.get(`${i}.${p}`), input: (i: string, p: string) => out.get(`${i}>${p}`) };
+};
 
 export type GraphValidation = {
   ok: boolean;
@@ -145,7 +192,7 @@ export type GraphValidation = {
   required: CapabilityNeed[];
 };
 
-export const validateGraph = (input: unknown, packages: PackageIndex): GraphValidation => {
+export const validateGraph = (input: unknown, packages: PackageIndex, context: GraphContext = {}): GraphValidation => {
   const diagnostics: Diagnostic[] = [];
   const err = (code: string, message: string, path?: string) =>
     diagnostics.push({ code, severity: "error", message, path });
@@ -187,9 +234,11 @@ export const validateGraph = (input: unknown, packages: PackageIndex): GraphVali
     for (const capability of manifest.capabilities ?? []) required.push({ instance: id, capability });
   }
 
-  // 4. Ports: existence, direction, kind, schema major, cardinality.
+  // 4. Ports: existence, direction, kind, effective contract, cardinality.
+  const contracts = effectiveContracts(graph, packages, context);
   const edgeIds = new Set<string>();
   const producers = new Map<string, number>();
+  const performers = new Map<string, number>();
   const reactive = new Map<string, Set<string>>();
   graph.edges.forEach((edge, i) => {
     const path = `/edges/${i}`;
@@ -207,16 +256,19 @@ export const validateGraph = (input: unknown, packages: PackageIndex): GraphVali
     const inp = toM.ports.inputs?.[edge.to.port];
     if (!out) return err("PORT_UNKNOWN", `${edge.id}: ${edge.from.instance} has no output ${edge.from.port}`, path);
     if (!inp) return err("PORT_UNKNOWN", `${edge.id}: ${edge.to.instance} has no input ${edge.to.port}`, path);
-    if (out.type !== inp.type) {
-      return err("PORT_KIND_MISMATCH", `${edge.id}: ${out.type} output cannot feed ${inp.type} input`, path);
-    }
-    const a = schemaMajor(out.schema);
-    const b = schemaMajor(inp.schema);
-    // No guessed coercion: name and major must match exactly; adapters come later.
-    if (a.name !== b.name || a.major !== b.major) {
-      return err("PORT_SCHEMA_MISMATCH", `${edge.id}: ${out.schema} is not compatible with ${inp.schema}`, path);
-    }
+    const outRef = contracts.output(edge.from.instance, edge.from.port)!;
+    const inRef = contracts.input(edge.to.instance, edge.to.port)!;
+    // No guessed coercion: see `compatible` for the only widenings.
+    const fit = compatible(out, outRef, inp, inp.schema === RECORD ? RECORD : inRef);
+    if (fit.ok === false) return err(fit.code, `${edge.id}: ${fit.message}`, path);
+    if (fit.ok === "unproven") warn("PORT_SCHEMA_UNPROVEN", `${edge.id}: ${fit.message}`, path);
 
+    if (inp.type === "action") {
+      // One request, one answer: an action output drives exactly one performer.
+      const key = `${edge.from.instance}.${edge.from.port}`;
+      performers.set(key, (performers.get(key) ?? 0) + 1);
+      if (performers.get(key) === 2) err("ACTION_FAN_OUT", `${key} already drives another action`, path);
+    }
     if (REACTIVE.has(inp.type)) {
       const key = `${edge.to.instance}.${edge.to.port}`;
       producers.set(key, (producers.get(key) ?? 0) + 1);
@@ -226,6 +278,26 @@ export const validateGraph = (input: unknown, packages: PackageIndex): GraphVali
       reactive.set(edge.from.instance, next);
     }
   });
+
+  // 4b. Blocks that need a schema family behind a collection must agree, whether or not the
+  // collection exists yet, and must match its pin when it does.
+  const families = new Map<string, { family: string; who: string }>();
+  for (const [id, m] of manifests) {
+    for (const [field, family] of Object.entries(m.data?.collections ?? {})) {
+      const local = graph.instances[id]?.config?.[field];
+      if (typeof local !== "string") continue;
+      const target = collectionTarget(graph, local).join("/");
+      const pin = context.pins?.get(local);
+      if (pin && familyOf(pin) !== family) {
+        err("COLLECTION_FAMILY_MISMATCH", `${id} works with ${family} data, but ${local} holds ${pin}`, `/instances/${id}/config/${field}`);
+      }
+      const first = families.get(target);
+      if (!first) families.set(target, { family, who: id });
+      else if (first.family !== family) {
+        err("COLLECTION_FAMILY_CONFLICT", `${first.who} needs ${first.family} in ${local}, but ${id} needs ${family}`, `/instances/${id}/config/${field}`);
+      }
+    }
+  }
 
   // 5. No reactive value/query cycles in v1.
   const state = new Map<string, "visiting" | "done">();
