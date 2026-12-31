@@ -1,0 +1,251 @@
+import { useRef, type ReactNode } from "react";
+import { Stage } from "./Stage";
+import { useStoryMotion } from "./motion";
+
+type Scene = { id: string; title: string; body: ReactNode };
+
+// One scene per stage picture, in FORMATIONS order after the hero.
+const SCENES: Scene[] = [
+  {
+    id: "research",
+    title: "The Research Workspace template",
+    body: (
+      <>
+        <p>
+          The first template is built for reading. Import PDFs and Matter keeps its own copy, so your originals are
+          never changed. Select a passage in the Reader to quote it into a note, and the note remembers the source and
+          the page it came from.
+        </p>
+        <p>Tasks sit beside your notes, with due dates.</p>
+      </>
+    ),
+  },
+  {
+    id: "apps",
+    title: "Same blocks, different apps",
+    body: (
+      <>
+        <p>
+          Collection Query, Filter, Sort, Count, Collection Table, Record Detail, Button and a dozen more blocks work on
+          any kind of data. A student planner and a CRM are the same blocks, wired differently.
+        </p>
+        <p>
+          Each app has a Data tab where you define your own kind of data from plain fields: text, numbers, dates,
+          yes/no, choices, lists and links. Matter builds the forms from that definition, and every app keeps its own
+          records.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "compose",
+    title: "Wiring blocks in Compose",
+    body: (
+      <>
+        <p>
+          Add, remove, wire and move blocks on one canvas. Every port shows its kind and what it carries. A connection
+          that can't work is refused, and Compose tells you why.
+        </p>
+        <p>
+          Select a block to change its settings, see what it's doing right now, or upgrade it to a newer version.{" "}
+          <kbd className="font-sans">⌘Z</kbd> undoes.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "assistant",
+    title: "An assistant that can only propose",
+    body: (
+      <>
+        <p>
+          Connect an Anthropic API key and ask for layout changes in plain words, like a second notes panel. The
+          assistant drafts a proposal, and you approve or decline it. Nothing changes before you do.
+        </p>
+        <p>It sees your layout, not the contents of your notes, and it has no way to commit a change itself.</p>
+      </>
+    ),
+  },
+  {
+    id: "history",
+    title: "History and daily backups",
+    body: (
+      <>
+        <p>
+          Every saved layout is kept, and History restores any of them. Your data is backed up once a day, and the last
+          seven backups stay on disk.
+        </p>
+        <p>If Matter ever opens to a repair screen, pick the newest backup. The damaged copy is kept too.</p>
+      </>
+    ),
+  },
+  {
+    id: "local",
+    title: "Your data stays on your Mac",
+    body: (
+      <>
+        <p>
+          Records, layouts and imported PDFs live in Matter's own folder on your computer. The app window can't reach
+          the network, and there is no telemetry, analytics or crash reporting.
+        </p>
+        <p>
+          Only the assistant talks to the internet, only to Anthropic, and only when you send it a message. Export
+          writes a plain folder with workspace.json, your PDFs and notes.md, readable without Matter.
+        </p>
+      </>
+    ),
+  },
+];
+
+function Mark() {
+  // The app icon's block "m", drawn as three studs-up bricks.
+  return (
+    <svg viewBox="0 0 13 9" className="h-5 w-auto" aria-hidden="true">
+      <path d="M0 0h13v3H0zM0 3h3v6H0zM5 3h3v6H5zM10 3h3v6h-3z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function Nav() {
+  return (
+    <header className="relative z-20 mx-auto flex max-w-[90rem] items-center justify-between px-5 py-4 md:px-10">
+      <a href="#top" className="flex min-h-11 items-center gap-2.5 text-mint">
+        <Mark />
+        <span className="text-xl font-bold tracking-tight text-ink">Matter</span>
+      </a>
+      <nav aria-label="Sections" className="flex items-center gap-1 text-[0.9375rem] font-medium text-muted md:gap-6">
+        <a href="#research" className="text-link hidden min-h-11 items-center md:flex">
+          How it works
+        </a>
+        <a href="#local" className="text-link hidden min-h-11 items-center md:flex">
+          Privacy
+        </a>
+        <a href="#install" className="text-link flex min-h-11 items-center px-2 text-ink">
+          Install
+        </a>
+      </nav>
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section id="top" data-scene aria-labelledby="hero-title" className="scene">
+      <h1
+        id="hero-title"
+        data-hero-title
+        className="text-[clamp(2.5rem,5vw,4.75rem)] leading-[0.98] font-[760] tracking-[-0.035em]"
+      >
+        Build your own Mac apps from blocks
+      </h1>
+      <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-muted md:text-xl">
+        Matter is a local-first app builder. Arrange blocks in Compose, start from a template or a blank app, and keep
+        every record on your own computer.
+      </p>
+      <div className="mt-9 flex flex-wrap items-center gap-3">
+        <a href="#install" className="brick-button">
+          Install the beta
+        </a>
+        <a href="#research" className="brick-button" data-quiet>
+          See how it works
+        </a>
+      </div>
+      <p className="mt-6 text-sm text-muted">Beta for macOS 12 or later on Apple Silicon.</p>
+    </section>
+  );
+}
+
+function SceneText({ scene }: { scene: Scene }) {
+  return (
+    <section id={scene.id} data-scene aria-labelledby={`${scene.id}-title`} className="scene">
+      <h2 id={`${scene.id}-title`} className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
+        {scene.title}
+      </h2>
+      <div className="mt-5 max-w-[34rem] space-y-4 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
+        {scene.body}
+      </div>
+    </section>
+  );
+}
+
+function Install() {
+  return (
+    <section id="install" data-scene aria-labelledby="install-title" className="scene">
+      <h2 id="install-title" className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
+        Install the beta
+      </h2>
+      <ol className="mt-6 max-w-[34rem] space-y-5 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
+        <li className="flex gap-4">
+          <span aria-hidden="true" className="mt-0.5 grid size-8 flex-none place-items-center rounded-[4px] bg-mint text-base font-bold text-ground tabular-nums">
+            1
+          </span>
+          <span>
+            Download <code className="font-mono text-[0.9em] text-ink">Matter_&lt;version&gt;_aarch64.dmg</code> and
+            drag Matter to Applications.
+          </span>
+        </li>
+        <li className="flex gap-4">
+          <span aria-hidden="true" className="mt-0.5 grid size-8 flex-none place-items-center rounded-[4px] bg-mint text-base font-bold text-ground tabular-nums">
+            2
+          </span>
+          <span>
+            The beta isn't signed with an Apple Developer ID yet, so macOS refuses to open it the first time. In System
+            Settings, open Privacy &amp; Security, scroll down and click Open Anyway next to Matter. You only do this
+            once.
+          </span>
+        </li>
+      </ol>
+      <p className="mt-6 max-w-[34rem] text-muted">
+        It's a beta. Your data is backed up daily, but keep your own copy of anything you can't lose.
+      </p>
+
+      <div className="mt-9 max-w-[34rem]">
+        <div className="studs-edge mx-3" aria-hidden="true" />
+        <div className="rounded-md bg-plate p-5 shadow-[inset_0_-4px_0_var(--color-plate-edge)]">
+          <h3 className="font-semibold text-ink">Build it from source</h3>
+          <p className="mt-1 text-sm text-muted">You need Node 22 or later and stable Rust.</p>
+          <pre className="mt-4 overflow-x-auto font-mono text-sm leading-7 text-mint">
+            <code>
+              npm install{"\n"}cd apps/desktop &amp;&amp; npm run tauri dev
+            </code>
+          </pre>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function App() {
+  const root = useRef<HTMLDivElement>(null);
+  useStoryMotion(root);
+
+  return (
+    <div ref={root} className="overflow-x-clip">
+      <a
+        href="#content"
+        className="sr-only z-50 rounded bg-mint px-4 py-3 font-semibold text-ground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
+      <Nav />
+      <main id="content" tabIndex={-1} className="mx-auto outline-none grid max-w-[90rem] px-5 md:grid-cols-12 md:gap-10 md:px-10">
+        <div className="sticky top-0 z-10 -mx-5 flex h-[42svh] items-center bg-ground px-6 pt-4 pb-2 md:order-2 md:col-span-7 md:mx-0 md:h-svh md:bg-transparent md:p-0">
+          <Stage />
+        </div>
+        <div className="md:order-1 md:col-span-5">
+          <Hero />
+          {SCENES.map((s) => (
+            <SceneText key={s.id} scene={s} />
+          ))}
+          <Install />
+        </div>
+      </main>
+      <footer className="mx-auto mt-16 flex max-w-[90rem] flex-col gap-3 border-t border-plate-edge px-5 py-8 text-sm text-muted md:flex-row md:items-center md:justify-between md:px-10">
+        <p>Matter is a local-first platform for building desktop apps from blocks.</p>
+        <a href="#top" className="text-link flex min-h-11 items-center">
+          Back to top
+        </a>
+      </footer>
+    </div>
+  );
+}

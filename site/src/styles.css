@@ -1,0 +1,219 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/standard.css";
+
+@theme {
+  --color-ground: #132a24; /* the rail green of the desktop app */
+  --color-plate: #1b3a31;
+  --color-plate-edge: #24493e;
+  --color-ink: #eaf4ee;
+  --color-muted: #a9c4b7;
+  --color-mint: #bfe8d5;
+  --color-mint-deep: #8fcfb2;
+  --color-marigold: #f2b632;
+  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ease-out-soft: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  html {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: var(--color-plate-edge) var(--color-ground);
+    caret-color: var(--color-mint);
+  }
+  ::selection {
+    background: var(--color-marigold);
+    color: var(--color-ground);
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+    font-variation-settings: "wdth" 88;
+  }
+  p,
+  li {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-marigold);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+/* The stage: a 20 x 11 stud grid that scales with its column. */
+.stage {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 20 / 13.2;
+  /* bricks waiting in the box sit below the bottom edge; exploding bricks may fly past the sides */
+  clip-path: inset(-30% -30% -12% -30%);
+}
+.stage-grid {
+  --u: calc(100cqw / 20);
+  --h: calc(var(--u) * 1.2);
+  position: absolute;
+  inset: 0;
+}
+
+.brick {
+  --x: 0;
+  --y: 0;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--len) * var(--u));
+  height: var(--h);
+  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
+  rotate: calc(var(--r, 0) * 1deg);
+  background: var(--c);
+  border-radius: calc(var(--u) * 0.07);
+  box-shadow:
+    inset 0 calc(var(--u) * -0.14) 0 color-mix(in oklab, var(--c), black 24%),
+    inset 0 calc(var(--u) * 0.05) 0 color-mix(in oklab, var(--c), white 35%),
+    inset calc(var(--u) * 0.05) 0 0 color-mix(in oklab, var(--c), white 15%),
+    0 calc(var(--u) * 0.18) calc(var(--u) * 0.3) rgb(0 0 0 / 0.28);
+}
+.brick-studs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--u) * -0.2);
+  display: flex;
+  gap: calc(var(--u) * 0.36);
+  padding-inline: calc(var(--u) * 0.18);
+}
+.brick-studs span {
+  flex: none;
+  width: calc(var(--u) * 0.64);
+  height: calc(var(--u) * 0.24);
+  border-radius: calc(var(--u) * 0.06) calc(var(--u) * 0.06) 0 0;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--c), white 30%), var(--c) 45%, color-mix(in oklab, var(--c), black 18%));
+}
+
+.stage-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
+  height: var(--h);
+  display: flex;
+  align-items: center;
+  font-size: max(10px, calc(var(--u) * 0.46));
+  font-weight: 560;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+.stage-label[data-chip] {
+  height: calc(var(--h) * 0.9);
+  padding-inline: calc(var(--u) * 0.4);
+  border-radius: 999px;
+  border: 1px solid var(--color-plate-edge);
+  background: var(--color-plate);
+  color: var(--color-ink);
+}
+
+/* Buttons are bricks too: two studs on top, a step on hover, a press on click. */
+.brick-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 1.4rem;
+  border-radius: 5px;
+  font-weight: 640;
+  font-size: 1.0625rem;
+  background: var(--color-mint);
+  color: var(--color-ground);
+  box-shadow:
+    inset 0 -4px 0 var(--color-mint-deep),
+    0 6px 14px -6px rgb(0 0 0 / 0.5);
+  transition-property: translate, scale, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out-soft);
+}
+.brick-button::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 14px;
+  right: 14px;
+  height: 5px;
+  background:
+    radial-gradient(circle at 50% 100%, var(--color-mint) 0 70%, transparent 71%) left / 18px 10px no-repeat,
+    radial-gradient(circle at 50% 100%, var(--color-mint) 0 70%, transparent 71%) right / 18px 10px no-repeat;
+}
+.brick-button:hover {
+  translate: 0 -2px;
+  box-shadow:
+    inset 0 -4px 0 var(--color-mint-deep),
+    0 10px 18px -8px rgb(0 0 0 / 0.55);
+}
+.brick-button:active {
+  translate: 0 0;
+  scale: 0.96;
+}
+.brick-button[data-quiet] {
+  background: transparent;
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 2px #6f9c8a; /* 3:1 against the ground */
+}
+.brick-button[data-quiet]::before {
+  display: none;
+}
+.brick-button[data-quiet]:hover {
+  box-shadow: inset 0 0 0 2px var(--color-mint-deep);
+}
+
+.text-link {
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in oklab, var(--color-mint), transparent 55%);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  transition-property: text-decoration-color;
+  transition-duration: 160ms;
+}
+.text-link:hover {
+  text-decoration-color: var(--color-mint);
+}
+
+/* A row of studs: the top edge of a plate. */
+.studs-edge {
+  height: 8px;
+  background: radial-gradient(circle at 50% 100%, var(--color-plate-edge) 0 7px, transparent 7.5px) 0 0 / 24px 8px repeat-x;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brick-button,
+  .text-link {
+    transition: none;
+  }
+  .brick-button:hover {
+    translate: none;
+  }
+}
+
+.scene {
+  display: flex;
+  min-height: 88svh;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-block: 2.5rem 4rem;
+  scroll-margin-top: 42svh;
+}
+@media (min-width: 48rem) {
+  .scene {
+    min-height: 100svh;
+    justify-content: center;
+    scroll-margin-top: 0;
+  }
+}
