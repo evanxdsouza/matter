@@ -223,7 +223,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
       {mode === "data" ? (
         <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus(`Saved revision ${r.graph.revision}.`); }} />
       ) : mode === "compose" ? (
-        <Compose head={revision} onSaved={saved} />
+        <Compose head={revision} session={session} onSaved={saved} />
       ) : mode === "catalogue" ? (
         <Catalogue head={revision} onChanged={() => setInstalls((n) => n + 1)} />
       ) : mode === "history" ? (

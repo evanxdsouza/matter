@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryRevisionStore, createApp } from "@matter/runtime";
-import { autoLayout, defaultConfig, draftOf, freshId, restoreRevision, saveDraft } from "./draft";
+import { autoLayout, defaultConfig, draftOf, freshId, restoreRevision, saveDraft, upgradeOps, upgradesFor } from "./draft";
 import { packages } from "./builtins";
 import { researchGrants, researchKit } from "./testing";
 
@@ -22,6 +22,21 @@ describe("draftOf", () => {
     const d = draftOf(researchKit(), [{ op: "removeInstance", id: "ghost" }], packages);
     expect(d.graph.instances.sources).toBeDefined();
     expect(d.diagnostics[0]?.code).toBe("INVALID_PATCH");
+  });
+});
+
+describe("upgrading a block", () => {
+  it("moves to the newer contract and keeps id, settings, panel and links", () => {
+    const old = researchKit();
+    old.instances.notes!.package = "matter.notes@1.0.0";
+    expect(upgradesFor("matter.notes@1.0.0", packages)).toEqual(["1.1.0"]);
+    expect(upgradesFor("matter.notes@1.1.0", packages)).toEqual([]);
+    const d = draftOf(old, upgradeOps(old, "notes", "1.1.0"), packages);
+    expect(d.diagnostics.filter((x) => x.severity === "error")).toEqual([]);
+    const kit = researchKit();
+    expect(d.graph.instances.notes).toEqual(kit.instances.notes);
+    expect(new Set(d.graph.edges.map((e) => e.id))).toEqual(new Set(kit.edges.map((e) => e.id)));
+    expect(d.graph.layout.panels.find((p) => p.instance === "notes")).toEqual(kit.layout.panels.find((p) => p.instance === "notes"));
   });
 });
 

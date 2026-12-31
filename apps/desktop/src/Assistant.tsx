@@ -109,7 +109,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
                 {pending.preview.newAccess.length > 0 && (
                   <>
                     <p className="small">Needs new access. Matter will ask you to allow it:</p>
-                    <ul className="small">{pending.preview.newAccess.map((g) => <li key={g}>{describeGrant(head.appId, g)}</li>)}</ul>
+                    <ul className="small">{pending.preview.newAccess.map((g) => <li key={g}>{describeGrant(head.appId, g) ?? g}</li>)}</ul>
                   </>
                 )}
                 {warnings(pending.preview).map((w, i) => <p key={i} className="small muted">{w}</p>)}
