@@ -1,13 +1,24 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { COLORS, type Color } from "./formations";
 import { Stage } from "./Stage";
 import { useStoryMotion } from "./motion";
 
-type Scene = { id: string; title: string; body: ReactNode };
+type Scene = {
+  id: string;
+  title: string;
+  body: ReactNode;
+  // which side of the screen the text takes; the board takes the other (see LOOKS)
+  align: "left" | "right" | "bottom";
+  chips?: [string, Color][];
+  figure?: [string, string];
+};
 
-// One scene per stage picture, in FORMATIONS order after the hero.
+// One scene per board picture, in FORMATIONS order after the hero.
 const SCENES: Scene[] = [
   {
     id: "research",
+    align: "right",
+    chips: [["Sources", "B"], ["Reader", "M"], ["Notes", "Y"], ["Tasks", "R"]],
     title: "The Research Workspace template",
     body: (
       <>
@@ -22,6 +33,8 @@ const SCENES: Scene[] = [
   },
   {
     id: "apps",
+    align: "left",
+    chips: [["Text", "R"], ["Numbers", "Y"], ["Dates", "B"], ["Yes/no", "G"], ["Choices", "M"], ["Lists", "R"], ["Links", "Y"]],
     title: "Same blocks, different apps",
     body: (
       <>
@@ -39,6 +52,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "compose",
+    align: "bottom",
     title: "Wiring blocks in Compose",
     body: (
       <>
@@ -55,6 +69,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "assistant",
+    align: "right",
     title: "An assistant that can only propose",
     body: (
       <>
@@ -68,6 +83,8 @@ const SCENES: Scene[] = [
   },
   {
     id: "history",
+    align: "left",
+    figure: ["7", "daily backups kept on disk"],
     title: "History and daily backups",
     body: (
       <>
@@ -81,6 +98,8 @@ const SCENES: Scene[] = [
   },
   {
     id: "local",
+    align: "bottom",
+    chips: [["No telemetry", "G"], ["No analytics", "B"], ["No crash reporting", "R"]],
     title: "Your data stays on your Mac",
     body: (
       <>
@@ -98,83 +117,123 @@ const SCENES: Scene[] = [
 ];
 
 function Mark() {
-  // The app icon's block "m", drawn as three studs-up bricks.
+  // The app icon's block "m", in the logo's three colours.
   return (
     <svg viewBox="0 0 13 9" className="h-5 w-auto" aria-hidden="true">
-      <path d="M0 0h13v3H0zM0 3h3v6H0zM5 3h3v6H5zM10 3h3v6h-3z" fill="currentColor" />
+      <path d="M0 0h13v3H0z" fill={COLORS.Y} />
+      <path d="M0 3h3v6H0z" fill={COLORS.R} />
+      <path d="M5 3h3v6H5z" fill={COLORS.Y} />
+      <path d="M10 3h3v6h-3z" fill={COLORS.B} />
     </svg>
   );
 }
 
 function Nav() {
   return (
-    <header className="relative z-20 mx-auto max-w-[90rem] px-5 pt-5 md:px-10">
-      <div className="plate flex items-center justify-between px-4 py-1.5 md:px-6">
-      <a href="#top" className="flex min-h-11 items-center gap-2.5 text-mint">
-        <Mark />
-        <span className="text-xl font-bold tracking-tight text-ink">Matter</span>
-      </a>
-      <nav aria-label="Sections" className="flex items-center gap-1 text-[0.9375rem] font-medium text-muted md:gap-6">
-        <a href="#research" className="text-link hidden min-h-11 items-center md:flex">
-          How it works
+    <header className="fixed inset-x-0 top-0 z-30 px-[clamp(1.25rem,3vw,3rem)] pt-3">
+      <div className="tile mx-auto flex max-w-[90rem] items-center justify-between rounded-[12px] px-4 py-1 md:px-6">
+        <a href="#top" className="flex min-h-11 items-center gap-2.5">
+          <Mark />
+          <span className="text-xl font-bold tracking-tight">Matter</span>
         </a>
-        <a href="#local" className="text-link hidden min-h-11 items-center md:flex">
-          Privacy
-        </a>
-        <a href="#waitlist" className="text-link flex min-h-11 items-center px-2 text-ink">
-          Waitlist
-        </a>
-      </nav>
+        <nav aria-label="Sections" className="flex items-center gap-1 text-[0.9375rem] font-medium md:gap-6">
+          <a href="#research" className="text-link hidden min-h-11 items-center text-muted md:flex">
+            How it works
+          </a>
+          <a href="#local" className="text-link hidden min-h-11 items-center text-muted md:flex">
+            Privacy
+          </a>
+          <a href="#waitlist" className="text-link flex min-h-11 items-center px-2 font-semibold">
+            Join the waitlist
+          </a>
+        </nav>
       </div>
     </header>
   );
 }
 
+const h2 = "text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]";
+const sideTile = "tile w-full px-6 py-7 md:w-[min(32rem,40vw)] md:px-9 md:py-9";
+
 function Hero() {
   return (
-    <section id="top" data-scene aria-labelledby="hero-title" className="scene">
-      <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
-      <h1
-        id="hero-title"
-        data-hero-title
-        className="text-[clamp(2.5rem,5vw,4.75rem)] leading-[0.98] font-[760] tracking-[-0.035em]"
-      >
-        Build your own Mac apps from blocks
-      </h1>
-      <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-muted md:text-xl">
-        Matter is a local-first app builder. Arrange blocks in Compose, start from a template or a blank app, and keep
-        every record on your own computer.
-      </p>
-      <div className="mt-9 flex flex-wrap items-center gap-3">
-        <a href="#waitlist" className="brick-button">
-          Join the waitlist
-        </a>
-        <a href="#research" className="brick-button" data-quiet>
-          See how it works
-        </a>
-      </div>
-      <p className="mt-6 text-sm text-muted">Beta for macOS 12 or later on Apple Silicon.</p>
+    <section id="top" data-scene data-align="left" aria-labelledby="hero-title" className="scene">
+      <div className="w-full md:w-[min(36rem,42vw)]">
+        <h1
+          id="hero-title"
+          data-hero-title
+          className="text-[clamp(2.6rem,5.4vw,5.25rem)] leading-[0.96] font-[780] tracking-[-0.04em]"
+        >
+          Build your own Mac apps from blocks
+        </h1>
+        <p className="mt-6 max-w-[30rem] text-lg leading-relaxed text-muted md:text-xl">
+          Matter is a local-first app builder. Arrange blocks in Compose, start from a template or a blank app, and
+          keep every record on your own computer.
+        </p>
+        <div className="mt-9 flex flex-wrap items-center gap-3">
+          <a href="#waitlist" className="brick-button">
+            Join the waitlist
+          </a>
+          <a href="#research" className="brick-button" data-quiet>
+            See how it works
+          </a>
+        </div>
+        <p className="mt-6 text-sm text-muted">Beta for macOS 12 or later on Apple Silicon.</p>
       </div>
     </section>
+  );
+}
+
+function Chips({ chips }: { chips: [string, Color][] }) {
+  return (
+    <ul className="mt-6 flex flex-wrap gap-2">
+      {chips.map(([text, c]) => (
+        <li key={text} className="chip" style={{ "--c": COLORS[c] } as React.CSSProperties}>
+          {text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function SceneText({ scene }: { scene: Scene }) {
+  const title = (
+    <h2 id={`${scene.id}-title`} className={h2}>
+      {scene.title}
+    </h2>
+  );
+  const body = <div className="space-y-4 text-[1.0625rem] leading-relaxed text-muted md:text-lg">{scene.body}</div>;
+
   return (
-    <section id={scene.id} data-scene aria-labelledby={`${scene.id}-title`} className="scene">
-      <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
-      <h2 id={`${scene.id}-title`} className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
-        {scene.title}
-      </h2>
-      <div className="mt-5 max-w-[34rem] space-y-4 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
-        {scene.body}
-      </div>
-      </div>
+    <section id={scene.id} data-scene data-align={scene.align} aria-labelledby={`${scene.id}-title`} className="scene">
+      {scene.align === "bottom" ? (
+        <div className="tile grid w-full gap-x-12 gap-y-5 px-6 py-7 md:w-[min(64rem,90vw)] md:grid-cols-[0.8fr_1.2fr] md:px-10 md:py-9">
+          <div>
+            {title}
+            {scene.chips && <Chips chips={scene.chips} />}
+          </div>
+          {body}
+        </div>
+      ) : (
+        <div className={sideTile}>
+          {scene.figure && (
+            <p className="mb-5 flex items-end gap-3">
+              <span className="text-[5rem] leading-[0.8] font-[800] tracking-[-0.05em] text-blue tabular-nums">
+                {scene.figure[0]}
+              </span>
+              <span className="max-w-[9rem] pb-1 text-sm leading-snug font-semibold text-muted">{scene.figure[1]}</span>
+            </p>
+          )}
+          {title}
+          <div className="mt-5">{body}</div>
+          {scene.chips && <Chips chips={scene.chips} />}
+        </div>
+      )}
     </section>
   );
 }
 
-// Any endpoint that takes a JSON POST of { email } works (Formspree, a Worker, your own server).
+// The waitlist server in site/server, e.g. https://waitlist.example.com/waitlist. Any endpoint that takes a JSON POST of { email } works.
 const WAITLIST_URL = import.meta.env.VITE_WAITLIST_URL as string | undefined;
 
 type Status = "idle" | "sending" | "done" | "error";
@@ -207,17 +266,17 @@ function Waitlist() {
   };
 
   return (
-    <section id="waitlist" data-scene aria-labelledby="waitlist-title" className="scene">
-      <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
-      <h2 id="waitlist-title" className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
+    <section id="waitlist" data-scene data-align="right" aria-labelledby="waitlist-title" className="scene">
+      <div className={sideTile}>
+      <h2 id="waitlist-title" className={h2}>
         Join the waitlist
       </h2>
-      <p className="mt-5 max-w-[34rem] text-[1.0625rem] leading-relaxed text-muted md:text-lg">
+      <p className="mt-5 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
         Matter is in beta for macOS 12 or later on Apple Silicon. Leave your email and we'll send you a download link
         when there's room for you.
       </p>
 
-      <div aria-live="polite" className="mt-7 max-w-[34rem]">
+      <div aria-live="polite" className="mt-7">
         {status === "done" ? (
           <p className="text-lg text-ink">
             You're on the list. We'll write to <span className="font-semibold break-all">{email}</span>.
@@ -239,14 +298,14 @@ function Waitlist() {
                 onChange={(e) => setEmail(e.target.value)}
                 aria-invalid={status === "error" || undefined}
                 aria-describedby={status === "error" ? "waitlist-error" : undefined}
-                className="min-h-12 flex-1 rounded-[3px] bg-ground/70 px-4 text-ink shadow-[inset_0_3px_0_rgb(0_0_0/0.35)] placeholder:text-muted/70"
+                className="min-h-12 min-w-0 flex-1 rounded-[7px] bg-field px-4 text-ink shadow-[inset_0_2px_0_rgb(20_30_60/0.08)] placeholder:text-muted/70"
               />
               <button type="submit" className="brick-button" disabled={status === "sending"}>
                 {status === "sending" ? "Joining" : "Join the waitlist"}
               </button>
             </div>
             {status === "error" && (
-              <p id="waitlist-error" className="mt-3 text-[#ffb4a2]">
+              <p id="waitlist-error" className="mt-3 text-error">
                 {error}
               </p>
             )}
@@ -254,11 +313,11 @@ function Waitlist() {
         )}
       </div>
 
-      <div className="mt-9 max-w-[34rem]">
-        <div className="rounded-[3px] bg-ground/70 p-5 shadow-[inset_0_3px_0_rgb(0_0_0/0.35)]">
-          <h3 className="font-semibold text-ink">Or build it from source now</h3>
-          <p className="mt-1 text-sm text-muted">You need Node 22 or later and stable Rust.</p>
-          <pre className="mt-4 overflow-x-auto font-mono text-sm leading-7 text-mint">
+      <div className="mt-8">
+        <div className="rounded-[10px] bg-ink p-5">
+          <h3 className="font-semibold text-white">Or build it from source now</h3>
+          <p className="mt-1 text-sm text-[#b9bfcc]">You need Node 22 or later and stable Rust.</p>
+          <pre className="mt-4 overflow-x-auto font-mono text-sm leading-7 text-yellow">
             <code>
               npm install{"\n"}cd apps/desktop &amp;&amp; npm run tauri dev
             </code>
@@ -278,29 +337,29 @@ export function App() {
     <div ref={root} className="overflow-x-clip">
       <a
         href="#content"
-        className="sr-only z-50 rounded bg-mint px-4 py-3 font-semibold text-ground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded bg-yellow px-4 py-3 font-semibold text-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to content
       </a>
       <Nav />
-      <main id="content" tabIndex={-1} className="mx-auto outline-none grid max-w-[90rem] px-5 md:grid-cols-12 md:gap-10 md:px-10">
-        <div className="sticky top-0 z-10 -mx-5 flex h-[42svh] items-center wall px-6 pt-4 pb-2 md:order-2 md:col-span-7 md:mx-0 md:h-svh md:bg-none md:p-0">
-          <Stage />
-        </div>
-        <div className="min-w-0 md:order-1 md:col-span-5">
-          <Hero />
-          {SCENES.map((s) => (
-            <SceneText key={s.id} scene={s} />
-          ))}
-          <Waitlist />
-        </div>
+      <Stage />
+      <main
+        id="content"
+        tabIndex={-1}
+        className="relative z-[1] mx-auto max-w-[90rem] px-[clamp(1.25rem,3vw,3rem)] pt-[var(--band)] outline-none"
+      >
+        <Hero />
+        {SCENES.map((s) => (
+          <SceneText key={s.id} scene={s} />
+        ))}
+        <Waitlist />
       </main>
-      <footer className="mx-auto mt-16 max-w-[90rem] px-5 pb-8 md:px-10">
-        <div className="plate flex flex-col gap-3 px-6 py-5 text-sm text-muted md:flex-row md:items-center md:justify-between">
-        <p>Matter is a local-first platform for building desktop apps from blocks.</p>
-        <a href="#top" className="text-link flex min-h-11 items-center">
-          Back to top
-        </a>
+      <footer className="relative z-[1] mx-auto max-w-[90rem] px-[clamp(1.25rem,3vw,3rem)] pb-8">
+        <div className="flex flex-col gap-2 border-t border-ink/10 pt-5 text-sm text-muted md:flex-row md:items-center md:justify-between">
+          <p>Matter is a local-first platform for building desktop apps from blocks.</p>
+          <a href="#top" className="text-link flex min-h-11 items-center">
+            Back to top
+          </a>
         </div>
       </footer>
     </div>

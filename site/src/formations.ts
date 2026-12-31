@@ -1,5 +1,5 @@
 // Every picture on the stage is drawn with one shared box of bricks.
-// A row reads left to right: "M4" is a mint brick four studs long, "_2" skips two studs,
+// A row reads left to right: "R4" is a red brick four studs long, "_2" skips two studs,
 // and a trailing "~" marks a proposed (ghost) brick.
 
 export const COLS = 20;
@@ -7,12 +7,12 @@ export const ROWS = 11;
 const BOX_Y = ROWS + 4; // below the stage edge, where spare bricks wait out of sight
 
 export const COLORS = {
-  M: "#bfe8d5", // the mint of Matter's app icon
-  G: "#3f7d68",
-  W: "#f3f6f1",
-  Y: "#f2b632",
-  R: "#ef6a4c",
-  B: "#5b86ec",
+  M: "#3fc1f0", // sky
+  G: "#2fb36d",
+  W: "#ffffff",
+  Y: "#ffc22e",
+  R: "#ff5b47",
+  B: "#3a73ff",
 } as const;
 export type Color = keyof typeof COLORS;
 
@@ -92,13 +92,13 @@ export function assignPoses(formations: Formation[], bricks: Brick[]): Pose[][] 
 const LOGO: Formation = {
   id: "logo",
   rows: {
-    2: "_3.5 M4 M4 M3 M2",
-    3: "_3.5 M2 M4 M4 M3",
-    4: "_3.5 M3 _2 M3 _2 M3",
-    5: "_3.5 M3 _2 M3 _2 M3",
-    6: "_3.5 M3 _2 M3 _2 M3",
-    7: "_3.5 M3 _2 M3 _2 M3",
-    8: "_3.5 M3 _2 M3 _2 M3",
+    2: "_3.5 R4 Y4 B3 G2",
+    3: "_3.5 G2 R4 Y4 B3",
+    4: "_3.5 R3 _2 Y3 _2 B3",
+    5: "_3.5 R3 _2 Y3 _2 B3",
+    6: "_3.5 R3 _2 Y3 _2 B3",
+    7: "_3.5 R3 _2 Y3 _2 B3",
+    8: "_3.5 R3 _2 Y3 _2 B3",
   },
 };
 
@@ -107,11 +107,11 @@ export const FORMATIONS: Formation[] = [
   {
     id: "research",
     rows: {
-      0: "_1 M4 M4 M4 M4 M2",
-      2: "_1 B1 M3 _2 W4 W2 _2 Y4",
-      3: "_1 B1 M3 _2 W2 W4 _2 Y4",
-      4: "_1 B1 M3 _2 W1 Y4 W1 _2 Y4",
-      5: "_1 B1 M3 _2 W4 W2",
+      0: "_1 R4 Y4 R4 Y4 G2",
+      2: "_1 B1 B3 _2 W4 W2 _2 Y3",
+      3: "_1 B1 B3 _2 W2 W4 _2 Y3",
+      4: "_1 B1 B3 _2 W1 Y4 W1 _2 Y3",
+      5: "_1 B1 B3 _2 W4 W2",
       6: "_7 W2 W4 _2 R4",
       7: "_7 W4 W2 _2 R4",
     },
@@ -219,3 +219,20 @@ export const FORMATIONS: Formation[] = [
 
 export const BRICKS = buildInventory(FORMATIONS);
 export const POSES = assignPoses(FORMATIONS, BRICKS);
+
+/**
+ * Where the board sits and what colour the page turns for each formation.
+ * side: 0 is the left edge, 1 the right edge. lift: 0 centres the board, 1 pushes it to the top
+ * so the text can sit underneath. Text goes on the side the board leaves free.
+ */
+export type Look = { side: 0 | 0.5 | 1; lift: 0 | 1; bg: string };
+export const LOOKS: Look[] = [
+  { side: 1, lift: 0, bg: "#e8f1ff" }, // logo
+  { side: 0, lift: 0, bg: "#fff4d4" }, // research
+  { side: 1, lift: 0, bg: "#ffe8e2" }, // apps
+  { side: 0.5, lift: 1, bg: "#e3f6ec" }, // compose
+  { side: 0, lift: 0, bg: "#e2f4fb" }, // assistant
+  { side: 1, lift: 0, bg: "#fff0de" }, // history
+  { side: 0.5, lift: 1, bg: "#ecf6e2" }, // local
+  { side: 0, lift: 0, bg: "#e8f1ff" }, // waitlist
+];

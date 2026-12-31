@@ -6,7 +6,7 @@ export const brickVars = (p: Pose) => ({
   "--x": p.x,
   "--y": p.y,
   zIndex: 20 - Math.round(p.y),
-  opacity: p.ghost ? 0.38 : 1,
+  opacity: p.hidden ? 0 : p.ghost ? 0.38 : 1,
 });
 
 function wirePath({ from: [x1, r1], to: [x2, r2] }: Wire) {
@@ -20,16 +20,45 @@ function RefusedMark({ x, y }: { x: number; y: number }) {
   const s = 0.28;
   return (
     <g stroke={COLORS.R} strokeWidth={0.14} strokeLinecap="round">
-      <circle cx={x} cy={y} r={0.5} fill="#132a24" strokeWidth={0.1} />
+      <circle cx={x} cy={y} r={0.5} fill="#ffffff" strokeWidth={0.1} />
       <path d={`M${x - s} ${y - s}L${x + s} ${y + s}M${x + s} ${y - s}L${x - s} ${y + s}`} />
     </g>
   );
 }
 
-/** Decorative: every scene is described in the text beside it. */
+// Loose bricks that frame the page and scatter to new spots with every scene.
+const LOOSE: { len: number; color: keyof typeof COLORS }[] = [
+  { len: 2, color: "R" }, { len: 1, color: "Y" }, { len: 2, color: "B" }, { len: 1, color: "G" },
+  { len: 3, color: "Y" }, { len: 1, color: "M" }, { len: 2, color: "W" }, { len: 1, color: "R" },
+  { len: 2, color: "G" }, { len: 1, color: "B" }, { len: 2, color: "M" }, { len: 1, color: "W" },
+  { len: 2, color: "Y" }, { len: 1, color: "R" }, { len: 3, color: "B" }, { len: 1, color: "G" },
+];
+
+function Studs({ len }: { len: number }) {
+  return (
+    <div className="brick-studs">
+      {Array.from({ length: len }, (_, s) => (
+        <span key={s} />
+      ))}
+    </div>
+  );
+}
+
+/** Decorative: every scene is described in its text. The whole screen behind the content. */
 export function Stage() {
   return (
-    <div className="stage" aria-hidden="true">
+    <div className="stage-layer" aria-hidden="true">
+      {LOOSE.map((b, i) => (
+        <div
+          key={i}
+          className="brick loose"
+          data-loose
+          style={{ "--len": b.len, "--c": COLORS[b.color] } as React.CSSProperties}
+        >
+          <Studs len={b.len} />
+        </div>
+      ))}
+      <div className="board" data-board>
       <div className="stage-grid">
         {FORMATIONS.map((f, i) => (
           <div key={f.id} data-layer={i} className="absolute inset-0" style={{ opacity: i === 0 ? 1 : 0 }}>
@@ -40,7 +69,7 @@ export function Stage() {
                     key={k}
                     d={wirePath(w)}
                     fill="none"
-                    stroke={w.refused ? COLORS.R : COLORS.M}
+                    stroke={w.refused ? COLORS.R : "#7a8496"}
                     strokeWidth={0.12}
                     strokeDasharray={w.refused ? "0.3 0.25" : undefined}
                     strokeLinecap="round"
@@ -72,13 +101,10 @@ export function Stage() {
             data-brick={b.id}
             style={{ "--len": b.len, "--c": COLORS[b.color], ...brickVars(POSES[0][b.id]) } as React.CSSProperties}
           >
-            <div className="brick-studs">
-              {Array.from({ length: b.len }, (_, s) => (
-                <span key={s} />
-              ))}
-            </div>
+            <Studs len={b.len} />
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

@@ -2,14 +2,17 @@
 @import "@fontsource-variable/bricolage-grotesque/standard.css";
 
 @theme {
-  --color-ground: #132a24; /* the rail green of the desktop app */
-  --color-plate: #1b3a31;
-  --color-plate-edge: #24493e;
-  --color-ink: #eaf4ee;
-  --color-muted: #a9c4b7;
-  --color-mint: #bfe8d5;
-  --color-mint-deep: #8fcfb2;
-  --color-marigold: #f2b632;
+  --color-ink: #15171f;
+  --color-muted: #4d5363;
+  --color-line: #dfe3ea;
+  --color-field: #f2f4f8;
+  --color-red: #ff5b47;
+  --color-yellow: #ffc22e;
+  --color-yellow-deep: #e5a200;
+  --color-blue: #3a73ff;
+  --color-green: #2fb36d;
+  --color-sky: #3fc1f0;
+  --color-error: #c02e1c;
   --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --ease-out-soft: cubic-bezier(0.2, 0, 0, 1);
@@ -17,18 +20,17 @@
 
 @layer base {
   html {
-    background: var(--color-ground) url("./wall.svg") 0 0 / 288px 116px fixed;
+    background: #e8f1ff;
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    scrollbar-color: var(--color-plate-edge) var(--color-ground);
-    caret-color: var(--color-mint);
+    caret-color: var(--color-blue);
   }
   ::selection {
-    background: var(--color-marigold);
-    color: var(--color-ground);
+    background: var(--color-yellow);
+    color: var(--color-ink);
   }
   h1,
   h2 {
@@ -40,20 +42,59 @@
     text-wrap: pretty;
   }
   :focus-visible {
-    outline: 3px solid var(--color-marigold);
+    outline: 3px solid var(--color-blue);
     outline-offset: 3px;
     border-radius: 4px;
   }
 }
 
-/* The stage: a 20 x 11 stud grid that scales with its column. */
-.stage {
+:root {
+  --band: 0px;
+}
+@media (max-width: 47.99rem) {
+  :root {
+    --band: calc(5.75rem + 58vw); /* the fixed strip that holds the board on a phone */
+  }
+}
+
+/* The page is a baseplate: the scene colour with a faint stud on every square. */
+.stage-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 50%, rgb(20 30 60 / 0.055) 0 5px, transparent 5.5px) 0 0 / 30px 30px,
+    var(--scene, #e8f1ff);
+  pointer-events: none;
+}
+
+/* The board: a 20 x 11 stud grid. It slides between the left, the right and the top of the screen. */
+.board {
+  --side: 1;
+  --lift: 0;
+  --pad: clamp(1.25rem, 3vw, 3rem);
+  --bw: calc(min(52vw, 60rem) * (1 - 0.22 * var(--lift))); /* smaller when it sits above the text */
+  --bh: calc(var(--bw) * 13.2 / 20);
   container-type: inline-size;
-  position: relative;
-  width: 100%;
+  position: absolute;
+  width: var(--bw);
   aspect-ratio: 20 / 13.2;
-  /* bricks waiting in the box sit below the bottom edge; exploding bricks may fly past the sides */
-  clip-path: inset(-30% -30% -12% -30%);
+  left: calc(var(--pad) + var(--side) * (100vw - var(--bw) - 2 * var(--pad)));
+  top: calc((100svh - var(--bh)) / 2 * (1 - var(--lift)) + 5.5rem * var(--lift));
+}
+@media (max-width: 47.99rem) {
+  .stage-layer {
+    bottom: auto;
+    height: var(--band);
+    z-index: 20;
+    box-shadow: 0 1px 0 rgb(20 30 60 / 0.08);
+  }
+  .board {
+    --bw: 88vw;
+    left: 6vw;
+    top: 4.75rem;
+  }
 }
 .stage-grid {
   --u: calc(100cqw / 20);
@@ -73,12 +114,11 @@
   translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
   rotate: calc(var(--r, 0) * 1deg);
   background: var(--c);
-  border-radius: calc(var(--u) * 0.07);
+  border-radius: calc(var(--u) * 0.08);
   box-shadow:
-    inset 0 calc(var(--u) * -0.14) 0 color-mix(in oklab, var(--c), black 24%),
-    inset 0 calc(var(--u) * 0.05) 0 color-mix(in oklab, var(--c), white 35%),
-    inset calc(var(--u) * 0.05) 0 0 color-mix(in oklab, var(--c), white 15%),
-    0 calc(var(--u) * 0.18) calc(var(--u) * 0.3) rgb(0 0 0 / 0.28);
+    inset 0 calc(var(--u) * -0.14) 0 color-mix(in oklab, var(--c), black 16%),
+    inset 0 calc(var(--u) * 0.05) 0 color-mix(in oklab, var(--c), white 40%),
+    0 calc(var(--u) * 0.16) calc(var(--u) * 0.32) rgb(20 30 60 / 0.16);
 }
 .brick-studs {
   position: absolute;
@@ -94,7 +134,15 @@
   width: calc(var(--u) * 0.64);
   height: calc(var(--u) * 0.24);
   border-radius: calc(var(--u) * 0.06) calc(var(--u) * 0.06) 0 0;
-  background: linear-gradient(90deg, color-mix(in oklab, var(--c), white 30%), var(--c) 45%, color-mix(in oklab, var(--c), black 18%));
+  background: linear-gradient(90deg, color-mix(in oklab, var(--c), white 35%), var(--c) 45%, color-mix(in oklab, var(--c), black 12%));
+}
+
+/* Loose bricks live in screen units, not on the board grid. */
+.brick.loose {
+  --u: clamp(14px, 1.6vw, 24px);
+  --h: calc(var(--u) * 1.2);
+  translate: calc(var(--ax, 50) * 1vw) calc(var(--ay, 50) * 1svh);
+  rotate: calc(var(--ar, 0) * 1deg);
 }
 
 .stage-label {
@@ -105,20 +153,50 @@
   height: var(--h);
   display: flex;
   align-items: center;
-  font-size: max(10px, calc(var(--u) * 0.46));
-  font-weight: 560;
+  font-size: max(11px, calc(var(--u) * 0.46));
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   color: var(--color-muted);
-  pointer-events: none;
 }
 .stage-label[data-chip] {
   height: calc(var(--h) * 0.9);
-  padding-inline: calc(var(--u) * 0.4);
-  border-radius: 999px;
-  border: 1px solid var(--color-plate-edge);
-  background: var(--color-plate);
+  padding-inline: calc(var(--u) * 0.45);
+  border-radius: calc(var(--u) * 0.15);
+  background: #fff;
   color: var(--color-ink);
+  box-shadow: 0 2px 8px -2px rgb(20 30 60 / 0.18);
+}
+
+/* A tile: a smooth brick with no studs. Text sits on these. */
+.tile {
+  position: relative;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    inset 0 -5px 0 rgb(20 30 60 / 0.06),
+    0 24px 48px -28px rgb(20 30 60 / 0.35);
+}
+
+/* A chip: a small coloured brick naming a real block or setting. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: 7px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  background: color-mix(in oklab, var(--c), white 82%);
+  color: var(--color-ink);
+}
+.chip::before {
+  content: "";
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  background: var(--c);
 }
 
 /* Buttons are bricks too: two studs on top, a step on hover, a press on click. */
@@ -129,14 +207,14 @@
   justify-content: center;
   min-height: 3rem;
   padding: 0 1.4rem;
-  border-radius: 5px;
-  font-weight: 640;
+  border-radius: 7px;
+  font-weight: 650;
   font-size: 1.0625rem;
-  background: var(--color-mint);
-  color: var(--color-ground);
+  background: var(--color-yellow);
+  color: var(--color-ink);
   box-shadow:
-    inset 0 -4px 0 var(--color-mint-deep),
-    0 6px 14px -6px rgb(0 0 0 / 0.5);
+    inset 0 -4px 0 var(--color-yellow-deep),
+    0 8px 16px -8px rgb(20 30 60 / 0.35);
   transition-property: translate, scale, box-shadow;
   transition-duration: 160ms;
   transition-timing-function: var(--ease-out-soft);
@@ -149,14 +227,14 @@
   right: 14px;
   height: 5px;
   background:
-    radial-gradient(circle at 50% 100%, var(--color-mint) 0 70%, transparent 71%) left / 18px 10px no-repeat,
-    radial-gradient(circle at 50% 100%, var(--color-mint) 0 70%, transparent 71%) right / 18px 10px no-repeat;
+    radial-gradient(circle at 50% 100%, var(--color-yellow) 0 70%, transparent 71%) left / 18px 10px no-repeat,
+    radial-gradient(circle at 50% 100%, var(--color-yellow) 0 70%, transparent 71%) right / 18px 10px no-repeat;
 }
 .brick-button:hover {
   translate: 0 -2px;
   box-shadow:
-    inset 0 -4px 0 var(--color-mint-deep),
-    0 10px 18px -8px rgb(0 0 0 / 0.55);
+    inset 0 -4px 0 var(--color-yellow-deep),
+    0 12px 20px -10px rgb(20 30 60 / 0.4);
 }
 .brick-button:active {
   translate: 0 0;
@@ -169,72 +247,26 @@
   scale: 1;
 }
 .brick-button[data-quiet] {
-  background: transparent;
-  color: var(--color-ink);
-  box-shadow: inset 0 0 0 2px #6f9c8a; /* 3:1 against the ground */
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #8a92a5; /* 3:1 against white */
 }
 .brick-button[data-quiet]::before {
   display: none;
 }
 .brick-button[data-quiet]:hover {
-  box-shadow: inset 0 0 0 2px var(--color-mint-deep);
+  box-shadow: inset 0 0 0 2px var(--color-ink);
 }
 
 .text-link {
   text-decoration-line: underline;
-  text-decoration-color: color-mix(in oklab, var(--color-mint), transparent 55%);
+  text-decoration-color: transparent;
   text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
+  text-underline-offset: 5px;
   transition-property: text-decoration-color;
   transition-duration: 160ms;
 }
 .text-link:hover {
-  text-decoration-color: var(--color-mint);
-}
-
-/* The wall behind everything, repeated so a sticky panel lines up with the page. */
-.wall {
-  background: var(--color-ground) url("./wall.svg") 0 0 / 288px 116px fixed;
-}
-
-/* A plate: a flat brick that text sits on, studs along its top edge. */
-.plate {
-  --plate: #21473b;
-  position: relative;
-  border-radius: 4px;
-  background: var(--plate);
-  box-shadow:
-    inset 0 2px 0 rgb(255 255 255 / 0.07),
-    inset 0 -6px 0 color-mix(in oklab, var(--plate), black 28%),
-    0 14px 28px -14px rgb(0 0 0 / 0.7);
-}
-.plate::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  top: -6px;
-  height: 6px;
-  background: linear-gradient(
-      90deg,
-      transparent 5px,
-      color-mix(in oklab, var(--plate), white 12%) 5px,
-      var(--plate) 12px,
-      color-mix(in oklab, var(--plate), black 15%) 19px,
-      transparent 19px
-    )
-    0 0 / 24px 100% repeat-x;
-  border-radius: 2px 2px 0 0;
-}
-.plate[data-tone="mint"] {
-  --plate: var(--color-mint);
-  color: var(--color-ground);
-}
-
-/* A row of studs: the top edge of a plate. */
-.studs-edge {
-  height: 8px;
-  background: radial-gradient(circle at 50% 100%, var(--color-plate-edge) 0 7px, transparent 7.5px) 0 0 / 24px 8px repeat-x;
+  text-decoration-color: var(--color-blue);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -247,18 +279,28 @@
   }
 }
 
+/* Every scene is a screen tall; its tile sits on the side the board leaves free. */
 .scene {
+  position: relative;
+  z-index: 1;
   display: flex;
-  min-height: 88svh;
-  flex-direction: column;
-  justify-content: flex-start;
-  padding-block: 2.5rem 4rem;
-  scroll-margin-top: 42svh;
+  align-items: flex-start;
+  min-height: 82svh;
+  padding: 1.5rem 0 4rem;
+  scroll-margin-top: var(--band);
 }
 @media (min-width: 48rem) {
   .scene {
     min-height: 100svh;
-    justify-content: center;
+    align-items: center;
+    padding: 6rem 0 3rem;
     scroll-margin-top: 0;
+  }
+  .scene[data-align="right"] {
+    justify-content: flex-end;
+  }
+  .scene[data-align="bottom"] {
+    align-items: flex-end;
+    justify-content: center;
   }
 }
