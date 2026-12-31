@@ -90,8 +90,8 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
           <ol className="chat" ref={log}>
             {lines.length === 0 && (
               <li className="muted small">
-                Ask for a change to your layout, like "put Tasks under Notes" or "add a second notes panel". The assistant sees your layout, not
-                your sources or notes, and nothing changes until you approve.
+                Ask for a change to this app, like "move that block to the right column" or "add a block for to-dos". The assistant sees your layout, not
+                the records in your blocks, and nothing changes until you approve.
               </li>
             )}
             {lines.map((l, i) => (
@@ -164,7 +164,7 @@ const Connect = ({ onDone }: { onDone: () => void }) => {
         API key
         <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
       </label>
-      <p className="muted small">Kept in your macOS Keychain and sent only to Anthropic. The assistant sees your layout, never your sources or notes.</p>
+      <p className="muted small">Kept in your macOS Keychain and sent only to Anthropic. The assistant sees your layout, never the records in your blocks.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary" disabled={!key.trim()}>Connect</button>
     </form>

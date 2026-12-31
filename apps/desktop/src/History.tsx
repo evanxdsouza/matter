@@ -31,7 +31,7 @@ export const History = ({ head, onRestored }: { head: Revision; onRestored: (r: 
   return (
     <div className="history">
       <h2>History</h2>
-      <p className="muted">Each saved layout change. Restoring adds a new revision, so you can always come back. Your sources, notes and tasks aren't affected.</p>
+      <p className="muted">Each saved layout change. Restoring adds a new revision, so you can always come back. The records in your blocks aren't affected.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {!revisions ? (
         <p className="muted">Loading…</p>

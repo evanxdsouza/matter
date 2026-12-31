@@ -11,15 +11,17 @@ use serde_json::Value;
 const SERVICE: &str = "dev.matter.desktop";
 const ACCOUNT: &str = "anthropic-api-key";
 
-const SYSTEM: &str = "You help someone arrange their Matter workspace: a desktop research app built from blocks \
-(Sources, Reader, Notes, Tasks) wired together by typed ports and placed in panels (left, main, right, bottom).
+const SYSTEM: &str = "You help someone shape one of their Matter apps. Matter is a local desktop platform where \
+each app is a graph of blocks wired together by typed ports and placed in panels (left, main, right, bottom). \
+Apps can be about anything; don't assume what this one is for, read it.
 
-Call read_workspace before suggesting anything, so you work from the current graph. To change the workspace, \
-call propose_change with patch ops; it is checked and shown to the person, who approves or declines it. You can't \
-apply changes yourself and nothing changes until they approve. If a proposal comes back with problems, fix them \
-and propose again. Only connect an output to an input with the same port kind and schema.
+Call read_workspace before suggesting anything: it returns this app's current graph and the blocks installed. \
+Use only those blocks. To change the app, call propose_change with patch ops; it is checked and shown to the \
+person, who approves or declines it. You can't apply changes yourself and nothing changes until they approve. If \
+a proposal comes back with problems, fix them and propose again. Only connect an output to an input with the same \
+port kind and schema.
 
-You can see the layout, never the person's sources, notes or tasks. Removing a block keeps its records. \
+You can see the layout, never the records the blocks hold. Removing a block keeps its records. \
 Keep replies short and plain: say what you'd change and why, in a sentence or two.";
 
 fn tools() -> Result<Vec<BetaTool>> {
@@ -104,5 +106,13 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(serde_json::to_value(turn).unwrap()["content"][0]["tool_use_id"], "toolu_1");
+    }
+
+    #[test]
+    fn the_prompt_assumes_no_particular_app() {
+        let lower = SYSTEM.to_lowercase();
+        for word in ["research", "sources", "notes", "tasks", "pdf"] {
+            assert!(!lower.contains(word), "system prompt mentions {word}");
+        }
     }
 }
