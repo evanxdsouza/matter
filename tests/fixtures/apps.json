@@ -1,0 +1,467 @@
+{
+  "note": "Acceptance A and B (PHASES.md, Phase 10): two unrelated apps built from the same generic blocks. Used by tests/acceptance.test.ts and src-tauri/src/phase10.rs.",
+  "planner": {
+    "schema": {
+      "apiVersion": "matter/schema/v1",
+      "id": "student.assignment",
+      "version": "1.0.0",
+      "title": "Assignment",
+      "definition": {
+        "type": "object",
+        "required": [
+          "title",
+          "completed"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Title"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "deadline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "title": "Deadline"
+          },
+          "completed": {
+            "type": "boolean",
+            "default": false,
+            "title": "Completed"
+          }
+        }
+      }
+    },
+    "collection": "assignments",
+    "records": [
+      {
+        "title": "Essay",
+        "subject": "English",
+        "deadline": "2027-01-20"
+      },
+      {
+        "title": "Lab report",
+        "subject": "Biology",
+        "deadline": "2027-01-10"
+      },
+      {
+        "title": "Reading",
+        "subject": "English",
+        "deadline": "2027-01-15",
+        "completed": true
+      }
+    ],
+    "graph": {
+      "schemaVersion": 1,
+      "appId": "planner",
+      "revision": 1,
+      "instances": {
+        "assignments": {
+          "package": "matter.collection-query@1.0.0",
+          "config": {
+            "collectionId": "assignments",
+            "limit": 500
+          }
+        },
+        "incomplete": {
+          "package": "matter.filter@1.0.0",
+          "config": {
+            "field": "completed",
+            "op": "eq",
+            "value": false
+          }
+        },
+        "byDeadline": {
+          "package": "matter.sort@1.0.0",
+          "config": {
+            "field": "deadline",
+            "desc": false
+          }
+        },
+        "table": {
+          "package": "matter.table@1.0.0",
+          "config": {
+            "columns": [
+              "title",
+              "subject",
+              "deadline"
+            ]
+          }
+        },
+        "left": {
+          "package": "matter.count@1.0.0"
+        },
+        "leftShown": {
+          "package": "matter.display@1.0.0",
+          "config": {
+            "label": "Still to do"
+          }
+        },
+        "pick": {
+          "package": "matter.record-selector@1.0.0",
+          "config": {
+            "labelField": "title"
+          }
+        },
+        "complete": {
+          "package": "matter.update-record@1.0.0",
+          "config": {
+            "collectionId": "assignments",
+            "set": {
+              "completed": true
+            }
+          }
+        },
+        "markDone": {
+          "package": "matter.button@1.0.0",
+          "config": {
+            "label": "Mark complete"
+          }
+        }
+      },
+      "edges": [
+        {
+          "id": "assignments.records->incomplete.records",
+          "from": {
+            "instance": "assignments",
+            "port": "records"
+          },
+          "to": {
+            "instance": "incomplete",
+            "port": "records"
+          }
+        },
+        {
+          "id": "incomplete.records->byDeadline.records",
+          "from": {
+            "instance": "incomplete",
+            "port": "records"
+          },
+          "to": {
+            "instance": "byDeadline",
+            "port": "records"
+          }
+        },
+        {
+          "id": "byDeadline.records->table.records",
+          "from": {
+            "instance": "byDeadline",
+            "port": "records"
+          },
+          "to": {
+            "instance": "table",
+            "port": "records"
+          }
+        },
+        {
+          "id": "byDeadline.records->left.records",
+          "from": {
+            "instance": "byDeadline",
+            "port": "records"
+          },
+          "to": {
+            "instance": "left",
+            "port": "records"
+          }
+        },
+        {
+          "id": "left.count->leftShown.value",
+          "from": {
+            "instance": "left",
+            "port": "count"
+          },
+          "to": {
+            "instance": "leftShown",
+            "port": "value"
+          }
+        },
+        {
+          "id": "byDeadline.records->pick.records",
+          "from": {
+            "instance": "byDeadline",
+            "port": "records"
+          },
+          "to": {
+            "instance": "pick",
+            "port": "records"
+          }
+        },
+        {
+          "id": "pick.selected->complete.record",
+          "from": {
+            "instance": "pick",
+            "port": "selected"
+          },
+          "to": {
+            "instance": "complete",
+            "port": "record"
+          }
+        },
+        {
+          "id": "markDone.press->complete.run",
+          "from": {
+            "instance": "markDone",
+            "port": "press"
+          },
+          "to": {
+            "instance": "complete",
+            "port": "run"
+          }
+        }
+      ],
+      "layout": {
+        "panels": [
+          {
+            "instance": "table",
+            "region": "main"
+          },
+          {
+            "instance": "leftShown",
+            "region": "left"
+          },
+          {
+            "instance": "pick",
+            "region": "right"
+          },
+          {
+            "instance": "markDone",
+            "region": "right"
+          }
+        ]
+      }
+    }
+  },
+  "crm": {
+    "schema": {
+      "apiVersion": "matter/schema/v1",
+      "id": "crm.contact",
+      "version": "1.0.0",
+      "title": "Contact",
+      "definition": {
+        "type": "object",
+        "required": [
+          "name",
+          "stage"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "active",
+              "lost"
+            ],
+            "default": "lead",
+            "title": "Stage"
+          },
+          "lastContacted": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "title": "Last contacted"
+          }
+        }
+      }
+    },
+    "collection": "contacts",
+    "records": [
+      {
+        "name": "Ada",
+        "company": "Analytical",
+        "stage": "lead",
+        "lastContacted": "2026-12-01"
+      },
+      {
+        "name": "Grace",
+        "company": "Navy",
+        "stage": "active",
+        "lastContacted": "2026-11-02"
+      },
+      {
+        "name": "Linus",
+        "company": "Kernel",
+        "stage": "lead",
+        "lastContacted": null
+      }
+    ],
+    "graph": {
+      "schemaVersion": 1,
+      "appId": "crm",
+      "revision": 1,
+      "instances": {
+        "contacts": {
+          "package": "matter.collection-query@1.0.0",
+          "config": {
+            "collectionId": "contacts",
+            "limit": 500
+          }
+        },
+        "leads": {
+          "package": "matter.filter@1.0.0",
+          "config": {
+            "field": "stage",
+            "op": "eq",
+            "value": "lead"
+          }
+        },
+        "byLast": {
+          "package": "matter.sort@1.0.0",
+          "config": {
+            "field": "lastContacted",
+            "desc": true
+          }
+        },
+        "table": {
+          "package": "matter.table@1.0.0",
+          "config": {
+            "columns": [
+              "name",
+              "company",
+              "lastContacted"
+            ]
+          }
+        },
+        "pick": {
+          "package": "matter.record-selector@1.0.0",
+          "config": {
+            "labelField": "name"
+          }
+        },
+        "detail": {
+          "package": "matter.record-detail@1.0.0"
+        },
+        "promote": {
+          "package": "matter.update-record@1.0.0",
+          "config": {
+            "collectionId": "contacts",
+            "set": {
+              "stage": "active"
+            }
+          }
+        },
+        "go": {
+          "package": "matter.button@1.0.0",
+          "config": {
+            "label": "Mark active"
+          }
+        }
+      },
+      "edges": [
+        {
+          "id": "contacts.records->leads.records",
+          "from": {
+            "instance": "contacts",
+            "port": "records"
+          },
+          "to": {
+            "instance": "leads",
+            "port": "records"
+          }
+        },
+        {
+          "id": "leads.records->byLast.records",
+          "from": {
+            "instance": "leads",
+            "port": "records"
+          },
+          "to": {
+            "instance": "byLast",
+            "port": "records"
+          }
+        },
+        {
+          "id": "byLast.records->table.records",
+          "from": {
+            "instance": "byLast",
+            "port": "records"
+          },
+          "to": {
+            "instance": "table",
+            "port": "records"
+          }
+        },
+        {
+          "id": "byLast.records->pick.records",
+          "from": {
+            "instance": "byLast",
+            "port": "records"
+          },
+          "to": {
+            "instance": "pick",
+            "port": "records"
+          }
+        },
+        {
+          "id": "pick.selected->detail.record",
+          "from": {
+            "instance": "pick",
+            "port": "selected"
+          },
+          "to": {
+            "instance": "detail",
+            "port": "record"
+          }
+        },
+        {
+          "id": "pick.selected->promote.record",
+          "from": {
+            "instance": "pick",
+            "port": "selected"
+          },
+          "to": {
+            "instance": "promote",
+            "port": "record"
+          }
+        },
+        {
+          "id": "go.press->promote.run",
+          "from": {
+            "instance": "go",
+            "port": "press"
+          },
+          "to": {
+            "instance": "promote",
+            "port": "run"
+          }
+        }
+      ],
+      "layout": {
+        "panels": [
+          {
+            "instance": "table",
+            "region": "main"
+          },
+          {
+            "instance": "pick",
+            "region": "left"
+          },
+          {
+            "instance": "detail",
+            "region": "right"
+          },
+          {
+            "instance": "go",
+            "region": "right"
+          }
+        ]
+      }
+    }
+  }
+}

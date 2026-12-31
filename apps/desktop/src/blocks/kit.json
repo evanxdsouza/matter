@@ -1,0 +1,312 @@
+[
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.sources",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Sources",
+    "description": "Import PDFs and keep their metadata.",
+    "ports": {
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.source@1"
+        },
+        "selected": {
+          "type": "value",
+          "schema": "matter.selection@1"
+        },
+        "file": {
+          "type": "value",
+          "schema": "matter.fileRef@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "sources"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write",
+      "asset.import"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "sources"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.sources",
+    "version": "1.1.0",
+    "kind": "view",
+    "title": "Sources",
+    "description": "Import PDFs and keep their metadata.",
+    "ports": {
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.source@1"
+        },
+        "selected": {
+          "type": "value",
+          "schema": "matter.selection@1"
+        },
+        "file": {
+          "type": "value",
+          "schema": "matter.fileRef@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "sources"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write",
+      "asset.import"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "sources"
+    },
+    "data": {
+      "collections": {
+        "collectionId": "matter.source@1"
+      }
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.pdf-viewer",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Reader",
+    "description": "Read a PDF and pick passages by page.",
+    "ports": {
+      "inputs": {
+        "file": {
+          "type": "value",
+          "schema": "matter.fileRef@1"
+        }
+      },
+      "outputs": {
+        "passage": {
+          "type": "value",
+          "schema": "matter.passage@1"
+        }
+      }
+    },
+    "capabilities": [
+      "asset.read"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "pdfViewer"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.notes",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Notes",
+    "description": "Notes linked to a source and page.",
+    "ports": {
+      "inputs": {
+        "source": {
+          "type": "value",
+          "schema": "matter.selection@1"
+        },
+        "passage": {
+          "type": "value",
+          "schema": "matter.passage@1"
+        }
+      },
+      "outputs": {
+        "notes": {
+          "type": "query",
+          "schema": "matter.note@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "notes"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "notes"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.notes",
+    "version": "1.1.0",
+    "kind": "view",
+    "title": "Notes",
+    "description": "Notes linked to a source and page.",
+    "ports": {
+      "inputs": {
+        "source": {
+          "type": "value",
+          "schema": "matter.selection@1"
+        },
+        "passage": {
+          "type": "value",
+          "schema": "matter.passage@1"
+        }
+      },
+      "outputs": {
+        "notes": {
+          "type": "query",
+          "schema": "matter.note@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "notes"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "notes"
+    },
+    "data": {
+      "collections": {
+        "collectionId": "matter.note@1"
+      }
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.tasks",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Tasks",
+    "description": "Things to do, with optional due dates.",
+    "ports": {
+      "outputs": {
+        "tasks": {
+          "type": "query",
+          "schema": "matter.task@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "tasks"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "tasks"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.tasks",
+    "version": "1.1.0",
+    "kind": "view",
+    "title": "Tasks",
+    "description": "Things to do, with optional due dates.",
+    "ports": {
+      "outputs": {
+        "tasks": {
+          "type": "query",
+          "schema": "matter.task@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "tasks"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "tasks"
+    },
+    "data": {
+      "collections": {
+        "collectionId": "matter.task@1"
+      }
+    }
+  }
+]

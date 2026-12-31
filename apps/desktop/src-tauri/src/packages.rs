@@ -100,6 +100,9 @@ fn check_data(id: &str, data: &Value) -> Result<()> {
 
 pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, source: &str) -> Result<Installed> {
     let key = check_shape(manifest)?;
+    if is_built_in(&key) {
+        return Err(HostError::VersionConflict(format!("{key} is built into Matter; publish your package under its own id")));
+    }
     let digest = db::digest(manifest);
     if digest != expected_digest {
         return Err(HostError::Invalid(format!("{key} failed its integrity check: expected {expected_digest}, got {digest}")));
@@ -154,15 +157,37 @@ pub fn required_families(m: &Value) -> Vec<String> {
     out
 }
 
-fn manifest(conn: &Connection, package_key: &str) -> Result<Option<Value>> {
+/// Contracts that ship with Matter: the generic library and the reading kit. They're the same
+/// files the renderer loads, and they answer to the same checks as installed packages.
+const BUILT_IN: [&str; 2] = [include_str!("../../../../packages/runtime/src/library.json"), include_str!("../../src/blocks/kit.json")];
+
+fn built_in() -> &'static [(String, Value)] {
+    static ALL: std::sync::OnceLock<Vec<(String, Value)>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        BUILT_IN
+            .iter()
+            .flat_map(|text| serde_json::from_str::<Vec<Value>>(text).expect("bundled manifests are valid JSON"))
+            .map(|m| (format!("{}@{}", m["id"].as_str().unwrap_or(""), m["version"].as_str().unwrap_or("")), m))
+            .collect()
+    })
+}
+
+pub fn is_built_in(key: &str) -> bool {
+    built_in().iter().any(|(k, _)| k == key)
+}
+
+/// One way to find any block's contract: built in first, then installed. Built in doesn't mean exempt.
+pub fn manifest(conn: &Connection, package_key: &str) -> Result<Option<Value>> {
+    if let Some((_, m)) = built_in().iter().find(|(k, _)| k == package_key) {
+        return Ok(Some(m.clone()));
+    }
     let json: Option<String> = conn
         .query_row("SELECT manifest_json FROM packages WHERE workspace_id = ?1 AND key = ?2", params![WORKSPACE, package_key], |r| r.get(0))
         .optional()?;
     json.map(|j| serde_json::from_str(&j).map_err(|e| HostError::Internal(format!("stored package {package_key} is corrupt: {e}")))).transpose()
 }
 
-/// A block whose installed package expects a schema family behind one of its collection settings.
-/// Built-in blocks aren't installed packages; they name their family on every write instead.
+/// A block whose package (built in or installed) expects a schema family behind one of its collection settings.
 pub struct Requirement {
     pub instance: String,
     pub package: String,

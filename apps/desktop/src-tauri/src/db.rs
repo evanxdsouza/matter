@@ -595,11 +595,18 @@ pub fn scope_grant(graph: &Value, grant: &str) -> Result<Option<String>> {
     Ok(Some(format!("@scope:{instance}:{capability}={package}>{resource}")))
 }
 
-/// Refuses a graph that points a block at an existing collection of a schema family its
-/// installed package doesn't work with. Missing collections are fine: the first write must match.
+/// Refuses a graph that points a block at an existing collection of a schema family its package
+/// doesn't work with, or two blocks at one collection with different families. A missing
+/// collection is fine on its own: the first write must match.
 fn check_families(conn: &Connection, app: &str, graph: &Value) -> Result<()> {
+    let mut seen: Vec<((String, String), String, String)> = vec![];
     for req in crate::packages::collection_requirements(conn, graph)? {
         let (owner, name) = target_in(graph, &req.collection)?;
+        // Two blocks that disagree about one collection can't both be right, even before it exists.
+        if let Some((_, family, who)) = seen.iter().find(|(t, f, _)| *t == (owner.clone(), name.clone()) && *f != req.family) {
+            return Err(HostError::Invalid(format!("{who} needs {family} in {}, but {} ({}) needs {}", req.collection, req.instance, req.package, req.family)));
+        }
+        seen.push(((owner.clone(), name.clone()), req.family.clone(), req.instance.clone()));
         if let Some(pin) = collection_schema(conn, &owner, &name)? {
             if crate::schemas::family(&pin) != req.family {
                 let whose = if owner == app { String::new() } else { format!(" (from {owner})") };
@@ -1222,6 +1229,9 @@ pub struct Incompatible {
 pub struct MigrationPreview {
     pub from: String,
     pub to: String,
+    /// What exactly was previewed: owner, collection, both pins and every record's id and version.
+    /// An approval is good for this fingerprint and nothing else.
+    pub fingerprint: String,
     pub compatible: usize,
     pub incompatible: Vec<Incompatible>,
     pub changes: Vec<String>,
@@ -1247,7 +1257,9 @@ fn plan_migration(conn: &Connection, actor: &str, owner: &str, collection: &str,
     }
     let (mut compatible, mut incompatible, mut rewrites) = (0, vec![], vec![]);
     let mut filled: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut snapshot: Vec<(String, i64)> = vec![];
     for rec in list_records(conn, owner, collection)? {
+        snapshot.push((rec.id.clone(), rec.version));
         // The only transformation: fill fields the target declares a default for. Nothing is dropped or renamed.
         let next = crate::schemas::apply_defaults(&doc, &rec.values);
         let mut problems = crate::schemas::describe(&crate::schemas::validate(&doc, &next));
@@ -1273,7 +1285,8 @@ fn plan_migration(conn: &Connection, actor: &str, owner: &str, collection: &str,
     }
     let changes = filled.into_iter().map(|(k, n)| format!("fills {k} with its default in {n} record{}", if n == 1 { "" } else { "s" })).collect();
     let can_proceed = incompatible.is_empty();
-    Ok((MigrationPreview { from, to: target.to_owned(), compatible, incompatible, changes, can_proceed }, rewrites))
+    let fingerprint = digest(&serde_json::json!({ "owner": owner, "collection": collection, "from": from, "to": target, "records": snapshot }));
+    Ok((MigrationPreview { from, to: target.to_owned(), fingerprint, compatible, incompatible, changes, can_proceed }, rewrites))
 }
 
 pub fn preview_migration(conn: &Connection, actor: &str, owner: &str, collection: &str, target: &str) -> Result<MigrationPreview> {

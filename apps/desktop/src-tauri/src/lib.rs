@@ -6,6 +6,8 @@ mod acceptance;
 mod assistant;
 #[cfg(test)]
 mod hardening;
+#[cfg(test)]
+mod phase10;
 mod assets;
 mod db;
 mod export;
@@ -19,7 +21,7 @@ use rusqlite::Connection;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{ipc::Response, AppHandle, Manager, State};
+use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 struct Host {
@@ -33,6 +35,29 @@ impl Host {
     fn db<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         let mut conn = self.conn.lock().map_err(|_| HostError::Internal("database lock poisoned".into()))?;
         f(&mut conn)
+    }
+}
+
+/// Tells the page a collection changed, after the change committed and only then. It names the
+/// owning app and collection, never a record, so it's safe to send to every open session.
+const CHANGED: &str = "matter:changed";
+
+fn after_commit<T>(r: Result<T>, notice: impl FnOnce()) -> Result<T> {
+    if r.is_ok() {
+        notice();
+    }
+    r
+}
+
+fn changed(app: &AppHandle, owner: &str, collection: &str) {
+    if let Err(e) = app.emit(CHANGED, serde_json::json!({ "owner": owner, "collection": collection })) {
+        eprintln!("couldn't announce a change to {owner}/{collection}: {e}");
+    }
+}
+
+fn changed_all(app: &AppHandle) {
+    if let Err(e) = app.emit(CHANGED, serde_json::json!({ "all": true })) {
+        eprintln!("couldn't announce a change: {e}");
     }
 }
 
@@ -216,16 +241,30 @@ async fn records_list(host: State<'_, Host>, app_id: String, instance_id: String
     })
 }
 
+/// A block's read, with where the records live and the exact schema they're pinned to, so the
+/// runtime can check every record it passes on.
+#[derive(serde::Serialize)]
+struct Dataset {
+    collection: serde_json::Value,
+    records: Vec<db::Record>,
+    total: i64,
+}
+
 #[tauri::command]
-async fn records_query(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String, query: db::Query) -> Result<db::Page> {
-    host.db(|c| {
-        let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
-        db::query_records(c, &owner, &name, &query)
-    })
+async fn records_query(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String, query: db::Query) -> Result<Dataset> {
+    host.db(|c| scoped_query(c, &app_id, &instance_id, &collection_id, &query))
+}
+
+fn scoped_query(c: &Connection, app_id: &str, instance: &str, collection: &str, query: &db::Query) -> Result<Dataset> {
+    let (owner, name, _) = scoped(c, app_id, instance, "collection.read", collection)?;
+    let schema = db::pinned_schema(c, &owner, &name)?;
+    let page = db::query_records(c, &owner, &name, query)?;
+    Ok(Dataset { collection: serde_json::json!({ "owner": owner, "id": name, "schema": schema }), records: page.records, total: page.total })
 }
 
 #[tauri::command]
 async fn record_create(
+    app: AppHandle,
     host: State<'_, Host>,
     app_id: String,
     instance_id: String,
@@ -233,7 +272,10 @@ async fn record_create(
     schema: Option<String>,
     values: serde_json::Value,
 ) -> Result<db::Record> {
-    host.db(|c| block_create(c, &app_id, &instance_id, &collection_id, schema, &values))
+    let rec = host.db(|c| block_create(c, &app_id, &instance_id, &collection_id, schema, &values))?;
+    let (owner, name) = host.db(|c| db::resolve_collection(c, &app_id, &collection_id))?;
+    changed(&app, &owner, &name);
+    Ok(rec)
 }
 
 /// A block's write of a new record, all checks included. Split out so tests drive the same path.
@@ -245,6 +287,7 @@ fn block_create(c: &mut Connection, app_id: &str, instance: &str, collection: &s
 
 #[tauri::command]
 async fn record_update(
+    app: AppHandle,
     host: State<'_, Host>,
     app_id: String,
     instance_id: String,
@@ -254,13 +297,20 @@ async fn record_update(
     version: i64,
 ) -> Result<db::Record> {
     host.db(|c| {
-        let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
-        db::update_record(c, &app_id, &owner, &name, &id, &values, version)
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        after_commit(block_update(c, &app_id, &instance_id, &collection_id, &id, &values, version), || changed(&app, &owner, &name))
     })
+}
+
+/// A block's change to a record, all checks included. Split out so tests drive the same path.
+fn block_update(c: &Connection, app_id: &str, instance: &str, collection: &str, id: &str, values: &serde_json::Value, version: i64) -> Result<db::Record> {
+    let (owner, name, _) = scoped(c, app_id, instance, "collection.write", collection)?;
+    db::update_record(c, app_id, &owner, &name, id, values, version)
 }
 
 #[tauri::command]
 async fn record_delete(
+    app: AppHandle,
     host: State<'_, Host>,
     app_id: String,
     instance_id: String,
@@ -270,7 +320,7 @@ async fn record_delete(
 ) -> Result<()> {
     host.db(|c| {
         let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
-        db::delete_record(c, &owner, &name, &id, version)
+        after_commit(db::delete_record(c, &owner, &name, &id, version), || changed(&app, &owner, &name))
     })
 }
 
@@ -299,8 +349,8 @@ async fn collections_list(host: State<'_, Host>, app_id: String) -> Result<Vec<d
 }
 
 #[tauri::command]
-async fn collection_create(host: State<'_, Host>, app_id: String, id: String, name: String, schema: String) -> Result<db::Collection> {
-    host.db(|c| db::create_collection(c, &app_id, &id, &name, &schema))
+async fn collection_create(app: AppHandle, host: State<'_, Host>, app_id: String, id: String, name: String, schema: String) -> Result<db::Collection> {
+    host.db(|c| after_commit(db::create_collection(c, &app_id, &id, &name, &schema), || changed(&app, &app_id, &id)))
 }
 
 #[tauri::command]
@@ -327,6 +377,7 @@ async fn collection_delete(app: AppHandle, host: State<'_, Host>, app_id: String
         assets::backup(c, &host.assets, &dest)?;
         db::delete_collection(c, &app_id, &id)
     })?;
+    changed(&app, &app_id, &id);
     Ok(true)
 }
 
@@ -339,26 +390,26 @@ async fn data_query(host: State<'_, Host>, app_id: String, collection_id: String
 }
 
 #[tauri::command]
-async fn data_create(host: State<'_, Host>, app_id: String, collection_id: String, values: serde_json::Value) -> Result<db::Record> {
+async fn data_create(app: AppHandle, host: State<'_, Host>, app_id: String, collection_id: String, values: serde_json::Value) -> Result<db::Record> {
     host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::insert_record(c, &app_id, &owner, &name, None, &values)
+        after_commit(db::insert_record(c, &app_id, &owner, &name, None, &values), || changed(&app, &owner, &name))
     })
 }
 
 #[tauri::command]
-async fn data_update(host: State<'_, Host>, app_id: String, collection_id: String, id: String, values: serde_json::Value, version: i64) -> Result<db::Record> {
+async fn data_update(app: AppHandle, host: State<'_, Host>, app_id: String, collection_id: String, id: String, values: serde_json::Value, version: i64) -> Result<db::Record> {
     host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::update_record(c, &app_id, &owner, &name, &id, &values, version)
+        after_commit(db::update_record(c, &app_id, &owner, &name, &id, &values, version), || changed(&app, &owner, &name))
     })
 }
 
 #[tauri::command]
-async fn data_delete(host: State<'_, Host>, app_id: String, collection_id: String, id: String, version: i64) -> Result<()> {
+async fn data_delete(app: AppHandle, host: State<'_, Host>, app_id: String, collection_id: String, id: String, version: i64) -> Result<()> {
     host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::delete_record(c, &owner, &name, &id, version)
+        after_commit(db::delete_record(c, &owner, &name, &id, version), || changed(&app, &owner, &name))
     })
 }
 
@@ -372,13 +423,25 @@ async fn migration_preview(host: State<'_, Host>, app_id: String, collection_id:
 
 /// Rewrites records, so it asks natively and backs up first; `expected_from` is the preview's pin.
 #[tauri::command]
-async fn migration_apply(app: AppHandle, host: State<'_, Host>, app_id: String, collection_id: String, target: String, expected_from: String) -> Result<Option<db::MigrationPreview>> {
+async fn migration_apply(
+    app: AppHandle,
+    host: State<'_, Host>,
+    app_id: String,
+    collection_id: String,
+    target: String,
+    expected_from: String,
+    expected_fingerprint: Option<String>,
+) -> Result<Option<db::MigrationPreview>> {
     let preview = host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
         db::preview_migration(c, &app_id, &owner, &name, &target)
     })?;
     if preview.from != expected_from {
         return Err(HostError::VersionConflict(format!("{collection_id} now uses {}, not {expected_from}; preview again", preview.from)));
+    }
+    // The person approved what they previewed: another collection or other records is another approval.
+    if expected_fingerprint.is_some_and(|f| f != preview.fingerprint) {
+        return Err(HostError::VersionConflict(format!("{collection_id} or its records changed since your preview; preview again")));
     }
     let yes = app
         .dialog()
@@ -395,7 +458,7 @@ async fn migration_apply(app: AppHandle, host: State<'_, Host>, app_id: String, 
         assets::backup(c, &host.assets, &dest)?;
         // Checked against what the dialog showed: anything that moved while it was open stops this.
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::migrate_collection(c, &app_id, &owner, &name, &target, &preview)
+        after_commit(db::migrate_collection(c, &app_id, &owner, &name, &target, &preview), || changed(&app, &owner, &name))
     })
     .map(Some)
 }
@@ -421,7 +484,7 @@ async fn sources_import(
         .into_iter()
         .map(|p| p.into_path().map_err(|e| HostError::Invalid(format!("unusable file selection: {e}"))))
         .collect::<Result<Vec<_>>>()?;
-    host.db(|c| assets::import_sources(c, &host.assets, &owner, &name, &paths))
+    host.db(|c| after_commit(assets::import_sources(c, &host.assets, &owner, &name, &paths), || changed(&app, &owner, &name)))
 }
 
 #[tauri::command]
@@ -462,6 +525,7 @@ async fn app_delete(app: AppHandle, host: State<'_, Host>, app_id: String) -> Re
         assets::backup(c, &host.assets, &dest)?;
         db::delete_app(c, &app_id)
     })?;
+    changed_all(&app);
     Ok(true)
 }
 
@@ -488,7 +552,7 @@ async fn backup_restore(app: AppHandle, host: State<'_, Host>, name: String) -> 
     if !yes {
         return Ok(None);
     }
-    host.db(|c| recovery::restore(c, &host.assets, &host.backups, &name, unix_now()?)).map(Some)
+    host.db(|c| after_commit(recovery::restore(c, &host.assets, &host.backups, &name, unix_now()?), || changed_all(&app))).map(Some)
 }
 
 fn unix_now() -> Result<u64> {
