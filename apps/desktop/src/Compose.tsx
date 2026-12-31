@@ -13,9 +13,10 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { effectiveContracts, type Manifest, type Region } from "@matter/protocol";
+import { compatible, effectiveContracts, familyOf, type Graph, type Manifest, type Panel, type Region, type SchemaDefinition } from "@matter/protocol";
 import { describeGrant, type PatchOp, type Revision, type Session } from "@matter/runtime";
-import { revisionStore } from "./host";
+import { dataHost, revisionStore, schemaHost, type CollectionInfo } from "./host";
+import { AppView, useSession } from "./AppView";
 import { packages } from "./builtins";
 import { REGIONS } from "./layout";
 import { autoLayout, defaultConfig, draftOf, freshId, prepareProposal, saveDraft, upgradeOps, upgradesFor } from "./draft";
@@ -59,7 +60,18 @@ const nodeTypes = { block: Block };
 
 export const Compose = ({ head, session, onSaved }: { head: Revision; session: Session | null; onSaved: (r: Revision) => void }) => {
   const [ops, setOps] = useState<PatchOp[]>([]);
+  const [undone, setUndone] = useState<PatchOp[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<"graph" | "preview">("graph");
+  const [query, setQuery] = useState("");
+  const [known, setKnown] = useState<{ collections: CollectionInfo[]; schemas: SchemaDefinition[] }>({ collections: [], schemas: [] });
+  useEffect(() => {
+    // Names and field lists only, for the settings pickers: no records.
+    Promise.all([dataHost(head.appId).collections(), schemaHost.list()]).then(
+      ([collections, schemas]) => setKnown({ collections, schemas: schemas.map((s) => s.doc) }),
+      () => undefined,
+    );
+  }, [head.appId]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const draft = useMemo(() => draftOf(head.graph, ops, packages), [head, ops]);
@@ -77,8 +89,30 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
   }, [head, ops, errors.length]);
   const push = (...more: PatchOp[]) => {
     setError(null);
+    setUndone([]);
     setOps((o) => [...o, ...more]);
   };
+  const undo = () => {
+    if (!ops.length) return;
+    setUndone([ops.at(-1)!, ...undone]);
+    setOps(ops.slice(0, -1));
+  };
+  const redo = () => {
+    if (!undone.length) return;
+    setOps([...ops, undone[0]!]);
+    setUndone(undone.slice(1));
+  };
+
+  // The preview runs the draft itself, a moment after the last change: a newer draft replaces the
+  // older preview session, whose late replies are dropped with it.
+  const [previewGraph, setPreviewGraph] = useState<Graph | null>(null);
+  useEffect(() => {
+    if (view !== "preview" || errors.length) return setPreviewGraph(null);
+    const t = setTimeout(() => setPreviewGraph(draft.graph), 350);
+    return () => clearTimeout(t);
+  }, [view, draft.graph, errors.length]);
+  const preview = useSession(previewGraph, "preview");
+  const previewSession = preview && "session" in preview ? preview.session : null;
 
   const [nodes, setNodes, onNodesChange] = useNodesState<BlockNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -142,11 +176,12 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
     if (selected && ids.has(selected)) setSelected(null);
   };
 
-  const add = (m: Manifest) => {
+  const add = (m: Manifest, link?: PatchOp) => {
     const pkg = `${m.id}@${m.version}`;
     const id = freshId(draft.graph, m.id.split(".").pop()!.replace(/-./g, (s) => s[1]!.toUpperCase()));
     const config = defaultConfig(packages.get(pkg));
-    push({ op: "addInstance", id, package: pkg, ...(config ? { config } : {}) }, { op: "addPanel", instance: id, region: "right" });
+    const wire = link?.op === "connect" ? [{ ...link, to: link.to.replace("__new__", id) }] : [];
+    push({ op: "addInstance", id, package: pkg, ...(config ? { config } : {}) }, { op: "addPanel", instance: id, region: m.kind === "view" ? "main" : "right" }, ...wire);
     setSelected(id);
   };
 
@@ -165,15 +200,48 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
   };
 
   useEffect(() => {
-    const undo = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "z" && !(e.target instanceof HTMLInputElement)) {
-        e.preventDefault();
-        setOps((o) => o.slice(0, -1));
-      }
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
     };
-    window.addEventListener("keydown", undo);
-    return () => window.removeEventListener("keydown", undo);
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+
+  const contracts = useMemo(() => effectiveContracts(draft.graph, packages), [draft.graph]);
+  // The fields of the records a block works on: its own collection's schema, else what its input carries.
+  const fieldsOf = (id: string): string[] => {
+    const inst = draft.graph.instances[id];
+    const local = inst?.config?.collectionId;
+    const pinned = typeof local === "string" ? known.collections.find((c) => c.id === local)?.schema : undefined;
+    const family = pinned ? undefined : ["records", "record"].map((p) => contracts.input(id, p)).find((r) => r && r !== "matter.record@1");
+    const doc = pinned
+      ? known.schemas.find((d) => `${d.id}@${d.version}` === pinned)
+      : family ? known.schemas.filter((d) => familyOf(`${d.id}@${d.version}`) === family).at(-1) : undefined;
+    return Object.keys(doc?.definition.properties ?? {});
+  };
+  const yesNoOutputs = Object.entries(draft.graph.instances).flatMap(([id, inst]) =>
+    Object.entries(packages.get(inst.package)?.ports.outputs ?? {}).filter(([, p]) => p.type === "value" && p.schema === "matter.boolean@1").map(([port]) => `${id}.${port}`),
+  );
+  const newest = useMemo(() => {
+    const byId = new Map<string, Manifest>();
+    for (const m of packages.values()) byId.set(m.id, m); // the index lists versions oldest first
+    return [...byId.values()];
   }, []);
+  const found = newest.filter((m) => !query || `${m.title} ${m.description ?? ""} ${m.id}`.toLowerCase().includes(query.toLowerCase()));
+  // Blocks with an input that takes one of the selected block's outputs, and the first such link.
+  const fits = (m: Manifest): PatchOp | undefined => {
+    if (!selected) return undefined;
+    const from = draft.graph.instances[selected] && packages.get(draft.graph.instances[selected]!.package);
+    for (const [op, out] of Object.entries(from?.ports.outputs ?? {})) {
+      for (const [ip, inp] of Object.entries(m.ports.inputs ?? {})) {
+        if (compatible(out, contracts.output(selected, op) ?? out.schema, inp, inp.schema).ok === true) return { op: "connect", from: `${selected}.${op}`, to: `__new__.${ip}` };
+      }
+    }
+    return undefined;
+  };
 
   const inst = selected ? draft.graph.instances[selected] : undefined;
 
@@ -183,13 +251,37 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
         <span className="muted">
           {ops.length ? `Draft: ${ops.length} unsaved change${ops.length > 1 ? "s" : ""}. Nothing runs until you save.` : `Live: revision ${head.graph.revision}`}
         </span>
-        <button onClick={() => setOps((o) => o.slice(0, -1))} disabled={!ops.length} title="Undo (⌘Z)">Undo</button>
-        <button onClick={() => setOps([])} disabled={!ops.length}>Discard</button>
+        <div className="seg" role="group" aria-label="Show">
+          <button aria-pressed={view === "graph"} onClick={() => setView("graph")}>Graph</button>
+          <button aria-pressed={view === "preview"} onClick={() => setView("preview")}>Preview</button>
+        </div>
+        <button onClick={undo} disabled={!ops.length} title="Undo (⌘Z)">Undo</button>
+        <button onClick={redo} disabled={!undone.length} title="Redo (⇧⌘Z)">Redo</button>
+        <button onClick={() => (setOps([]), setUndone([]))} disabled={!ops.length}>Discard</button>
         <button className="primary" onClick={save} disabled={!ops.length || errors.length > 0 || saving}>
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
       <div className="compose-main">
+        {view === "preview" ? (
+          <div className="preview" aria-label="Preview of the draft">
+            <p className="preview-note small" role="status">
+              {errors.length
+                ? "Fix the problems listed on the right to preview."
+                : "Preview: your draft running on real data. It reads only what the saved app may read, and never writes or runs actions."}
+            </p>
+            {previewSession && previewGraph ? (
+              <>
+                <PreviewAccess session={previewSession} />
+                {previewGraph.layout.panels.length ? <AppView graph={previewGraph} session={previewSession} /> : <p className="empty muted">No block has a panel yet.</p>}
+              </>
+            ) : preview && "error" in preview ? (
+              <p className="error" role="alert">The preview couldn't start: {preview.error}</p>
+            ) : !errors.length ? (
+              <p className="muted">Starting the preview…</p>
+            ) : null}
+          </div>
+        ) : (
         <div className="flow light" aria-label="Block graph">
           <ReactFlow
             nodes={nodes}
@@ -208,6 +300,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
             <Controls showInteractive={false} />
           </ReactFlow>
         </div>
+        )}
         <aside className="inspector">
           {access.length > 0 && (
             <div className="access">
@@ -230,42 +323,121 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
               id={selected}
               packageKey={inst.package}
               config={inst.config}
-              region={draft.graph.layout.panels.find((p) => p.instance === selected)?.region}
+              panel={draft.graph.layout.panels.find((p) => p.instance === selected)}
               push={push}
               upgrade={(v) => push(...upgradeOps(draft.graph, selected, v))}
-              live={session && session.revision === head.graph.revision && head.graph.instances[selected] ? { session, edited: ops.length > 0 } : null}
+              carries={(dir, port) => (dir === "in" ? contracts.input(selected, port) : contracts.output(selected, port))}
+              pickers={{ fields: fieldsOf(selected), collections: known.collections.map((c) => c.id), conditions: yesNoOutputs.filter((o) => !o.startsWith(`${selected}.`)) }}
+              live={
+                previewSession && previewSession.has(selected)
+                  ? { session: previewSession, edited: false, preview: true }
+                  : session && session.revision === head.graph.revision && head.graph.instances[selected] ? { session, edited: ops.length > 0 } : null
+              }
             />
           ) : (
-            <p className="muted small">Select a block to place it or change its settings. Drag from an output to an input to connect; select a link and press Delete to remove it.</p>
+            <>
+              <p className="muted small">Select a block to place it or change its settings. Drag from an output to an input to connect; select a link and press Delete to remove it.</p>
+              <LayoutSizes sizes={draft.graph.layout.sizes ?? {}} onApply={(sizes) => push({ op: "setLayout", sizes })} />
+            </>
           )}
           <h3>Add a block</h3>
-          <ul className="palette">
-            {[...packages.values()].map((m) => (
-              <li key={`${m.id}@${m.version}`}>
-                <button onClick={() => add(m)}>
-                  <strong>{m.title}</strong>
-                  <span className="muted small">{m.description}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <input type="search" aria-label="Search blocks" placeholder="Search blocks" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {selected && !query && (() => {
+            const suggested = newest.map((m) => [m, fits(m)] as const).filter((x): x is readonly [Manifest, PatchOp] => x[1] !== undefined);
+            return suggested.length ? (
+              <section aria-label={`Blocks that fit after ${selected}`}>
+                <h4 className="small">Fits after {selected}</h4>
+                <ul className="palette">
+                  {suggested.slice(0, 6).map(([m, link]) => (
+                    <li key={m.id}>
+                      <button onClick={() => add(m, link)}>
+                        <strong>{m.title}</strong>
+                        <span className="muted small">Adds it and connects {(link as { from: string }).from} → {(link as { to: string }).to.replace("__new__.", "")}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null;
+          })()}
+          {CATEGORIES.map(([kind, label]) => {
+            const here = found.filter((m) => (m.kind === kind) || (kind === "transform" && !CATEGORIES.some(([k]) => k === m.kind)));
+            return here.length ? (
+              <section key={kind} aria-label={label}>
+                <h4 className="small">{label}</h4>
+                <ul className="palette">
+                  {here.map((m) => (
+                    <li key={m.id}>
+                      <button onClick={() => add(m)}>
+                        <strong>{m.title}</strong>
+                        <span className="muted small">{m.description}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null;
+          })}
+          {found.length === 0 && <p className="muted small">No block matches “{query}”.</p>}
         </aside>
       </div>
     </div>
   );
 };
 
+const CATEGORIES: [string, string][] = [["data", "Data"], ["transform", "Logic and transforms"], ["view", "Views and inputs"], ["action", "Actions"]];
+
+/** Blocks the preview couldn't read for: what saving would have to ask for first. */
+const PreviewAccess = ({ session }: { session: Session }) => {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const stops = session.diagnostics().map((d) => session.watch(d.instance, () => bump((n) => n + 1)));
+    bump((n) => n + 1);
+    return () => stops.forEach((s) => s());
+  }, [session]);
+  const denied = session.diagnostics().filter((d) => d.log.some((e) => e.level === "denied"));
+  if (!denied.length) return null;
+  return (
+    <div className="access small" role="status">
+      <strong>Not shown until you save and allow it</strong>
+      <ul>{denied.map((d) => <li key={d.instance}>{d.instance}: {d.log.filter((e) => e.level === "denied").at(-1)!.message}</li>)}</ul>
+    </div>
+  );
+};
+
+const LayoutSizes = ({ sizes, onApply }: { sizes: NonNullable<Graph["layout"]["sizes"]>; onApply: (s: NonNullable<Graph["layout"]["sizes"]>) => void }) => {
+  const [text, setText] = useState({ left: String(sizes.left ?? ""), right: String(sizes.right ?? ""), bottom: String(sizes.bottom ?? "") });
+  const next = Object.fromEntries(Object.entries(text).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Math.round(Number(v))]));
+  return (
+    <details className="config">
+      <summary className="small">Column sizes</summary>
+      {(["left", "right", "bottom"] as const).map((k) => (
+        <label key={k}>
+          {k === "bottom" ? "Bottom row (% of height, 15–70)" : `${k[0]!.toUpperCase()}${k.slice(1)} column (px, 160–640)`}
+          <input type="number" value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
+        </label>
+      ))}
+      <button disabled={JSON.stringify(next) === JSON.stringify(sizes)} onClick={() => onApply(next)}>Apply</button>
+    </details>
+  );
+};
+
+type Pickers = { fields: string[]; collections: string[]; conditions: string[] };
+
 type InspectorProps = {
   id: string;
   packageKey: string;
   config?: Record<string, unknown>;
-  region?: Region;
+  panel?: Panel;
   push: (...o: PatchOp[]) => void;
   upgrade: (version: string) => void;
-  live: { session: Session; edited: boolean } | null;
+  carries: (dir: "in" | "out", port: string) => string | undefined;
+  pickers: Pickers;
+  live: { session: Session; edited: boolean; preview?: boolean } | null;
 };
 
-const Inspector = ({ id, packageKey, config, region, push, upgrade, live }: InspectorProps) => {
+const Inspector = ({ id, packageKey, config, panel, push, upgrade, carries, pickers, live }: InspectorProps) => {
+  const region = panel?.region;
   const manifest = packages.get(packageKey);
   const newer = upgradesFor(packageKey, packages);
   const place = (to: string) =>
@@ -286,14 +458,25 @@ const Inspector = ({ id, packageKey, config, region, push, upgrade, live }: Insp
           <option value="">hidden</option>
         </select>
       </label>
-      {manifest && <ConfigForm manifest={manifest} config={config ?? {}} onApply={(next) => push({ op: "setConfig", id, config: next })} />}
+      {panel && <PanelForm id={id} panel={panel} conditions={pickers.conditions} push={push} />}
+      {manifest && (
+        <details className="ports">
+          <summary className="small">What it takes and gives</summary>
+          <ul className="small">
+            {Object.entries(manifest.ports.inputs ?? {}).map(([p, port]) => <li key={`in${p}`}>in <b>{p}</b>: {port.type} of {carries("in", p) ?? port.schema}</li>)}
+            {Object.entries(manifest.ports.outputs ?? {}).map(([p, port]) => <li key={`out${p}`}>out <b>{p}</b>: {port.type} of {carries("out", p) ?? port.schema}</li>)}
+          </ul>
+        </details>
+      )}
+      {manifest && <ConfigForm manifest={manifest} config={config ?? {}} pickers={pickers} onApply={(next) => push({ op: "setConfig", id, config: next })} />}
       {live && <LiveState id={id} {...live} />}
       <p className="muted small">Removing a block keeps its records; put it back and they're still there.</p>
     </div>
   );
 };
 
-type Field = { type?: string | string[]; enum?: unknown[]; title?: string };
+type Field = { type?: string | string[]; enum?: unknown[]; title?: string; pattern?: string; items?: Field; properties?: Record<string, Field> };
+const FIELD_NAME = "^[a-zA-Z][a-zA-Z0-9_]{0,63}$";
 const scalar = (t: Field["type"]) => (Array.isArray(t) ? t.every((x) => x !== "object" && x !== "array") : t !== "object" && t !== "array");
 const shown = (v: unknown) => (v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
 // Mixed-type values: JSON when it parses (true, 3, null), text otherwise.
@@ -306,20 +489,80 @@ const read = (raw: string, f: Field) => {
     return raw;
   }
 };
+const isFieldName = (f: Field) => f.type === "string" && f.pattern === FIELD_NAME;
+const isFieldList = (f: Field) => f.type === "array" && !!f.items && isFieldName(f.items);
+const isFieldMap = (f: Field) => f.type === "object" && !!f.properties && Object.values(f.properties).every(isFieldName);
 
-/** Settings from the block's own config schema. The draft checks the result against that schema. */
-const ConfigForm = ({ manifest, config, onApply }: { manifest: Manifest; config: Record<string, unknown>; onApply: (c: Record<string, unknown>) => void }) => {
+/** A choice from `options`, keeping a value that isn't among them visible rather than dropping it. */
+const Pick = ({ value, options, onChange, label }: { value: string; options: string[]; onChange: (v: string) => void; label: string }) => (
+  <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="">—</option>
+    {[...new Set([...(value ? [value] : []), ...options])].map((o) => <option key={o} value={o}>{options.includes(o) ? o : `${o} (not found)`}</option>)}
+  </select>
+);
+
+/**
+ * Settings from the block's own config schema, with pickers for collections and fields where the
+ * schema says a value is one. Lists of rules stay JSON, under Advanced. The draft checks the result.
+ */
+const ConfigForm = ({ manifest, config, pickers, onApply }: { manifest: Manifest; config: Record<string, unknown>; pickers: Pickers; onApply: (c: Record<string, unknown>) => void }) => {
   const fields = Object.entries((manifest.configSchema?.properties ?? {}) as Record<string, Field>);
   const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, shown(config[k])])));
+  const [chosen, setChosen] = useState<Record<string, unknown>>(() => ({ ...config }));
   if (!fields.length) return null;
+  const structured = (k: string, f: Field) => k === "collectionId" || isFieldName(f) || isFieldList(f) || isFieldMap(f);
   const next = () => {
     const out: Record<string, unknown> = {};
     for (const [k, f] of fields) {
-      const v = f.type === "boolean" ? text[k] === "true" : read(text[k] ?? "", f);
-      if (v !== undefined) out[k] = v;
+      const v = structured(k, f) ? chosen[k] : f.type === "boolean" ? text[k] === "true" : read(text[k] ?? "", f);
+      if (v !== undefined && v !== "" && !(isFieldMap(f) && Object.keys(v as object).length === 0 && config[k] === undefined)) out[k] = v;
     }
     return out;
   };
+  const set = (k: string, v: unknown) => setChosen({ ...chosen, [k]: v });
+  const control = (k: string, f: Field) => {
+    if (k === "collectionId") return <Pick label={k} value={String(chosen[k] ?? "")} options={pickers.collections} onChange={(v) => set(k, v || undefined)} />;
+    if (isFieldName(f)) return <Pick label={k} value={String(chosen[k] ?? "")} options={pickers.fields} onChange={(v) => set(k, v || undefined)} />;
+    if (isFieldList(f)) {
+      const list = (chosen[k] ?? []) as string[];
+      return (
+        <fieldset className="choices">
+          {[...new Set([...list, ...pickers.fields])].map((name) => (
+            <label key={name}>
+              <input type="checkbox" checked={list.includes(name)} onChange={(e) => set(k, e.target.checked ? [...list, name] : list.filter((x) => x !== name))} />
+              {name}
+            </label>
+          ))}
+          {!pickers.fields.length && <span className="muted small">Pick a collection or connect records to choose fields.</span>}
+        </fieldset>
+      );
+    }
+    if (isFieldMap(f)) {
+      const map = (chosen[k] ?? {}) as Record<string, string>;
+      return (
+        <div className="pairs">
+          {Object.keys(f.properties!).map((slot) => (
+            <label key={slot} className="small">
+              {slot} →
+              <Pick label={`${k} ${slot}`} value={map[slot] ?? ""} options={pickers.fields} onChange={(v) => set(k, Object.fromEntries(Object.entries({ ...map, [slot]: v }).filter(([, x]) => x)))} />
+            </label>
+          ))}
+        </div>
+      );
+    }
+    if (f.enum) {
+      return (
+        <select value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })}>
+          <option value="" />
+          {f.enum.map((o) => <option key={String(o)} value={shown(o)}>{String(o)}</option>)}
+        </select>
+      );
+    }
+    if (f.type === "boolean") return <input type="checkbox" checked={text[k] === "true"} onChange={(e) => setText({ ...text, [k]: String(e.target.checked) })} />;
+    if (scalar(f.type)) return <input value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })} />;
+    return null;
+  };
+  const advanced = fields.filter(([k, f]) => !structured(k, f) && !f.enum && f.type !== "boolean" && !scalar(f.type));
   return (
     <form
       className="config"
@@ -328,30 +571,64 @@ const ConfigForm = ({ manifest, config, onApply }: { manifest: Manifest; config:
         onApply(next());
       }}
     >
-      {fields.map(([k, f]) => (
+      {fields.filter(([k, f]) => !advanced.some(([a]) => a === k) || structured(k, f)).map(([k, f]) => (
         <label key={k}>
           {f.title ?? k}
-          {f.enum ? (
-            <select value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })}>
-              <option value="" />
-              {f.enum.map((o) => <option key={String(o)} value={shown(o)}>{String(o)}</option>)}
-            </select>
-          ) : f.type === "boolean" ? (
-            <input type="checkbox" checked={text[k] === "true"} onChange={(e) => setText({ ...text, [k]: String(e.target.checked) })} />
-          ) : scalar(f.type) ? (
-            <input value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
-          ) : (
-            <textarea rows={2} placeholder="JSON" value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
-          )}
+          {control(k, f)}
         </label>
       ))}
+      {advanced.length > 0 && (
+        <details>
+          <summary className="small">Advanced (JSON)</summary>
+          {advanced.map(([k, f]) => (
+            <label key={k}>
+              {f.title ?? k}
+              <textarea rows={3} placeholder="JSON" value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
+            </label>
+          ))}
+        </details>
+      )}
       <button disabled={JSON.stringify(next()) === JSON.stringify(config)}>Apply</button>
     </form>
   );
 };
 
+const PanelForm = ({ id, panel, conditions, push }: { id: string; panel: Panel; conditions: string[]; push: (...o: PatchOp[]) => void }) => {
+  const [title, setTitle] = useState(panel.title ?? "");
+  const when = panel.when ? `${panel.when.instance}.${panel.when.port}` : "";
+  return (
+    <details className="config">
+      <summary className="small">Panel</summary>
+      <label>
+        Title
+        <input value={title} placeholder="The block's name" onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== (panel.title ?? "") && push({ op: "setPanel", instance: id, title: title.trim() || null })} />
+      </label>
+      <label>
+        Size in its region
+        <select value={panel.size ?? ""} onChange={(e) => push({ op: "setPanel", instance: id, size: (e.target.value || null) as Panel["size"] | null })}>
+          <option value="">medium (default)</option>
+          <option value="small">small</option>
+          <option value="large">large</option>
+        </select>
+      </label>
+      <label>
+        Folding
+        <select value={panel.collapsed === undefined ? "" : String(panel.collapsed)} onChange={(e) => push({ op: "setPanel", instance: id, collapsed: e.target.value === "" ? null : e.target.value === "true" })}>
+          <option value="">can't fold</option>
+          <option value="false">can fold, starts open</option>
+          <option value="true">can fold, starts folded</option>
+        </select>
+      </label>
+      <label>
+        Show only while
+        <Pick label="Show only while" value={when} options={conditions} onChange={(v) => push({ op: "setPanel", instance: id, when: v || null })} />
+      </label>
+    </details>
+  );
+};
+
 /** What the saved revision's block is doing right now. Never record contents: counts and states only. */
-const LiveState = ({ id, session, edited }: { id: string; session: Session; edited: boolean }) => {
+const LiveState = ({ id, session, edited, preview }: { id: string; session: Session; edited: boolean; preview?: boolean }) => {
   const [, bump] = useState(0);
   useEffect(() => {
     const stop = session.watch(id, () => bump((n) => n + 1));
@@ -363,7 +640,7 @@ const LiveState = ({ id, session, edited }: { id: string; session: Session; edit
   const row = (dir: string, ports: Record<string, string>) => Object.entries(ports).map(([p, s]) => <li key={dir + p}><b>{dir} {p}</b>: {s}</li>);
   return (
     <div className="live">
-      <h4>Running now{edited ? " (saved version, not your draft)" : ""}</h4>
+      <h4>{preview ? "In the preview (your draft)" : `Running now${edited ? " (saved version, not your draft)" : ""}`}</h4>
       <p className="small">State: {d.lifecycle}</p>
       <ul className="small">{row("in", d.inputs)}{row("out", d.outputs)}</ul>
       {d.lastResult && <p className="small">Last action: {d.lastResult.ok ? "done" : d.lastResult.message}</p>}

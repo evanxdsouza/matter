@@ -1,58 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { resolveBlock, type Revision, type Session } from "@matter/runtime";
-import { appLibrary, createBackup, errorText, exportWorkspace, packageHost, recovery, revisionStore, scopedHost } from "./host";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Revision } from "@matter/runtime";
+import { appLibrary, createBackup, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
 import { openApp, startApp, type AppSummary, type Template } from "./apps";
 import { Library } from "./Library";
 import { Backups } from "./Backups";
 import { applyInstalled, packages } from "./builtins";
-import type { Manifest } from "@matter/protocol";
-import { BlockBoundary, Panel, type BlockProps } from "./blocks/shared";
-import { Sources } from "./blocks/Sources";
-import { PdfViewer } from "./blocks/PdfViewer";
-import { Notes } from "./blocks/Notes";
-import { Tasks } from "./blocks/Tasks";
-import { Citations } from "./blocks/Citations";
-import { declarativeView } from "./blocks/Declarative";
-import { genericViews, inspectView } from "./blocks/Generic";
-import { implementations, openSession } from "./runtime";
+import { AppView, useSession } from "./AppView";
 import { Catalogue } from "./Catalogue";
 import { Compose } from "./Compose";
 import { History } from "./History";
 import { DataManager } from "./data/DataManager";
 import { Assistant } from "./Assistant";
-import { gridFor, panelsByRegion, REGIONS } from "./layout";
-
-const handlers = new Map<string, ComponentType<BlockProps>>([
-  ["sources", Sources],
-  ["pdfViewer", PdfViewer],
-  ["notes", Notes],
-  ["tasks", Tasks],
-  ["citations", Citations],
-]);
-
-// Built-in handlers by name; declarative entries get one of the app's fixed views. A block the
-// session runs but that has nothing to draw shows what it's doing.
-const blockFor = (m: Manifest): ComponentType<BlockProps> | undefined =>
-  m.entry.type === "builtin" ? handlers.get(m.entry.handler) ?? genericViews.get(m.entry.handler) ?? inspectView : declarativeView(m.entry.view);
-
-/** One live session per revision: a new revision, or leaving the app, disposes the old one. */
-const useSession = (graph: Revision["graph"]) => {
-  const [live, setLive] = useState<{ session: Session } | { error: string } | null>(null);
-  useEffect(() => {
-    let close: (() => void) | undefined;
-    let gone = false;
-    setLive(null);
-    openSession(graph).then(
-      (s) => (gone ? s.close() : ((close = s.close), setLive({ session: s.session }))),
-      (e) => !gone && setLive({ error: errorText(e) }),
-    );
-    return () => {
-      gone = true;
-      close?.();
-    };
-  }, [graph]);
-  return live;
-};
 
 type Boot =
   | { state: "loading" }
@@ -158,11 +116,6 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
   const { graph } = revision;
   const live = useSession(graph);
   const session = live && "session" in live ? live.session : null;
-  const hosts = useMemo(
-    () => new Map(Object.keys(graph.instances).map((id) => [id, scopedHost(graph.appId, id)] as const)),
-    [graph],
-  );
-  const regions = useMemo(() => panelsByRegion(graph), [graph]);
   const [mode, setMode] = useState<Mode>("app");
   const [helping, setHelping] = useState(false);
   // Bumped after an install so views re-read the package index.
@@ -228,7 +181,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
         <Catalogue head={revision} onChanged={() => setInstalls((n) => n + 1)} />
       ) : mode === "history" ? (
         <History head={revision} onRestored={saved} />
-      ) : regions.size === 0 ? (
+      ) : graph.layout.panels.length === 0 ? (
         <div className="splash">
           <h2>This app is empty</h2>
           <p className="muted">Add blocks in Compose, or install more from the Catalogue.</p>
@@ -239,38 +192,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
       ) : "error" in live ? (
         <div className="splash"><p className="error" role="alert">This app couldn't start: {live.error}</p></div>
       ) : (
-        <div className="workspace" style={gridFor(new Set(regions.keys()))}>
-          {session!.problems.length > 0 && (
-            <p className="error banner" role="alert">{session!.problems.map((p) => p.message).join(" ")}</p>
-          )}
-          {REGIONS.filter((r) => regions.has(r)).map((region) => (
-            <div key={region} className={`region region-${region}`}>
-              {regions.get(region)!.map((id) => {
-                const instance = graph.instances[id];
-                const manifest = instance && packages.get(instance.package);
-                const Block = manifest && blockFor(manifest);
-                const host = hosts.get(id);
-                const resolved = instance ? resolveBlock(packages, implementations, instance.package) : undefined;
-                return (
-                  <div key={id} className="slot">
-                    {manifest && Block && host && session!.has(id) ? (
-                      <BlockBoundary title={manifest.title}>
-                        <Block instanceId={id} title={manifest.title} manifest={manifest} config={instance.config ?? {}} session={session!} host={host} />
-                      </BlockBoundary>
-                    ) : (
-                      <Panel title={id}>
-                        <div className="empty">
-                          <p>{resolved && !resolved.ok ? resolved.message : `${instance?.package ?? id} can't run here.`}</p>
-                          <p className="muted">Its settings and data are kept until it's back.</p>
-                        </div>
-                      </Panel>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
+        <AppView graph={graph} session={session!} />
       )}
       {helping && <Assistant head={revision} onSaved={saved} onClose={() => setHelping(false)} />}
     </div>

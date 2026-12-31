@@ -1,5 +1,5 @@
 // Graph patch operations (blueprint section 20). Pure: never touches the input graph.
-import type { Diagnostic, Graph, Region } from "@matter/protocol";
+import type { Diagnostic, Graph, PanelSize, Region } from "@matter/protocol";
 
 export type PatchOp =
   | { op: "addInstance"; id: string; package: string; config?: Record<string, unknown> }
@@ -9,6 +9,9 @@ export type PatchOp =
   | { op: "disconnect"; id: string }
   | { op: "addPanel"; instance: string; region: Region }
   | { op: "removePanel"; instance: string }
+  // Phase 11: a panel's title, size, starting state and condition; null takes a setting away.
+  | { op: "setPanel"; instance: string; title?: string | null; size?: PanelSize | null; collapsed?: boolean | null; when?: string | null }
+  | { op: "setLayout"; sizes: NonNullable<Graph["layout"]["sizes"]> }
   // Sharing: `local` names another app's collection inside this one. The host asks the person
   // before any new target takes effect.
   | { op: "bind"; local: string; app: string; collection: string }
@@ -45,6 +48,7 @@ export const applyPatch = (
         delete g.instances[op.id];
         g.edges = g.edges.filter((e) => e.from.instance !== op.id && e.to.instance !== op.id);
         g.layout.panels = g.layout.panels.filter((p) => p.instance !== op.id);
+        for (const p of g.layout.panels) if (p.when?.instance === op.id) delete p.when;
         break;
       case "setConfig": {
         const inst = g.instances[op.id];
@@ -69,6 +73,25 @@ export const applyPatch = (
       }
       case "addPanel":
         g.layout.panels.push({ instance: op.instance, region: op.region });
+        break;
+      case "setPanel": {
+        const panel = g.layout.panels.find((p) => p.instance === op.instance);
+        if (!panel) return fail(`${at}: ${op.instance} has no panel`);
+        const { op: _op, instance: _instance, when, ...rest } = op;
+        for (const [k, v] of Object.entries(rest)) {
+          if (v === null) delete (panel as Record<string, unknown>)[k];
+          else if (v !== undefined) (panel as Record<string, unknown>)[k] = v;
+        }
+        if (when === null) delete panel.when;
+        else if (when !== undefined) {
+          const at2 = endpoint(when);
+          if (!at2) return fail(`${at}: when must look like "instance.port"`);
+          panel.when = at2;
+        }
+        break;
+      }
+      case "setLayout":
+        g.layout.sizes = { ...op.sizes };
         break;
       case "removePanel": {
         const before = g.layout.panels.length;

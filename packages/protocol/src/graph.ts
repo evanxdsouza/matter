@@ -8,6 +8,11 @@ export type Endpoint = { instance: string; port: string };
 export type Edge = { id: string; from: Endpoint; to: Endpoint };
 export type Instance = { package: string; config?: Record<string, unknown> };
 export type Region = "left" | "main" | "right" | "bottom";
+// Phase 11: a panel may be titled, sized within its region, start collapsed, and show only while
+// a yes/no output says so. `sizes` are the side columns' widths (px) and the bottom row's share (%).
+export type PanelSize = "small" | "medium" | "large";
+export type Panel = { instance: string; region: Region; title?: string; size?: PanelSize; collapsed?: boolean; when?: { instance: string; port: string } };
+export type Layout = { panels: Panel[]; sizes?: { left?: number; right?: number; bottom?: number } };
 // A collection name used inside this app that really lives in another app. Without a binding,
 // collection names are private to their app: two apps' "notes" never meet.
 export type Binding = { app: string; collection: string };
@@ -17,7 +22,7 @@ export type Graph = {
   revision: number;
   instances: Record<string, Instance>;
   edges: Edge[];
-  layout: { panels: { instance: string; region: Region }[] };
+  layout: Layout;
   bindings?: Record<string, Binding>;
 };
 
@@ -88,7 +93,23 @@ const graphSchema = {
             type: "object",
             required: ["instance", "region"],
             additionalProperties: false,
-            properties: { instance: { type: "string" }, region: { enum: ["left", "main", "right", "bottom"] } },
+            properties: {
+              instance: { type: "string" },
+              region: { enum: ["left", "main", "right", "bottom"] },
+              title: { type: "string", minLength: 1, maxLength: 80 },
+              size: { enum: ["small", "medium", "large"] },
+              collapsed: { type: "boolean" },
+              when: endpoint,
+            },
+          },
+        },
+        sizes: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            left: { type: "integer", minimum: 160, maximum: 640 },
+            right: { type: "integer", minimum: 160, maximum: 640 },
+            bottom: { type: "integer", minimum: 15, maximum: 70 },
           },
         },
       },
@@ -319,6 +340,13 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
   graph.layout.panels.forEach((panel, i) => {
     if (!graph.instances[panel.instance]) err("LAYOUT_UNKNOWN_INSTANCE", `panel for missing ${panel.instance}`, `/layout/panels/${i}`);
     if (placed.has(panel.instance)) err("LAYOUT_DUPLICATE", `${panel.instance} placed twice`, `/layout/panels/${i}`);
+    if (panel.when) {
+      const src = graph.instances[panel.when.instance];
+      const port = src && packages.get(src.package)?.ports.outputs?.[panel.when.port];
+      if (!port || port.type !== "value" || port.schema !== "matter.boolean@1") {
+        err("LAYOUT_BAD_CONDITION", `${panel.instance} is shown when ${panel.when.instance}.${panel.when.port} says yes, but that isn't a yes/no output`, `/layout/panels/${i}/when`);
+      }
+    }
     placed.add(panel.instance);
   });
 

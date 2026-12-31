@@ -88,6 +88,16 @@ export const describeOp = (op: PatchOp): string => {
     case "disconnect": return `Disconnect link "${op.id}"`;
     case "addPanel": return `Show "${op.instance}" in the ${op.region} panel`;
     case "removePanel": return `Hide "${op.instance}"`;
+    case "setPanel": {
+      const bits = [
+        op.title !== undefined && (op.title === null ? "use the block's own name" : `title it "${op.title}"`),
+        op.size !== undefined && (op.size === null ? "default size" : `make it ${op.size}`),
+        op.collapsed !== undefined && (op.collapsed ? "start it folded" : "start it open"),
+        op.when !== undefined && (op.when === null ? "always show it" : `show it only while ${op.when} says yes`),
+      ].filter(Boolean);
+      return `Panel "${op.instance}": ${bits.join(", ") || "no change"}`;
+    }
+    case "setLayout": return `Set column sizes: ${Object.entries(op.sizes).map(([k, v]) => `${k} ${v}${k === "bottom" ? "%" : "px"}`).join(", ")}`;
     case "bind": return `Use ${op.collection} from app ${op.app} here as "${op.local}"`;
     case "unbind": return `Stop using the shared "${op.local}"`;
   }

@@ -29,7 +29,18 @@
             "op": { "const": "addPanel" }, "instance": { "type": "string" },
             "region": { "enum": ["left", "main", "right", "bottom"] } } },
           { "type": "object", "additionalProperties": false, "required": ["op", "instance"], "properties": {
-            "op": { "const": "removePanel" }, "instance": { "type": "string" } } }
+            "op": { "const": "removePanel" }, "instance": { "type": "string" } } },
+          { "type": "object", "additionalProperties": false, "required": ["op", "instance"], "properties": {
+            "op": { "const": "setPanel" }, "instance": { "type": "string" },
+            "title": { "type": ["string", "null"], "maxLength": 80, "description": "Shown on the panel instead of the block's name; null for the name" },
+            "size": { "enum": ["small", "medium", "large", null], "description": "Its share of the region" },
+            "collapsed": { "type": ["boolean", "null"], "description": "Starts folded" },
+            "when": { "type": ["string", "null"], "description": "\"instance.port\" of a yes/no output; the panel shows only while it says yes" } } },
+          { "type": "object", "additionalProperties": false, "required": ["op", "sizes"], "properties": {
+            "op": { "const": "setLayout" },
+            "sizes": { "type": "object", "additionalProperties": false, "properties": {
+              "left": { "type": "integer", "minimum": 160, "maximum": 640 }, "right": { "type": "integer", "minimum": 160, "maximum": 640 },
+              "bottom": { "type": "integer", "minimum": 15, "maximum": 70, "description": "Percent of the height" } } } } }
         ]
       }
     }

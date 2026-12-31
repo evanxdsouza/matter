@@ -75,11 +75,11 @@ export const loadPins = async (graph: Graph, into: Map<string, string>) => {
 };
 
 /** Starts the live session for one revision and keeps it told about committed data changes. */
-export const openSession = async (graph: Graph): Promise<{ session: Session; close: () => void }> => {
+export const openSession = async (graph: Graph, mode: "live" | "preview" = "live"): Promise<{ session: Session; close: () => void }> => {
   const schemas = new Map<string, SchemaDefinition>();
   const pins = new Map<string, string>();
   await Promise.all([loadSchemas(schemas), loadPins(graph, pins)]);
-  const session = createSession({ graph, packages, implementations, host: desktopHost(graph.appId, schemas), context: { pins } });
+  const session = createSession({ graph, packages, implementations, host: desktopHost(graph.appId, schemas), mode, context: { pins } });
   let closed = false;
   const stop = await listen<Change>("matter:changed", async (e) => {
     // A new collection may pin a schema registered a moment ago: refresh before blocks reload.
