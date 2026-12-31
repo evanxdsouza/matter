@@ -1,6 +1,7 @@
 //! Trusted desktop host (blueprint section 08). The renderer gets these narrow
 //! commands and nothing else: no filesystem, no SQL, no generic bridge.
 
+mod assistant;
 mod assets;
 mod db;
 mod export;
@@ -72,6 +73,26 @@ async fn workspace_export(app: AppHandle, host: State<'_, Host>, app_id: String)
         .as_secs();
     let dest = parent.join(format!("Matter export {stamp}"));
     host.db(|c| export::export_workspace(c, &host.assets, &app_id, &dest)).map(Some)
+}
+
+#[tauri::command]
+async fn assistant_status() -> bool {
+    assistant::connected()
+}
+
+#[tauri::command]
+async fn assistant_connect(key: String) -> Result<()> {
+    assistant::save_key(&key)
+}
+
+#[tauri::command]
+async fn assistant_forget() -> Result<()> {
+    assistant::forget_key()
+}
+
+#[tauri::command]
+async fn assistant_step(messages: Vec<anthropic::types::beta::messages::BetaMessageParam>) -> Result<anthropic::types::beta::messages::BetaMessage> {
+    assistant::step(messages).await
 }
 
 #[tauri::command]
@@ -223,6 +244,10 @@ pub fn run() {
             revision_head,
             revision_get,
             revision_history,
+            assistant_status,
+            assistant_connect,
+            assistant_forget,
+            assistant_step,
             workspace_export,
             grants_list,
             revision_commit,

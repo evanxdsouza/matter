@@ -19,6 +19,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
+anthropic = "0.5.0"
+keyring = "4.2.0"
 
 [dev-dependencies]
 tempfile = "3"
