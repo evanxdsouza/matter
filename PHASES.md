@@ -16,6 +16,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 9 | Dynamic data model: schema registry, explicit collections, generic records, Data Manager | **done; real Tauri window not driven** | A Student Planner needs only a schema; a Phase 8 research store upgrades with every record intact |
 | 9.1 | Data hardening: host defaults, schema dependencies, scoped grants, families everywhere | **done; real Tauri window still not driven** | `cargo test` H–M in `src/hardening.rs`; each check, switched off, fails one of them |
 | 10 | Functional runtime: execution sessions, one contract registry, generic block library | **done; native smoke steps 1–6 and the planner flow passed, 7–11 not run** | `tests/acceptance.test.ts` and `src-tauri/src/phase10.rs`: a planner and a CRM from the same blocks; `packages/runtime/test/headless.test.ts` with no React or Tauri |
+| 11 | Interactive applications and runtime hardening | **built; native check stopped at the access prompt** | `tests/interactive.test.ts` and `src-tauri/src/phase11.rs`: an assignment manager, a 3000-record money organizer, a CRM and an evolution, from the generic library only |
 
 ## What Phase 1 delivers
 
@@ -275,3 +276,46 @@ Run on 2026-12-31 against the working tree that became the last Phase 10 commit:
 8. **Settings forms** handle text, numbers, yes/no and choices; lists and maps are JSON text.
 9. Every change notice refreshes the whole schema list once per open session.
 10. Phase 9.1 limitations 1, 3, 4 and 5 still stand. Built-in views share the page with the shell; the session limits what an implementation reaches through its context, it doesn't sandbox renderer code.
+
+## What Phase 11 delivers
+
+Apps people can type into. Plan and audit: [docs/phase11/PLAN.md](docs/phase11/PLAN.md). Architecture: [ADR 014](docs/adr/014-interactive-apps.md). Details: [queries, pages and totals](docs/runtime/QUERIES.md), [interaction state, forms, writes, logic, preview isolation](docs/runtime/STATE.md), [Compose and layout](docs/runtime/COMPOSE.md).
+
+- **Queries mean one thing.** Filters, search, sort with empty values last, summaries over every match, offsets and limits, implemented in `runtime/src/query.ts` and the host and held together by `packages/protocol/fixtures/query-cases.json`. Datasets say whether they're complete. Count, Number Summary and Collection Lookup refuse a slice (`PARTIAL_RESULT`); Collection Query 1.1.0 pages, searches, takes a `where` value and summarizes on the host. A collection that doesn't exist yet reads as "no data yet", not failed, and only to a block allowed to read it.
+- **Scheduling.** Work is queued (at most 256 waiting), a newer task with the same key replaces the old one whether running or waiting, blocks feeding the screen go first without starving the rest, a disposed session starts nothing. Events are validated where they land.
+- **Inputs** (text, text area, number, checkbox, select, multi-select, date, search), **Form** (create or edit, from the pinned schema, field errors, entries kept on failure, version conflicts refused, discard and reset), **Record Values**, **Create/Update Record 1.1.0** taking connected values or a submission, never another collection or record, **enabled** switches checked in the session.
+- **Logic** without code: Compare, All Of, Any Of, Not, Condition, First Filled, Text Transform, Collection Lookup, Record Field. **Presentation:** Table 1.1.0 (pages, sorts only whole data, edits the picked row with its version), Record List, Metric Card, Progress, Message.
+- **Kit blocks read once.** Notes 1.2.0 follows the selected source in the session; Notes, Tasks, Sources and declarative tables draw what the session holds.
+- **Compose** previews the draft for real in an isolated session, groups and searches the palette, suggests what fits after a block and connects it, picks collections and fields from lists, edits panels (title, size, folding, show-only-while) and column sizes, and has redo.
+- **Layout** ops `setPanel` and `setLayout`; conditions are checked by the validator (`LAYOUT_BAD_CONDITION`).
+- **Assistant** knows the interactive blocks and layout ops; it still proposes only, and writes still need a person.
+
+### Phase 11 tests
+
+Run on 2026-12-31 against the working tree that became the last Phase 11 commit:
+
+| Command | Result |
+|---|---|
+| `npx tsc --noEmit -p tsconfig.json` | clean |
+| `npx tsc --noEmit -p apps/desktop/tsconfig.json` | clean |
+| `npx vitest run` | 25 files, 255 passed (158 before) |
+| `npm run build --workspace apps/desktop` | built; only the existing chunk-size and directive warnings |
+| `cd apps/desktop/src-tauri && cargo test` | 88 passed (82 before) |
+
+- Acceptance **A–D**: `tests/interactive.test.ts` on the in-memory host and `phase11.rs` on SQLite, from `tests/fixtures/interactive.json`. B checks totals over 3000 generated records against a brute-force sum on every page and filter. D migrates `student.assignment` to 1.1.0 (priority, default medium), applies eleven ops and counts open high-priority assignments.
+- Runtime: `query.test.ts` and `phase11.rs` (shared cases), `queries.test.ts` (2000+ records, pages, totals, partial refusals), `scheduling.test.ts`, `boundaries.test.ts`, `interactive.test.ts`, `logic.test.ts`, `preview.test.ts`.
+- Switched off once each to see a test fail (all failed as they should; the tree was restored after each): the task queue limit, latest-refresh replacement, disposal, event validation on delivery, projection write-back refusal, stale selection, Count on a partial dataset, Filter marking slices incomplete, uninitialized collections, `enabled`, a submission naming another record, saving against the base version, Create's schema check, the form refusing invalid input, edits surviving a concurrent change, Lookup on a partial page, table edits carrying a version, empty All Of.
+- Native, debug `Matter.app` from 5ddea05 on a throwaway HOME, macOS (Darwin 27.3.0): smoke steps 12 and 13 passed (blocks built in Compose with the palette, "Fits after" and drag-connect; Preview ran the draft, drew the Form from the pinned schema and listed the unsaved query as not shown until saved, without asking for access). Step 14's native prompt opened and is waiting for a person; steps 14–19 not run yet.
+
+### Phase 11 limitations
+
+1. **Native check incomplete:** steps 14–19 of `docs/data/SMOKE_TEST.md` (saving through the prompt, the form writing, search, table edits, conflicts, folding panels) haven't been seen in the real window. Steps 7–11 from Phase 10 still haven't either. `<details>` folding inside the flex layout is unverified in WKWebView.
+2. **Interaction state is session-only:** typed values, drafts, picks and pages reset on reopen or a new revision.
+3. **Effective contracts are worked out at session start:** after a migration, blocks narrow to the new schema when the app reopens.
+4. Kit views show at most 500 records (the session's read limit); Citations still reads through its own view; the Notes timestamp line was dropped when Notes moved to the session.
+5. Notes 1.2.0's source following has no headless test; it's desktop-only code and needs the native check.
+6. Seen in the native run: the "Fits after" list picks the first port pair that fits (Form → Create Record connects `values → values`, not `submit → submit`); Table's column picker doesn't offer fields from the connected query until the block is reselected; Summarize offers text fields though only numbers sum; a new data block is placed in the right column.
+7. Local table sorting only works on a complete dataset; page through with the query's sort instead.
+8. The assistant is still Anthropic only (BYOK); nothing else changed there.
+9. CI hasn't run on this branch.
+

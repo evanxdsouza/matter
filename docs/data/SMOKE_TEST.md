@@ -26,6 +26,19 @@ Write down anything that doesn't match.
 10. **Migration.** In Planner, add field `priority` (whole number, default 2) as a new version: `1.1.0`. Assignments → Versions → preview 1.1.0: 2 records fit, "fills priority with its default in 2 records". Migrate. A **native** "Migrate collection?" dialog shows the same numbers. Confirm. Both records have priority 2; History → Backups lists a `-before-migrate` backup.
 11. **Dialogs can't be faked.** For each native dialog above, check it's a system window (it moves on its own and can't be inspected from the web inspector) and that **Cancel / Don't allow** leaves everything as it was. Delete the Assignments collection from Data: native dialog, Cancel keeps it; Delete is refused while Calendar binds to it.
 
+## Phase 11: interactive apps
+
+Start from a fresh profile, or carry on after step 6 with Planner and `assignments` (the JSON for `student.assignment@1.0.0` is under `assignments.schema` in `tests/fixtures/interactive.json`; paste it into Kinds of data → New → Edit as JSON).
+
+12. **Build in Compose.** Add Collection Query (collection `assignments`, search field `title`), Collection Table (tick editable), Search Input, Form (collection `assignments`) and Create Record (collection `assignments`). Connect query → table, search value → query search, form submit → Create Record submit, form valid → Create Record enabled. The palette's "Fits after" adds a block already connected.
+13. **Preview.** Switch to Preview before saving. The Form shows Title, Subject, Deadline and Done from the schema. The query is listed under "Not shown until you save and allow it". Nothing asks for access.
+14. **Save.** The native "Allow access?" dialog names the query (read-only) and Create Record (writes) on `assignments`. Allow.
+15. **Form.** Press Create with Title empty: the field says it's required and nothing is added. Fill Title "Essay", pick a Subject, press Create: the table shows it, the form clears. Add "Lab report" the same way.
+16. **Search.** Type `lab` in Search: only Lab report. Clear it: both.
+17. **Edit in the table.** Pick Essay, tick Done, save the row: it stays ticked after a restart.
+18. **Conflict.** Open Planner's Data tab in a second app window, or edit Essay there between picking and saving in the table: the table's save is refused with a version conflict and the row reloads.
+19. **Panels.** In Compose, give the Form a title and make it foldable and start folded; save. It opens folded and unfolds on click. Narrow the window below 860 px: regions stack.
+
 ## Record the result
 
 Add to PHASES.md: the date, the build commit, macOS version, which steps passed, and anything that didn't.

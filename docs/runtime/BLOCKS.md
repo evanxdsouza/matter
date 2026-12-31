@@ -23,6 +23,7 @@ Add it to `packages/runtime/src/library.json` (generic blocks) or `apps/desktop/
 - Pick the port kind by meaning: `value` for current state, `query` for a set of records, `event` for "this happened", `action` for "please do this and tell me how it went".
 - Records use `matter.record@1`. Narrow an output with `"from": "input:records"` (it carries what came in) or `"from": "config:collectionId"` (it carries that collection's family).
 - A block that reads or writes a collection declares `collection.read` / `collection.write` and a `collectionId` setting. Add `"data": { "collections": { "collectionId": "family@1" } }` if it only works with one family.
+- Inputs a person sets (typed values, picks, pages) are `viewOutputs`; anything that writes should take an `enabled` input and leave the decision to a person's press. See [STATE.md](STATE.md) and [QUERIES.md](QUERIES.md).
 - Once shipped, a version never changes. Change behaviour or ports? Ship `1.1.0` next to `1.0.0` and let Compose offer the upgrade.
 
 ## 2. The implementation
@@ -47,7 +48,7 @@ Register it under `builtin:<handler>`: generic blocks in `libraryImplementations
 
 ## 3. The view (optional)
 
-A React component taking `BlockProps` (`instanceId`, `title`, `config`, `session`, `host`). Read with `useInput(session, instanceId, port)`, re-render with `useBlock`, report input with `session.dispatch` or `session.invoke`. Map it from the handler name in `App.tsx` (kit views) or `genericViews` (`apps/desktop/src/blocks/Generic.tsx`). A block with no view gets the inspector card.
+A React component taking `BlockProps` (`instanceId`, `title`, `config`, `session`, `host`). Read with `useInput(session, instanceId, port)`, re-render with `useBlock`, report input with `session.dispatch` or `session.invoke`. Map it from the handler name in `AppView.tsx` (kit views) or `genericViews` (`apps/desktop/src/blocks/Generic.tsx`). A block with no view gets the inspector card.
 
 ## 4. Tests
 
@@ -55,6 +56,6 @@ Run it headless: `packages/runtime/test/kit.ts` gives you a graph builder and `s
 
 # How declarative blocks will run on the same engine
 
-A declarative entry (`{ "type": "declarative", "view": "table:title,date" }`) resolves to the implementation `declarative:<view kind>`, the same lookup as `builtin:<handler>`. Today `declarative:table` is registered with an empty implementation and its view reads records itself, so it runs in the session (lifecycle, diagnostics, revision disposal) but publishes nothing.
+A declarative entry (`{ "type": "declarative", "view": "table:title,date" }`) resolves to the implementation `declarative:<view kind>`, the same lookup as `builtin:<handler>`. Since Phase 11 `declarative:table` loads its collection in the session and publishes `records` when the manifest declares that output; its view draws what the session holds.
 
-When manifests can describe behaviour as data (Phase 11 onward), each declarative kind becomes one trusted, generic implementation configured by the manifest, exactly like the library blocks are configured by `config`. Nothing about scheduling, validation, invalidation, limits or authority changes, and a package still ships no code (ADR 004). Not implemented: any declarative kind other than `table`, and declarative outputs.
+When manifests can describe behaviour as data (Phase 11 onward), each declarative kind becomes one trusted, generic implementation configured by the manifest, exactly like the library blocks are configured by `config`. Nothing about scheduling, validation, invalidation, limits or authority changes, and a package still ships no code (ADR 004). Not implemented: any declarative kind other than `table`, and declarative outputs beyond `records`.
