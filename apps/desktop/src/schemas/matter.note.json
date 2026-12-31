@@ -1,0 +1,17 @@
+{
+  "apiVersion": "matter/schema/v1",
+  "id": "matter.note",
+  "version": "1.0.0",
+  "title": "Note",
+  "description": "A note, optionally tied to a source, a page and a quoted passage.",
+  "definition": {
+    "type": "object",
+    "required": ["content"],
+    "properties": {
+      "content": { "type": "string" },
+      "sourceId": { "type": ["string", "null"], "format": "record-ref" },
+      "page": { "type": ["integer", "null"], "minimum": 1 },
+      "quote": { "type": ["string", "null"] }
+    }
+  }
+}

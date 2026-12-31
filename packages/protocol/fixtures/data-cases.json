@@ -1,0 +1,143 @@
+{
+  "about": "Shared validation cases. packages/protocol/test/data.test.ts and src-tauri/src/schemas.rs both run every case; they must agree.",
+  "schemas": [
+    {
+      "name": "the spec's assignment example",
+      "valid": true,
+      "doc": {
+        "apiVersion": "matter/schema/v1", "id": "student.assignment", "version": "1.0.0", "title": "Assignment",
+        "definition": {
+          "type": "object", "required": ["title", "subject", "completed"], "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "subject": { "type": "string" },
+            "deadline": { "type": ["string", "null"], "format": "date" },
+            "completed": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    {
+      "name": "nested objects, lists and references",
+      "valid": true,
+      "doc": {
+        "apiVersion": "matter/schema/v1", "id": "acme.order", "version": "2.1.0", "title": "Order",
+        "definition": {
+          "type": "object", "properties": {
+            "customer": { "type": "string", "format": "record-ref" },
+            "receipt": { "type": ["string", "null"], "format": "asset-ref" },
+            "lines": { "type": "array", "maxItems": 50, "items": {
+              "type": "object", "required": ["sku", "qty"], "properties": {
+                "sku": { "type": "string", "enum": ["a", "b"] },
+                "qty": { "type": "integer", "minimum": 1, "maximum": 99 },
+                "price": { "type": "number", "minimum": 0 }
+              }
+            } },
+            "placedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    { "name": "$ref is outside the subset", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "x": { "$ref": "http://evil.example/schema" } } } } },
+    { "name": "pattern is outside the subset", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "x": { "type": "string", "pattern": "^a" } } } } },
+    { "name": "oneOf is outside the subset", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": {}, "oneOf": [] } } },
+    { "name": "a keyword for the wrong type", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "n": { "type": "integer", "maxLength": 3 } } } } },
+    { "name": "an unknown format", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "e": { "type": "string", "format": "email" } } } } },
+    { "name": "required names a missing field", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "required": ["ghost"], "properties": {} } } },
+    { "name": "a default that breaks its own field", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 5, "default": 2 } } } } },
+    { "name": "min above max", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "s": { "type": "string", "minLength": 4, "maxLength": 2 } } } } },
+    { "name": "a list without items", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "l": { "type": "array" } } } } },
+    { "name": "a bad field name", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "1st": { "type": "string" } } } } },
+    { "name": "two non-null types", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "x": { "type": ["string", "integer"] } } } } },
+    { "name": "enum values of the wrong type", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "x": { "type": "string", "enum": ["a", 1] } } } } },
+    { "name": "a root that isn't an object", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x", "definition": { "type": "string" } } },
+    { "name": "an undotted id", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "assignment", "version": "1.0.0", "title": "x", "definition": { "type": "object", "properties": {} } } },
+    { "name": "a two-part version", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0", "title": "x", "definition": { "type": "object", "properties": {} } } },
+    { "name": "an extra document key", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x", "run": "rm -rf /", "definition": { "type": "object", "properties": {} } } },
+    { "name": "nesting deeper than eight levels", "valid": false,
+      "doc": { "apiVersion": "matter/schema/v1", "id": "a.b", "version": "1.0.0", "title": "x",
+        "definition": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "object", "properties": { "a": { "type": "string" } } } } } } } } } } } } } } } } } } }
+  ],
+  "records": [
+    {
+      "schema": {
+        "apiVersion": "matter/schema/v1", "id": "student.assignment", "version": "1.0.0", "title": "Assignment",
+        "definition": {
+          "type": "object", "required": ["title", "subject", "completed"], "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string", "minLength": 1, "maxLength": 20 },
+            "subject": { "type": "string" },
+            "deadline": { "type": ["string", "null"], "format": "date" },
+            "completed": { "type": "boolean", "default": false },
+            "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+            "attempts": { "type": "integer", "minimum": 0 },
+            "tags": { "type": "array", "maxItems": 3, "items": { "type": "string", "enum": ["exam", "essay", "lab"] } },
+            "due": { "type": "string", "format": "date-time" },
+            "file": { "type": "string", "format": "asset-ref" }
+          }
+        }
+      },
+      "cases": [
+        { "valid": true, "values": { "title": "Essay", "subject": "History", "completed": false } },
+        { "valid": true, "values": { "title": "Essay", "subject": "History", "completed": true, "deadline": null, "weight": 0.5, "attempts": 2, "tags": ["essay"] } },
+        { "valid": true, "values": { "title": "Leap", "subject": "x", "completed": false, "deadline": "2028-02-29" } },
+        { "valid": true, "values": { "title": "Whole float", "subject": "x", "completed": false, "attempts": 2.0 } },
+        { "valid": true, "values": { "title": "Times", "subject": "x", "completed": false, "due": "2027-03-01T09:30" } },
+        { "valid": true, "values": { "title": "Zoned", "subject": "x", "completed": false, "due": "2027-03-01T09:30:15.250+05:30" } },
+        { "valid": true, "values": { "title": "émoji ✓ 二十字以内", "subject": "x", "completed": false } },
+        { "valid": false, "values": { "title": "Essay", "subject": "History" } },
+        { "valid": false, "values": { "title": "", "subject": "History", "completed": false } },
+        { "valid": false, "values": { "title": "This title is far too long", "subject": "x", "completed": false } },
+        { "valid": false, "values": { "title": "Essay", "subject": "History", "completed": "no" } },
+        { "valid": false, "values": { "title": "Essay", "subject": 7, "completed": false } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "deadline": "2027-02-29" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "deadline": "2027-13-01" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "deadline": "tomorrow" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "due": "2027-03-01 09:30" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "due": "2027-03-01T24:00" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "weight": 1.5 } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "attempts": 1.5 } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "attempts": -1 } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "tags": ["quiz"] } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "tags": ["exam", "lab", "essay", "exam"] } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "file": "../../etc/passwd" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": false, "grade": "A" } },
+        { "valid": false, "values": { "title": "Essay", "subject": "x", "completed": null } },
+        { "valid": false, "values": ["not", "an", "object"] },
+        { "valid": false, "values": "just text" }
+      ]
+    }
+  ],
+  "digest": {
+    "expected": "sha256:498dff8eef3c6b6321ea27edf9e599bc469599a19afeb51859d02a257f214ef0",
+    "doc": { "version": "1.0.0", "title": "Digest check", "id": "a.b", "apiVersion": "matter/schema/v1", "definition": { "properties": { "z": { "type": "string" }, "a": { "type": "integer" } }, "type": "object" } }
+  }
+}

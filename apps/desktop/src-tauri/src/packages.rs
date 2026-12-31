@@ -1,8 +1,11 @@
 //! Installed block packages (blueprint sections 21–22). A package is a manifest only: code
 //! is either built into the app or a declarative view (ADR 004), so installing runs nothing.
 //! `id@version` is immutable once installed, and the host recomputes every digest itself.
+//! A package may also bring data models (`data.provides`): plain schema documents, registered
+//! under the package's own namespace in the same transaction as the install.
 
 use crate::db::{self, HostError, Result, WORKSPACE};
+use crate::schemas;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
@@ -55,10 +58,44 @@ fn check_shape(m: &Value) -> Result<String> {
         Some("builtin") | Some("declarative") => {}
         _ => return bad("entry must be builtin or declarative; Matter doesn't run package code"),
     }
-    if serde_json::to_vec(m).map(|v| v.len()).unwrap_or(usize::MAX) > 64 * 1024 {
-        return bad("manifest is larger than 64 KB");
+    if serde_json::to_vec(m).map(|v| v.len()).unwrap_or(usize::MAX) > 256 * 1024 {
+        return bad("manifest is larger than 256 KB");
+    }
+    if let Some(data) = m.get("data") {
+        check_data(id, data)?;
     }
     Ok(format!("{id}@{version}"))
+}
+
+// data: { provides?: [schema docs], requires?: ["id@major"], collections?: { configKey: "id@major" } }
+fn check_data(id: &str, data: &Value) -> Result<()> {
+    let bad = |why: String| Err(HostError::Invalid(format!("not a Matter package: data.{why}")));
+    let Some(obj) = data.as_object() else { return bad("must be an object".into()) };
+    if let Some(k) = obj.keys().find(|k| !["provides", "requires", "collections"].contains(&k.as_str())) {
+        return bad(format!("{k} isn't supported"));
+    }
+    let provides = obj.get("provides").map(|p| p.as_array().filter(|a| a.len() <= 16));
+    for doc in provides.unwrap_or(Some(&vec![])).ok_or_else(|| HostError::Invalid("not a Matter package: data.provides lists at most 16 schemas".into()))? {
+        let problems = schemas::check_definition(doc);
+        if !problems.is_empty() {
+            return bad(format!("provides: {}", schemas::describe(&problems)));
+        }
+        let sid = doc["id"].as_str().unwrap_or("");
+        if sid != id && !sid.starts_with(&format!("{id}.")) {
+            return bad(format!("provides {sid}, outside this package's namespace {id}.*"));
+        }
+    }
+    let requires = obj.get("requires").map(|r| r.as_array().filter(|a| a.len() <= 32 && a.iter().all(|x| x.as_str().is_some_and(schemas::is_family))));
+    if requires.is_some_and(|r| r.is_none()) {
+        return bad("requires lists at most 32 schema families like acme.task@1".into());
+    }
+    if let Some(c) = obj.get("collections") {
+        let ok = c.as_object().is_some_and(|m| m.len() <= 16 && m.iter().all(|(k, v)| schemas::is_field_name(k) && v.as_str().is_some_and(schemas::is_family)));
+        if !ok {
+            return bad("collections maps config fields to schema families like acme.task@1".into());
+        }
+    }
+    Ok(())
 }
 
 pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, source: &str) -> Result<Installed> {
@@ -67,19 +104,31 @@ pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, sourc
     if digest != expected_digest {
         return Err(HostError::Invalid(format!("{key} failed its integrity check: expected {expected_digest}, got {digest}")));
     }
-    let existing: Option<String> = conn
+    // All or nothing: a schema conflict or a missing requirement leaves no package and no schemas behind.
+    let tx = conn.unchecked_transaction()?;
+    let existing: Option<String> = tx
         .query_row("SELECT digest FROM packages WHERE workspace_id = ?1 AND key = ?2", params![WORKSPACE, key], |r| r.get(0))
         .optional()?;
     match existing {
         Some(d) if d == digest => {}
         Some(_) => return Err(HostError::VersionConflict(format!("{key} is already installed with different contents; publish a new version instead"))),
         None => {
-            conn.execute(
+            tx.execute(
                 &format!("INSERT INTO packages (workspace_id, key, digest, manifest_json, source, installed_at) VALUES (?1, ?2, ?3, ?4, ?5, {})", db::NOW),
                 params![WORKSPACE, key, digest, manifest.to_string(), source],
             )?;
         }
     }
+    let owner = format!("package:{}", manifest["id"].as_str().unwrap_or(""));
+    for doc in manifest["data"]["provides"].as_array().into_iter().flatten() {
+        schemas::register(&tx, doc, &owner)?;
+    }
+    for family in manifest["data"]["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if schemas::newest(&tx, family)?.is_none() {
+            return Err(HostError::Invalid(format!("{key} needs data of type {family}, which isn't installed")));
+        }
+    }
+    tx.commit()?;
     list(conn)?.into_iter().find(|p| p.key == key).ok_or_else(|| HostError::Internal("install vanished".into()))
 }
 
@@ -94,6 +143,19 @@ pub fn list(conn: &Connection) -> Result<Vec<Installed>> {
     .collect()
 }
 
+/// The schema family an installed package wants behind one of its config fields, if it says.
+/// Built-in blocks aren't in this table; they name their family on every write instead.
+pub fn required_family(conn: &Connection, package_key: &str, config_key: &str) -> Result<Option<String>> {
+    let json: Option<String> = conn
+        .query_row("SELECT manifest_json FROM packages WHERE workspace_id = ?1 AND key = ?2", params![WORKSPACE, package_key], |r| r.get(0))
+        .optional()?;
+    let Some(json) = json else { return Ok(None) };
+    let m: Value = serde_json::from_str(&json).map_err(|e| HostError::Internal(format!("stored package {package_key} is corrupt: {e}")))?;
+    Ok(m["data"]["collections"][config_key].as_str().map(str::to_owned))
+}
+
+// Schemas a package brought stay registered after it goes: collections may pin them, and a
+// version never changes, so keeping them can't break anything. They can be deleted once unused.
 // Refuse while any app's current layout uses it; old revisions may still name it, which only
 // means restoring them shows a "not installed" placeholder.
 pub fn uninstall(conn: &Connection, key: &str) -> Result<()> {

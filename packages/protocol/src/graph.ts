@@ -1,6 +1,7 @@
 // App graph contract + deterministic validator (blueprint section 12).
 import { schemaCheck, type SchemaProblem } from "./schema.js";
 import { manifestSchema, type Manifest, type PortKind } from "./manifest.js";
+import { checkSchemaDefinition } from "./data.js";
 
 export type Endpoint = { instance: string; port: string };
 export type Edge = { id: string; from: Endpoint; to: Endpoint };
@@ -103,7 +104,20 @@ const configValidators = new Map<string, Check | Error>();
 const toDiagnostics = (code: string, problems: SchemaProblem[], prefix = ""): Diagnostic[] =>
   problems.map((p) => ({ code, severity: "error", message: `${prefix}${p.path || "/"} ${p.message}`, path: prefix + p.path }));
 
-export const validateManifest = (manifest: unknown): Diagnostic[] => toDiagnostics("MANIFEST_INVALID", checkManifestShape(manifest));
+export const validateManifest = (manifest: unknown): Diagnostic[] => {
+  const shape = toDiagnostics("MANIFEST_INVALID", checkManifestShape(manifest));
+  if (shape.length) return shape;
+  const m = manifest as Manifest;
+  // A package names data only inside its own namespace, as the host enforces at install.
+  return (m.data?.provides ?? []).flatMap((doc, i) => {
+    const at = `/data/provides/${i}`;
+    const problems = toDiagnostics("MANIFEST_INVALID", checkSchemaDefinition(doc), at);
+    if (!problems.length && doc.id !== m.id && !doc.id.startsWith(`${m.id}.`)) {
+      problems.push({ code: "MANIFEST_INVALID", severity: "error", message: `${at} provides ${doc.id}, outside ${m.id}.*`, path: at });
+    }
+    return problems;
+  });
+};
 
 const configValidator = (ref: string, manifest: Manifest): Check | Error => {
   let fn = configValidators.get(ref);

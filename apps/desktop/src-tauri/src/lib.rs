@@ -1,12 +1,15 @@
 //! Trusted desktop host (blueprint section 08). The renderer gets these narrow
 //! commands and nothing else: no filesystem, no SQL, no generic bridge.
 
+#[cfg(test)]
+mod acceptance;
 mod assistant;
 mod assets;
 mod db;
 mod export;
 mod packages;
 mod recovery;
+mod schemas;
 
 use db::{HostError, NewRevision, Result};
 use rusqlite::Connection;
@@ -30,7 +33,13 @@ impl Host {
     }
 }
 
-fn describe(grant: &str) -> String {
+fn describe(conn: &Connection, grant: &str) -> String {
+    if let Some(rest) = grant.strip_prefix("@bind:") {
+        let (local, target) = rest.split_once('=').unwrap_or((rest, ""));
+        let (app, collection) = target.split_once('/').unwrap_or((target, ""));
+        let name = db::list_apps(conn).ok().and_then(|a| a.into_iter().find(|a| a.id == app)).map_or(app.to_owned(), |a| a.name);
+        return format!("• use \"{collection}\" from {name} (as {local}): read and change its records");
+    }
     let (instance, capability) = grant.split_once(':').unwrap_or((grant, ""));
     let what = match capability {
         "collection.read" => "read its records",
@@ -142,10 +151,13 @@ async fn revision_commit(
     expected_head_id: Option<String>,
     grants: Vec<String>,
 ) -> Result<db::Revision> {
-    let pending = host.db(|c| db::pending_grants(c, &revision.app_id, &grants))?;
+    let (pending, lines) = host.db(|c| {
+        let pending = db::pending_grants(c, &revision.app_id, &db::grants_needed(&revision.graph, &grants)?)?;
+        let lines: Vec<String> = pending.iter().map(|g| describe(c, g)).collect();
+        Ok((pending, lines))
+    })?;
     let mut approved = BTreeSet::new();
     if !pending.is_empty() {
-        let lines: Vec<String> = pending.iter().map(|g| describe(g)).collect();
         let yes = app
             .dialog()
             .message(format!("{} wants to:\n\n{}", revision.app_id, lines.join("\n")))
@@ -161,12 +173,34 @@ async fn revision_commit(
     host.db(|c| db::commit_revision(c, &revision, expected_head_id.as_deref(), &grants, &approved))
 }
 
+/// A block's door to one collection: its grant, its configured collection, the binding behind
+/// that name, and (for installed packages that say so) the schema family it expects there.
+fn scoped(c: &Connection, app_id: &str, instance: &str, capability: &str, collection: &str) -> Result<(String, String)> {
+    db::authorize(c, app_id, instance, capability, Some(collection))?;
+    let (owner, name) = db::resolve_collection(c, app_id, collection)?;
+    let head = db::head(c, app_id)?.ok_or_else(|| HostError::NotFound(format!("no app {app_id}")))?;
+    let package = head.graph["instances"][instance]["package"].as_str().unwrap_or("");
+    if let (Some(family), Ok(pinned)) = (packages::required_family(c, package, "collectionId")?, db::pinned_schema(c, &owner, &name)) {
+        if schemas::family(&pinned) != family {
+            return Err(HostError::Invalid(format!("{package} works with {family}, but {collection} holds {pinned}")));
+        }
+    }
+    Ok((owner, name))
+}
+
 #[tauri::command]
 async fn records_list(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String) -> Result<Vec<db::Record>> {
     host.db(|c| {
-        db::authorize(c, &app_id, &instance_id, "collection.read", Some(&collection_id))?;
-        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
         db::list_records(c, &owner, &name)
+    })
+}
+
+#[tauri::command]
+async fn records_query(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String, query: db::Query) -> Result<db::Page> {
+    host.db(|c| {
+        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
+        db::query_records(c, &owner, &name, &query)
     })
 }
 
@@ -176,13 +210,13 @@ async fn record_create(
     app_id: String,
     instance_id: String,
     collection_id: String,
-    schema: String,
+    schema: Option<String>,
     values: serde_json::Value,
 ) -> Result<db::Record> {
     host.db(|c| {
-        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
-        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::create_record(c, &owner, &name, &schema, &values)
+        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
+        db::check_asset_refs(c, &app_id, &db::write_schema(c, &owner, &name, schema.as_deref())?, &values)?;
+        db::insert_record(c, &owner, &name, schema.as_deref(), &values)
     })
 }
 
@@ -197,8 +231,8 @@ async fn record_update(
     version: i64,
 ) -> Result<db::Record> {
     host.db(|c| {
-        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
-        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
+        db::check_asset_refs(c, &app_id, &db::pinned_schema(c, &owner, &name)?, &values)?;
         db::update_record(c, &owner, &name, &id, &values, version)
     })
 }
@@ -213,10 +247,133 @@ async fn record_delete(
     version: i64,
 ) -> Result<()> {
     host.db(|c| {
-        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
+        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
+        db::delete_record(c, &owner, &name, &id, version)
+    })
+}
+
+// ---------- Data Manager: the person acting on one app's data, not a block ----------
+// These skip instance grants (there is no block), but never app isolation: every name goes
+// through the app's own collections or its approved bindings, and the host validates every write.
+
+#[tauri::command]
+async fn schemas_list(host: State<'_, Host>) -> Result<Vec<schemas::Registered>> {
+    host.db(|c| schemas::list(c))
+}
+
+#[tauri::command]
+async fn schema_register(host: State<'_, Host>, doc: serde_json::Value) -> Result<String> {
+    host.db(|c| schemas::register(c, &doc, "user"))
+}
+
+#[tauri::command]
+async fn schema_delete(host: State<'_, Host>, reference: String) -> Result<()> {
+    host.db(|c| schemas::delete(c, &reference))
+}
+
+#[tauri::command]
+async fn collections_list(host: State<'_, Host>, app_id: String) -> Result<Vec<db::Collection>> {
+    host.db(|c| db::list_collections(c, &app_id))
+}
+
+#[tauri::command]
+async fn collection_create(host: State<'_, Host>, app_id: String, id: String, name: String, schema: String) -> Result<db::Collection> {
+    host.db(|c| db::create_collection(c, &app_id, &id, &name, &schema))
+}
+
+#[tauri::command]
+async fn collection_rename(host: State<'_, Host>, app_id: String, id: String, name: String) -> Result<()> {
+    host.db(|c| db::rename_collection(c, &app_id, &id, &name))
+}
+
+/// Asks natively and backs up first, like deleting an app.
+#[tauri::command]
+async fn collection_delete(app: AppHandle, host: State<'_, Host>, app_id: String, id: String) -> Result<bool> {
+    let col = host.db(|c| db::get_collection(c, &app_id, &id))?;
+    let yes = app
+        .dialog()
+        .message(format!("Delete \"{}\" and its {} record(s)? Matter makes a backup first.", col.name, col.records))
+        .title("Delete collection?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Delete".into(), "Cancel".into()))
+        .blocking_show();
+    if !yes {
+        return Ok(false);
+    }
+    let dest = host.backups.join(format!("{}-before-delete", unix_now()?));
+    host.db(|c| {
+        assets::backup(c, &host.assets, &dest)?;
+        db::delete_collection(c, &app_id, &id)
+    })?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn data_query(host: State<'_, Host>, app_id: String, collection_id: String, query: db::Query) -> Result<db::Page> {
+    host.db(|c| {
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::query_records(c, &owner, &name, &query)
+    })
+}
+
+#[tauri::command]
+async fn data_create(host: State<'_, Host>, app_id: String, collection_id: String, values: serde_json::Value) -> Result<db::Record> {
+    host.db(|c| {
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::check_asset_refs(c, &app_id, &db::pinned_schema(c, &owner, &name)?, &values)?;
+        db::insert_record(c, &owner, &name, None, &values)
+    })
+}
+
+#[tauri::command]
+async fn data_update(host: State<'_, Host>, app_id: String, collection_id: String, id: String, values: serde_json::Value, version: i64) -> Result<db::Record> {
+    host.db(|c| {
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::check_asset_refs(c, &app_id, &db::pinned_schema(c, &owner, &name)?, &values)?;
+        db::update_record(c, &owner, &name, &id, &values, version)
+    })
+}
+
+#[tauri::command]
+async fn data_delete(host: State<'_, Host>, app_id: String, collection_id: String, id: String, version: i64) -> Result<()> {
+    host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
         db::delete_record(c, &owner, &name, &id, version)
     })
+}
+
+#[tauri::command]
+async fn migration_preview(host: State<'_, Host>, app_id: String, collection_id: String, target: String) -> Result<db::MigrationPreview> {
+    host.db(|c| {
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::preview_migration(c, &owner, &name, &target)
+    })
+}
+
+/// Rewrites records, so it asks natively and backs up first; `expected_from` is the preview's pin.
+#[tauri::command]
+async fn migration_apply(app: AppHandle, host: State<'_, Host>, app_id: String, collection_id: String, target: String, expected_from: String) -> Result<Option<db::MigrationPreview>> {
+    let preview = host.db(|c| {
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::preview_migration(c, &owner, &name, &target)
+    })?;
+    let yes = app
+        .dialog()
+        .message(format!("Move {collection_id} from {} to {target}? {} record(s) fit; {}", preview.from, preview.compatible, if preview.changes.is_empty() { "nothing else changes.".to_string() } else { preview.changes.join(", ") + "." }))
+        .title("Migrate collection?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Migrate".into(), "Cancel".into()))
+        .blocking_show();
+    if !yes {
+        return Ok(None);
+    }
+    let dest = host.backups.join(format!("{}-before-migrate", unix_now()?));
+    host.db(|c| {
+        assets::backup(c, &host.assets, &dest)?;
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::migrate_collection(c, &owner, &name, &target, &expected_from)
+    })
+    .map(Some)
 }
 
 /// The host opens the picker itself, so the renderer never hands it a path.
@@ -230,8 +387,7 @@ async fn sources_import(
 ) -> Result<assets::ImportReport> {
     let (owner, name) = host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "asset.import", None)?;
-        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
-        db::resolve_collection(c, &app_id, &collection_id)
+        scoped(c, &app_id, &instance_id, "collection.write", &collection_id)
     })?;
     let picked = app.dialog().file().set_title("Import PDFs").add_filter("PDF", &["pdf"]).blocking_pick_files();
     let Some(picked) = picked else {
@@ -248,6 +404,9 @@ async fn sources_import(
 async fn asset_read(host: State<'_, Host>, app_id: String, instance_id: String, asset_id: String) -> Result<Response> {
     let bytes = host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "asset.read", None)?;
+        if !db::asset_reachable(c, &app_id, &asset_id)? {
+            return Err(HostError::GrantMissing(format!("no record in this app refers to file {asset_id}")));
+        }
         assets::read_asset(c, &host.assets, &asset_id)
     })?;
     Ok(Response::new(bytes))
@@ -369,6 +528,20 @@ pub fn run() {
             grants_list,
             revision_commit,
             records_list,
+            records_query,
+            schemas_list,
+            schema_register,
+            schema_delete,
+            collections_list,
+            collection_create,
+            collection_rename,
+            collection_delete,
+            data_query,
+            data_create,
+            data_update,
+            data_delete,
+            migration_preview,
+            migration_apply,
             record_create,
             record_update,
             record_delete,

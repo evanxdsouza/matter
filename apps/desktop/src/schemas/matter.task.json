@@ -1,0 +1,16 @@
+{
+  "apiVersion": "matter/schema/v1",
+  "id": "matter.task",
+  "version": "1.0.0",
+  "title": "Task",
+  "description": "Something to do, with a status and an optional due date.",
+  "definition": {
+    "type": "object",
+    "required": ["title", "status"],
+    "properties": {
+      "title": { "type": "string", "minLength": 1 },
+      "status": { "type": "string", "enum": ["todo", "doing", "done"] },
+      "dueAt": { "type": ["string", "null"] }
+    }
+  }
+}

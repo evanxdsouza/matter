@@ -1,0 +1,18 @@
+{
+  "apiVersion": "matter/schema/v1",
+  "id": "matter.source",
+  "version": "1.0.0",
+  "title": "Source",
+  "description": "A document you read: a title, its authors and, for imported PDFs, the file.",
+  "definition": {
+    "type": "object",
+    "required": ["title", "type", "authors"],
+    "properties": {
+      "title": { "type": "string", "minLength": 1 },
+      "type": { "type": "string" },
+      "authors": { "type": "array", "items": { "type": "string" } },
+      "date": { "type": ["string", "null"] },
+      "assetId": { "type": ["string", "null"], "format": "asset-ref" }
+    }
+  }
+}

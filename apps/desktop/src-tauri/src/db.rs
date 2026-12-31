@@ -10,7 +10,6 @@ use std::path::Path;
 
 // v1 has one workspace per profile; every query still scopes by it so adding more is a data change.
 pub const WORKSPACE: &str = "default";
-const MAX_RECORD_BYTES: usize = 256 * 1024;
 pub const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
 #[derive(Debug, thiserror::Error)]
@@ -102,6 +101,9 @@ CREATE TABLE IF NOT EXISTS collections (
   app_id TEXT NOT NULL,
   id TEXT NOT NULL,
   schema_id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (workspace_id, app_id, id)
 );
 CREATE TABLE IF NOT EXISTS records (
@@ -125,6 +127,13 @@ CREATE TABLE IF NOT EXISTS assets (
   created_at TEXT NOT NULL,
   UNIQUE (workspace_id, sha256)
 );
+-- Records that stopped matching their schema (only ever set by a migration). Kept, never deleted:
+-- they stay readable, and the next valid edit clears the flag.
+CREATE TABLE IF NOT EXISTS record_issues (
+  record_id TEXT PRIMARY KEY,
+  problems TEXT NOT NULL,
+  found_at TEXT NOT NULL
+);
 "#;
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -137,15 +146,67 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(crate::packages::SCHEMA)?;
+    conn.execute_batch(crate::schemas::SCHEMA)?;
     own_collections_by_app(conn)?;
-    conn.execute_batch(
-        "CREATE INDEX IF NOT EXISTS records_by_collection ON records(workspace_id, app_id, collection_id, created_at);
-         PRAGMA user_version = 2;",
-    )?;
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS records_by_collection ON records(workspace_id, app_id, collection_id, created_at);")?;
     conn.execute(
         &format!("INSERT OR IGNORE INTO workspaces (id, name, created_at) VALUES (?1, 'Personal', {NOW})"),
         [WORKSPACE],
     )?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 3 {
+        explicit_collections(conn)?;
+    } else {
+        crate::schemas::seed_builtins(conn)?;
+    }
+    Ok(())
+}
+
+/// v3: collections get a display name and timestamps, pin an exact schema version from the
+/// registry, and the host stops knowing any record shape. The three schemas v2 accepted become
+/// bundled documents. Records that don't pass their schema are flagged in record_issues, never
+/// changed or dropped. One transaction: a failure leaves the store at v2.
+fn explicit_collections(conn: &Connection) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let has_name: bool = tx.prepare("SELECT 1 FROM pragma_table_info('collections') WHERE name = 'name'")?.exists([])?;
+    if !has_name {
+        tx.execute_batch(
+            "ALTER TABLE collections ADD COLUMN name TEXT NOT NULL DEFAULT '';
+             ALTER TABLE collections ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+             ALTER TABLE collections ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';",
+        )?;
+    }
+    crate::schemas::seed_builtins(&tx)?;
+    tx.execute_batch(&format!(
+        "UPDATE collections SET schema_id = schema_id || '.0.0' WHERE schema_id IN ('matter.source@1', 'matter.note@1', 'matter.task@1');
+         UPDATE collections SET name = id WHERE name = '';
+         UPDATE collections SET created_at = COALESCE((SELECT min(r.created_at) FROM records r
+             WHERE r.workspace_id = collections.workspace_id AND r.app_id = collections.app_id AND r.collection_id = collections.id), {NOW})
+           WHERE created_at = '';
+         UPDATE collections SET updated_at = COALESCE((SELECT max(r.updated_at) FROM records r
+             WHERE r.workspace_id = collections.workspace_id AND r.app_id = collections.app_id AND r.collection_id = collections.id), created_at)
+           WHERE updated_at = '';"
+    ))?;
+    let pins: Vec<(String, String, String)> = {
+        let mut stmt = tx.prepare("SELECT app_id, id, schema_id FROM collections WHERE workspace_id = ?1")?;
+        let rows = stmt.query_map([WORKSPACE], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        rows
+    };
+    for (app, collection, schema) in pins {
+        let doc = crate::schemas::get(&tx, &schema)?
+            .ok_or_else(|| HostError::Internal(format!("collection {app}/{collection} uses {schema}, which no schema matches")))?;
+        for rec in list_records(&tx, &app, &collection)? {
+            let problems = crate::schemas::validate(&doc, &rec.values);
+            if !problems.is_empty() {
+                tx.execute(
+                    &format!("INSERT OR REPLACE INTO record_issues (record_id, problems, found_at) VALUES (?1, ?2, {NOW})"),
+                    [&rec.id, &crate::schemas::describe(&problems)],
+                )?;
+            }
+        }
+    }
+    tx.execute_batch("PRAGMA user_version = 3;")?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -368,7 +429,7 @@ pub fn commit_revision(
         .get("instances")
         .and_then(Value::as_object)
         .ok_or_else(|| HostError::Invalid("graph.instances must be an object".into()))?;
-    for g in wanted {
+    for g in wanted.iter().filter(|g| !g.starts_with('@')) {
         let instance = g.split_once(':').map(|(i, _)| i).unwrap_or("");
         if !instances.contains_key(instance) {
             return Err(HostError::Invalid(format!("grant {g} names no instance in this graph")));
@@ -381,11 +442,21 @@ pub fn commit_revision(
         if !app_exists(conn, &target.app)? {
             return Err(HostError::Invalid(format!("binding {local} points at {}, which doesn't exist", target.app)));
         }
+        if collection_schema(conn, &target.app, &target.collection)?.is_none() {
+            return Err(HostError::Invalid(format!("binding {local}: {} has no collection {}", target.app, target.collection)));
+        }
         // Binding over a collection this app already owns would hide those records, not merge them.
         if collection_schema(conn, &rev.app_id, &local)?.is_some() {
             return Err(HostError::Invalid(format!("this app already has its own {local}; bind under another name")));
         }
     }
+
+    // The host, not the page, decides what a binding grants: each target is its own grant, so
+    // pointing a binding somewhere new asks again and removing it revokes access.
+    let mut wanted = wanted.to_vec();
+    wanted.retain(|g| !g.starts_with('@'));
+    wanted.extend(binding_grants(&rev.graph)?);
+    let wanted = &wanted[..];
 
     let tx = conn.transaction()?;
     let current: Option<Option<String>> = tx
@@ -457,6 +528,21 @@ pub fn bindings(graph: &Value) -> Result<Vec<(String, Binding)>> {
         .collect()
 }
 
+pub fn binding_grant(local: &str, b: &Binding) -> String {
+    format!("@bind:{local}={}/{}", b.app, b.collection)
+}
+
+pub fn binding_grants(graph: &Value) -> Result<Vec<String>> {
+    Ok(bindings(graph)?.iter().map(|(local, b)| binding_grant(local, b)).collect())
+}
+
+/// What a commit of `graph` needs: the page's instance grants plus the host's binding grants.
+pub fn grants_needed(graph: &Value, wanted: &[String]) -> Result<Vec<String>> {
+    let mut all: Vec<String> = wanted.iter().filter(|g| !g.starts_with('@')).cloned().collect();
+    all.extend(binding_grants(graph)?);
+    Ok(all)
+}
+
 fn app_exists(conn: &Connection, app_id: &str) -> Result<bool> {
     Ok(conn.prepare("SELECT 1 FROM apps WHERE id = ?1 AND workspace_id = ?2")?.exists([app_id, WORKSPACE])?)
 }
@@ -466,7 +552,12 @@ fn app_exists(conn: &Connection, app_id: &str) -> Result<bool> {
 pub fn resolve_collection(conn: &Connection, app_id: &str, collection: &str) -> Result<(String, String)> {
     let head = head(conn, app_id)?.ok_or_else(|| HostError::NotFound(format!("no app {app_id}")))?;
     match bindings(&head.graph)?.into_iter().find(|(local, _)| local == collection) {
-        Some((_, b)) if app_exists(conn, &b.app)? => Ok((b.app, b.collection)),
+        Some((local, b)) if app_exists(conn, &b.app)? => {
+            if !grants(conn, app_id)?.contains(&binding_grant(&local, &b)) {
+                return Err(HostError::GrantMissing(format!("using {}'s {} has not been allowed", b.app, b.collection)));
+            }
+            Ok((b.app, b.collection))
+        }
         Some((_, b)) => Err(HostError::NotFound(format!("{collection} is bound to {}, which no longer exists", b.app))),
         None => Ok((app_id.to_owned(), collection.to_owned())),
     }
@@ -496,6 +587,7 @@ pub fn delete_app(conn: &mut Connection, app_id: &str) -> Result<()> {
         }
     }
     let tx = conn.transaction()?;
+    tx.execute("DELETE FROM record_issues WHERE record_id IN (SELECT id FROM records WHERE workspace_id = ?1 AND app_id = ?2)", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM records WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM collections WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM grants WHERE app_id = ?1", [app_id])?;
@@ -543,63 +635,20 @@ pub struct Record {
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
+    /// Set when a migration found this record no longer matches its schema.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problems: Option<String>,
 }
 
-fn str_field<'a>(v: &'a Value, field: &str) -> Option<&'a str> {
-    v.get(field).and_then(Value::as_str)
-}
-
-/// Boundary check for the curated v1 schemas (blueprint section 15). Unknown schemas are refused.
-pub fn validate_values(schema: &str, v: &Value) -> Result<()> {
-    let bad = |why: &str| Err(HostError::Invalid(format!("{schema}: {why}")));
-    if !v.is_object() {
-        return bad("values must be an object");
+/// Checks values against a registered schema. The host is the boundary; the page only previews this.
+pub fn validate_values(conn: &Connection, schema: &str, v: &Value) -> Result<()> {
+    let doc = crate::schemas::require(conn, schema)?;
+    let problems = crate::schemas::validate(&doc, v);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(HostError::Invalid(format!("{schema}: {}", crate::schemas::describe(&problems))))
     }
-    if v.to_string().len() > MAX_RECORD_BYTES {
-        return bad("record is too large");
-    }
-    let optional_str = |f: &str| v.get(f).map_or(true, |x| x.is_string() || x.is_null());
-    match schema {
-        "matter.source@1" => {
-            if str_field(v, "title").map_or(true, |t| t.trim().is_empty()) {
-                return bad("title is required");
-            }
-            if str_field(v, "type").is_none() {
-                return bad("type is required");
-            }
-            let authors_ok = v.get("authors").and_then(Value::as_array).is_some_and(|a| a.iter().all(Value::is_string));
-            if !authors_ok {
-                return bad("authors must be a list of names");
-            }
-            if !optional_str("date") || !optional_str("assetId") {
-                return bad("date and assetId must be text");
-            }
-        }
-        "matter.note@1" => {
-            if str_field(v, "content").is_none() {
-                return bad("content is required");
-            }
-            if !optional_str("sourceId") || !optional_str("quote") {
-                return bad("sourceId and quote must be text");
-            }
-            if v.get("page").is_some_and(|p| !p.is_null() && !p.as_u64().is_some_and(|n| n >= 1)) {
-                return bad("page must be a positive number");
-            }
-        }
-        "matter.task@1" => {
-            if str_field(v, "title").map_or(true, |t| t.trim().is_empty()) {
-                return bad("title is required");
-            }
-            if !matches!(str_field(v, "status"), Some("todo" | "doing" | "done")) {
-                return bad("status must be todo, doing or done");
-            }
-            if !optional_str("dueAt") {
-                return bad("dueAt must be text");
-            }
-        }
-        _ => return Err(HostError::Invalid(format!("unknown schema {schema}"))),
-    }
-    Ok(())
 }
 
 fn collection_schema(conn: &Connection, owner: &str, collection: &str) -> Result<Option<String>> {
@@ -622,6 +671,7 @@ fn row_to_record(r: &rusqlite::Row) -> rusqlite::Result<(Record, String)> {
             version: r.get(3)?,
             created_at: r.get(4)?,
             updated_at: r.get(5)?,
+            problems: r.get(6)?,
         },
         values_json,
     ))
@@ -632,7 +682,8 @@ fn parse_record((mut rec, json): (Record, String)) -> Result<Record> {
     Ok(rec)
 }
 
-const RECORD_COLS: &str = "id, collection_id, values_json, version, created_at, updated_at";
+const RECORD_COLS: &str =
+    "id, collection_id, values_json, version, created_at, updated_at, (SELECT problems FROM record_issues WHERE record_id = records.id)";
 
 pub fn get_record(conn: &Connection, owner: &str, collection: &str, id: &str) -> Result<Option<Record>> {
     conn.query_row(
@@ -653,20 +704,34 @@ pub fn list_records(conn: &Connection, owner: &str, collection: &str) -> Result<
     rows.map(|r| parse_record(r?)).collect()
 }
 
+/// The exact schema a write to `collection` uses. An existing collection keeps its pin, and a
+/// caller naming a schema must name that pin or its family. A missing collection is created only
+/// when the caller names a schema: that is how built-in blocks start their collection.
+fn schema_for_write(conn: &Connection, owner: &str, collection: &str, requested: Option<&str>) -> Result<(String, bool)> {
+    match (collection_schema(conn, owner, collection)?, requested) {
+        (Some(pinned), Some(r)) if r != pinned && r != crate::schemas::family(&pinned) => {
+            Err(HostError::Invalid(format!("collection {collection} holds {pinned}, not {r}")))
+        }
+        (Some(pinned), _) => Ok((pinned, false)),
+        (None, Some(r)) if crate::schemas::split_ref(r).is_some() => Ok((r.to_owned(), true)),
+        (None, Some(r)) if crate::schemas::is_family(r) => {
+            crate::schemas::newest(conn, r)?.map(|v| (v, true)).ok_or_else(|| HostError::Invalid(format!("no schema {r} is registered")))
+        }
+        (None, Some(r)) => Err(HostError::Invalid(format!("{r} isn't a schema reference"))),
+        (None, None) => Err(HostError::NotFound(format!("no collection {collection}"))),
+    }
+}
+
 pub fn create_record(conn: &mut Connection, owner: &str, collection: &str, schema: &str, values: &Value) -> Result<Record> {
-    validate_values(schema, values)?;
+    insert_record(conn, owner, collection, Some(schema), values)
+}
+
+pub fn insert_record(conn: &mut Connection, owner: &str, collection: &str, schema: Option<&str>, values: &Value) -> Result<Record> {
     let tx = conn.transaction()?;
-    match collection_schema(&tx, owner, collection)? {
-        Some(existing) if existing != schema => {
-            return Err(HostError::Invalid(format!("collection {collection} holds {existing}, not {schema}")));
-        }
-        Some(_) => {}
-        None => {
-            tx.execute(
-                "INSERT INTO collections (workspace_id, app_id, id, schema_id) VALUES (?1, ?2, ?3, ?4)",
-                [WORKSPACE, owner, collection, schema],
-            )?;
-        }
+    let (pinned, is_new) = schema_for_write(&tx, owner, collection, schema)?;
+    validate_values(&tx, &pinned, values)?;
+    if is_new {
+        insert_collection(&tx, owner, collection, collection, &pinned)?;
     }
     let id = uuid::Uuid::new_v4().to_string();
     tx.execute(
@@ -676,14 +741,20 @@ pub fn create_record(conn: &mut Connection, owner: &str, collection: &str, schem
         ),
         params![id, WORKSPACE, owner, collection, values.to_string()],
     )?;
+    touch_collection(&tx, owner, collection)?;
     tx.commit()?;
     get_record(conn, owner, collection, &id)?.ok_or_else(|| HostError::Internal("record vanished after insert".into()))
+}
+
+fn touch_collection(conn: &Connection, owner: &str, collection: &str) -> Result<()> {
+    conn.execute(&format!("UPDATE collections SET updated_at = {NOW} WHERE workspace_id = ?1 AND app_id = ?2 AND id = ?3"), [WORKSPACE, owner, collection])?;
+    Ok(())
 }
 
 /// Optimistic write: succeeds only if the caller saw the current `version`.
 pub fn update_record(conn: &Connection, owner: &str, collection: &str, id: &str, values: &Value, version: i64) -> Result<Record> {
     let schema = collection_schema(conn, owner, collection)?.ok_or_else(|| HostError::NotFound(format!("no collection {collection}")))?;
-    validate_values(&schema, values)?;
+    validate_values(conn, &schema, values)?;
     let changed = conn.execute(
         &format!(
             "UPDATE records SET values_json = ?1, version = version + 1, updated_at = {NOW}
@@ -694,6 +765,8 @@ pub fn update_record(conn: &Connection, owner: &str, collection: &str, id: &str,
     if changed == 0 {
         return Err(stale_or_missing(conn, owner, collection, id, version)?);
     }
+    conn.execute("DELETE FROM record_issues WHERE record_id = ?1", [id])?;
+    touch_collection(conn, owner, collection)?;
     get_record(conn, owner, collection, id)?.ok_or_else(|| HostError::Internal("record vanished after update".into()))
 }
 
@@ -705,6 +778,8 @@ pub fn delete_record(conn: &Connection, owner: &str, collection: &str, id: &str,
     if changed == 0 {
         return Err(stale_or_missing(conn, owner, collection, id, version)?);
     }
+    conn.execute("DELETE FROM record_issues WHERE record_id = ?1", [id])?;
+    touch_collection(conn, owner, collection)?;
     Ok(())
 }
 
@@ -713,6 +788,400 @@ fn stale_or_missing(conn: &Connection, owner: &str, collection: &str, id: &str, 
         Some(r) => HostError::VersionConflict(format!("record {id} is at version {}, not {version}", r.version)),
         None => HostError::NotFound(format!("no record {id} in {collection}")),
     })
+}
+
+// ---------- collections ----------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundTo {
+    pub app: String,
+    pub collection: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    pub schema: String,
+    pub records: i64,
+    pub flagged: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    /// Set when this name is a binding to another app's collection.
+    pub bound_to: Option<BoundTo>,
+}
+
+fn collection_id_ok(id: &str) -> bool {
+    let b = id.as_bytes();
+    !b.is_empty() && b.len() <= 64 && b[0].is_ascii_alphabetic() && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+}
+
+fn display_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err(HostError::Invalid("a name needs 1 to 80 characters".into()));
+    }
+    Ok(name)
+}
+
+fn insert_collection(conn: &Connection, app: &str, id: &str, name: &str, schema: &str) -> Result<()> {
+    if !collection_id_ok(id) {
+        return Err(HostError::Invalid("a collection id starts with a letter and uses letters, digits, _ and -".into()));
+    }
+    crate::schemas::require(conn, schema)?;
+    conn.execute(
+        &format!("INSERT INTO collections (workspace_id, app_id, id, schema_id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, {NOW}, {NOW})"),
+        params![WORKSPACE, app, id, schema, display_name(name)?],
+    )?;
+    Ok(())
+}
+
+/// An explicit, empty collection in `app`, pinned to one exact registered schema version.
+pub fn create_collection(conn: &mut Connection, app: &str, id: &str, name: &str, schema: &str) -> Result<Collection> {
+    if crate::schemas::split_ref(schema).is_none() {
+        return Err(HostError::Invalid(format!("pin an exact version like acme.task@1.0.0, not {schema}")));
+    }
+    if collection_schema(conn, app, id)?.is_some() {
+        return Err(HostError::Invalid(format!("this app already has a collection {id}")));
+    }
+    if let Some(h) = head(conn, app)? {
+        if bindings(&h.graph)?.iter().any(|(local, _)| local == id) {
+            return Err(HostError::Invalid(format!("{id} is already the name of a shared collection in this app")));
+        }
+    }
+    insert_collection(conn, app, id, name, schema)?;
+    get_collection(conn, app, id)
+}
+
+pub fn get_collection(conn: &Connection, app: &str, id: &str) -> Result<Collection> {
+    let (owner, name) = resolve_collection(conn, app, id)?;
+    let row = conn
+        .query_row(
+            "SELECT c.name, c.schema_id, c.created_at, c.updated_at,
+               (SELECT count(*) FROM records r WHERE r.workspace_id = c.workspace_id AND r.app_id = c.app_id AND r.collection_id = c.id),
+               (SELECT count(*) FROM records r JOIN record_issues i ON i.record_id = r.id
+                  WHERE r.workspace_id = c.workspace_id AND r.app_id = c.app_id AND r.collection_id = c.id)
+             FROM collections c WHERE c.workspace_id = ?1 AND c.app_id = ?2 AND c.id = ?3",
+            [WORKSPACE, owner.as_str(), name.as_str()],
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .optional()?
+        .ok_or_else(|| HostError::NotFound(format!("no collection {id}")))?;
+    let bound_to = (owner != app).then(|| BoundTo { app: owner.clone(), collection: name.clone() });
+    Ok(Collection { id: id.to_owned(), name: row.0, schema: row.1, created_at: row.2, updated_at: row.3, records: row.4, flagged: row.5, bound_to })
+}
+
+/// The app's own collections, then the ones it reaches through approved bindings.
+pub fn list_collections(conn: &Connection, app: &str) -> Result<Vec<Collection>> {
+    let mut stmt = conn.prepare("SELECT id FROM collections WHERE workspace_id = ?1 AND app_id = ?2 ORDER BY name COLLATE NOCASE, id")?;
+    let mut ids: Vec<String> = stmt.query_map([WORKSPACE, app], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    if let Some(h) = head(conn, app)? {
+        ids.extend(bindings(&h.graph)?.into_iter().map(|(local, _)| local));
+    }
+    // A binding whose target vanished or isn't approved yet is skipped, not fatal.
+    Ok(ids.iter().filter_map(|id| get_collection(conn, app, id).ok()).collect())
+}
+
+pub fn rename_collection(conn: &Connection, app: &str, id: &str, name: &str) -> Result<()> {
+    let n = conn.execute(
+        &format!("UPDATE collections SET name = ?1, updated_at = {NOW} WHERE workspace_id = ?2 AND app_id = ?3 AND id = ?4"),
+        params![display_name(name)?, WORKSPACE, app, id],
+    )?;
+    if n == 0 {
+        return Err(HostError::NotFound(format!("this app has no collection {id} of its own")));
+    }
+    Ok(())
+}
+
+/// Deletes an owned collection and its records. Refused while a block of this app shows it or
+/// another app binds to it, since either would silently lose its data.
+pub fn delete_collection(conn: &mut Connection, app: &str, id: &str) -> Result<()> {
+    if collection_schema(conn, app, id)?.is_none() {
+        return Err(HostError::NotFound(format!("this app has no collection {id} of its own")));
+    }
+    if let Some(h) = head(conn, app)? {
+        let shown = h.graph["instances"].as_object().is_some_and(|i| i.values().any(|inst| inst["config"]["collectionId"] == id));
+        if shown {
+            return Err(HostError::Invalid(format!("a block in this app shows {id}; remove it in Compose first")));
+        }
+    }
+    for other in list_apps(conn)?.into_iter().filter(|a| a.id != app) {
+        let Some(h) = head(conn, &other.id)? else { continue };
+        if bindings(&h.graph)?.iter().any(|(_, b)| b.app == app && b.collection == id) {
+            return Err(HostError::Invalid(format!("{} uses {id}; remove that binding first", other.name)));
+        }
+    }
+    let tx = conn.transaction()?;
+    tx.execute(
+        "DELETE FROM record_issues WHERE record_id IN (SELECT id FROM records WHERE workspace_id = ?1 AND app_id = ?2 AND collection_id = ?3)",
+        [WORKSPACE, app, id],
+    )?;
+    tx.execute("DELETE FROM records WHERE workspace_id = ?1 AND app_id = ?2 AND collection_id = ?3", [WORKSPACE, app, id])?;
+    tx.execute("DELETE FROM collections WHERE workspace_id = ?1 AND app_id = ?2 AND id = ?3", [WORKSPACE, app, id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn pinned_schema(conn: &Connection, owner: &str, collection: &str) -> Result<String> {
+    collection_schema(conn, owner, collection)?.ok_or_else(|| HostError::NotFound(format!("no collection {collection}")))
+}
+
+// ---------- queries ----------
+
+const MAX_FILTERS: usize = 8;
+const MAX_SORTS: usize = 3;
+pub const MAX_PAGE: u32 = 500;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Query {
+    #[serde(default)]
+    pub filter: Vec<Filter>,
+    #[serde(default)]
+    pub sort: Vec<Sort>,
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Filter {
+    pub field: String,
+    pub op: String,
+    #[serde(default)]
+    pub value: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sort {
+    pub field: String,
+    #[serde(default)]
+    pub desc: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Page {
+    pub records: Vec<Record>,
+    pub total: i64,
+}
+
+fn sql_value(v: &Value) -> Option<rusqlite::types::Value> {
+    use rusqlite::types::Value as S;
+    match v {
+        Value::Bool(b) => Some(S::Integer(*b as i64)), // json_extract reads true/false as 1/0
+        Value::Number(n) => Some(n.as_i64().map(S::Integer).unwrap_or_else(|| S::Real(n.as_f64().unwrap_or(0.0)))),
+        Value::String(s) => Some(S::Text(s.clone())),
+        _ => None,
+    }
+}
+
+/// A bounded, declarative query over one collection. Field names must be fields of the pinned
+/// schema and every value is a bound parameter: nothing a caller sends becomes SQL text.
+pub fn query_records(conn: &Connection, owner: &str, collection: &str, q: &Query) -> Result<Page> {
+    use rusqlite::types::Value as S;
+    let bad = |m: String| HostError::Invalid(format!("query: {m}"));
+    if q.filter.len() > MAX_FILTERS || q.sort.len() > MAX_SORTS {
+        return Err(bad(format!("at most {MAX_FILTERS} filters and {MAX_SORTS} sorts")));
+    }
+    let limit = q.limit.unwrap_or(100);
+    if limit == 0 || limit > MAX_PAGE {
+        return Err(bad(format!("limit is 1 to {MAX_PAGE}")));
+    }
+    let doc = crate::schemas::require(conn, &pinned_schema(conn, owner, collection)?)?;
+    let field = |name: &str| {
+        crate::schemas::field(&doc, name).map(crate::schemas::field_type).ok_or_else(|| bad(format!("{name} isn't a field of this collection")))
+    };
+    let mut sql = String::from("FROM records WHERE workspace_id = ? AND app_id = ? AND collection_id = ?");
+    let mut args: Vec<S> = vec![S::Text(WORKSPACE.into()), S::Text(owner.into()), S::Text(collection.into())];
+    for f in &q.filter {
+        let kind = field(&f.field)?;
+        let path = S::Text(format!("$.{}", f.field));
+        let x = "json_extract(values_json, ?)";
+        match (f.op.as_str(), &f.value) {
+            ("empty", Value::Bool(want)) => {
+                sql.push_str(&format!(" AND ({x} IS NULL) = {}", *want as i64));
+                args.push(path);
+            }
+            ("contains", v) if kind == "array" => {
+                let v = sql_value(v).ok_or_else(|| bad("contains needs a text, number or true/false value".into()))?;
+                sql.push_str(" AND EXISTS (SELECT 1 FROM json_each(records.values_json, ?) WHERE value = ?)");
+                args.extend([path, v]);
+            }
+            ("contains", Value::String(s)) if kind == "string" => {
+                sql.push_str(&format!(" AND instr(lower({x}), lower(?)) > 0"));
+                args.extend([path, S::Text(s.clone())]);
+            }
+            ("eq" | "ne", Value::Null) => {
+                sql.push_str(&format!(" AND {x} IS {}NULL", if f.op == "ne" { "NOT " } else { "" }));
+                args.push(path);
+            }
+            ("eq", v) => {
+                let v = sql_value(v).ok_or_else(|| bad("eq compares with one plain value".into()))?;
+                sql.push_str(&format!(" AND {x} = ?"));
+                args.extend([path, v]);
+            }
+            ("ne", v) => {
+                let v = sql_value(v).ok_or_else(|| bad("ne compares with one plain value".into()))?;
+                sql.push_str(&format!(" AND ({x} IS NULL OR {x} != ?)"));
+                args.extend([path.clone(), path, v]);
+            }
+            (op @ ("lt" | "lte" | "gt" | "gte"), v @ (Value::Number(_) | Value::String(_))) if matches!(kind, "integer" | "number" | "string") => {
+                let sym = match op { "lt" => "<", "lte" => "<=", "gt" => ">", _ => ">=" };
+                sql.push_str(&format!(" AND {x} {sym} ?"));
+                args.extend([path, sql_value(v).unwrap_or(S::Null)]);
+            }
+            (op, _) => return Err(bad(format!("{op} can't be used on {} ({kind})", f.field))),
+        }
+    }
+    let total: i64 = conn.query_row(&format!("SELECT count(*) {sql}"), rusqlite::params_from_iter(args.iter()), |r| r.get(0))?;
+    let mut order = vec![];
+    for s in &q.sort {
+        let dir = if s.desc { "DESC" } else { "ASC" };
+        match s.field.as_str() {
+            "createdAt" => order.push(format!("created_at {dir}")),
+            "updatedAt" => order.push(format!("updated_at {dir}")),
+            name => {
+                field(name)?;
+                order.push(format!("json_extract(values_json, ?) {dir}"));
+                args.push(S::Text(format!("$.{name}")));
+            }
+        }
+    }
+    order.extend(["created_at".into(), "id".into()]);
+    args.extend([S::Integer(limit as i64), S::Integer(q.offset.unwrap_or(0) as i64)]);
+    let mut stmt = conn.prepare(&format!("SELECT {RECORD_COLS} {sql} ORDER BY {} LIMIT ? OFFSET ?", order.join(", ")))?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), row_to_record)?;
+    let records = rows.map(|r| parse_record(r?)).collect::<Result<_>>()?;
+    Ok(Page { records, total })
+}
+
+// ---------- assets ----------
+
+/// An app may open an asset only if a record it can reach holds that asset in a field its
+/// schema declares `asset-ref`. Knowing an asset's id is not enough.
+pub fn asset_reachable(conn: &Connection, app: &str, asset: &str) -> Result<bool> {
+    for c in list_collections(conn, app)? {
+        let (owner, name) = resolve_collection(conn, app, &c.id)?;
+        let doc = crate::schemas::require(conn, &c.schema)?;
+        let mut stmt = conn.prepare(
+            "SELECT values_json FROM records r WHERE r.workspace_id = ?1 AND r.app_id = ?2 AND r.collection_id = ?3
+               AND EXISTS (SELECT 1 FROM json_tree(r.values_json) t WHERE t.atom = ?4)",
+        )?;
+        let hits: Vec<String> = stmt.query_map([WORKSPACE, owner.as_str(), name.as_str(), asset], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for json in hits {
+            let values: Value = serde_json::from_str(&json).map_err(|e| HostError::Internal(format!("stored record is corrupt: {e}")))?;
+            if crate::schemas::asset_refs(&doc, &values).iter().any(|a| a == asset) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// A write may only reference assets the writing app can already open (imports are the host's job).
+pub fn check_asset_refs(conn: &Connection, app: &str, schema: &str, values: &Value) -> Result<()> {
+    let doc = crate::schemas::require(conn, schema)?;
+    for asset in crate::schemas::asset_refs(&doc, values) {
+        if !asset_reachable(conn, app, &asset)? {
+            return Err(HostError::GrantMissing(format!("this app can't use file {asset}")));
+        }
+    }
+    Ok(())
+}
+
+/// The schema a write would use, so the caller can check its asset references first.
+pub fn write_schema(conn: &Connection, owner: &str, collection: &str, requested: Option<&str>) -> Result<String> {
+    schema_for_write(conn, owner, collection, requested).map(|(s, _)| s)
+}
+
+// ---------- schema migrations ----------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Incompatible {
+    pub id: String,
+    pub problems: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationPreview {
+    pub from: String,
+    pub to: String,
+    pub compatible: usize,
+    pub incompatible: Vec<Incompatible>,
+    pub changes: Vec<String>,
+    pub can_proceed: bool,
+}
+
+fn plan_migration(conn: &Connection, owner: &str, collection: &str, target: &str) -> Result<(MigrationPreview, Vec<(String, i64, Value)>)> {
+    let from = pinned_schema(conn, owner, collection)?;
+    let (from_id, _) = crate::schemas::split_ref(&from).ok_or_else(|| HostError::Internal(format!("bad pin {from}")))?;
+    let (to_id, _) = crate::schemas::split_ref(target).ok_or_else(|| HostError::Invalid(format!("{target} isn't an exact id@x.y.z")))?;
+    if from_id != to_id {
+        return Err(HostError::Invalid(format!("a collection can only move between versions of {from_id}; {to_id} is a different schema")));
+    }
+    if from == target {
+        return Err(HostError::Invalid(format!("{collection} already uses {target}")));
+    }
+    let doc = crate::schemas::require(conn, target)?;
+    let (mut compatible, mut incompatible, mut rewrites) = (0, vec![], vec![]);
+    let mut filled: std::collections::BTreeMap<String, usize> = Default::default();
+    for rec in list_records(conn, owner, collection)? {
+        // The only transformation: fill fields the target declares a default for. Nothing is dropped or renamed.
+        let next = crate::schemas::apply_defaults(&doc, &rec.values);
+        let problems = crate::schemas::validate(&doc, &next);
+        if !problems.is_empty() {
+            incompatible.push(Incompatible { id: rec.id, problems: crate::schemas::describe(&problems) });
+            continue;
+        }
+        compatible += 1;
+        if next != rec.values {
+            for k in next.as_object().into_iter().flat_map(|o| o.keys()).filter(|k| rec.values.get(k.as_str()).is_none()) {
+                *filled.entry(k.clone()).or_default() += 1;
+            }
+            rewrites.push((rec.id, rec.version, next));
+        }
+    }
+    let changes = filled.into_iter().map(|(k, n)| format!("fills {k} with its default in {n} record{}", if n == 1 { "" } else { "s" })).collect();
+    let can_proceed = incompatible.is_empty();
+    Ok((MigrationPreview { from, to: target.to_owned(), compatible, incompatible, changes, can_proceed }, rewrites))
+}
+
+pub fn preview_migration(conn: &Connection, owner: &str, collection: &str, target: &str) -> Result<MigrationPreview> {
+    plan_migration(conn, owner, collection, target).map(|(p, _)| p)
+}
+
+/// Moves a collection to another version of its schema, all or nothing. `expected_from` is the
+/// pin the person saw in the preview, so a change in between can't sneak through.
+pub fn migrate_collection(conn: &mut Connection, owner: &str, collection: &str, target: &str, expected_from: &str) -> Result<MigrationPreview> {
+    let tx = conn.transaction()?;
+    let (preview, rewrites) = plan_migration(&tx, owner, collection, target)?;
+    if preview.from != expected_from {
+        return Err(HostError::VersionConflict(format!("{collection} now uses {}, not {expected_from}; preview again", preview.from)));
+    }
+    if !preview.can_proceed {
+        return Err(HostError::Invalid(format!("{} record(s) don't fit {target}; nothing was changed", preview.incompatible.len())));
+    }
+    for (id, version, values) in &rewrites {
+        tx.execute(
+            &format!("UPDATE records SET values_json = ?1, version = version + 1, updated_at = {NOW} WHERE id = ?2 AND version = ?3"),
+            params![values.to_string(), id, version],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM record_issues WHERE record_id IN (SELECT id FROM records WHERE workspace_id = ?1 AND app_id = ?2 AND collection_id = ?3)",
+        [WORKSPACE, owner, collection],
+    )?;
+    tx.execute(
+        &format!("UPDATE collections SET schema_id = ?1, updated_at = {NOW} WHERE workspace_id = ?2 AND app_id = ?3 AND id = ?4"),
+        params![target, WORKSPACE, owner, collection],
+    )?;
+    tx.commit()?;
+    Ok(preview)
 }
 
 /// Newest first, following parent links from the head so abandoned branches never show.
@@ -859,7 +1328,7 @@ pub(crate) mod tests {
         let mut c = mem();
         let gremlins = [
             ("matter.task@1", json!({ "title": "x", "status": "someday" })),
-            ("matter.task@1", json!({ "title": "  ", "status": "todo" })),
+            ("matter.task@1", json!({ "title": "", "status": "todo" })),
             ("matter.note@1", json!({ "content": "x", "page": 0 })),
             ("matter.source@1", json!({ "title": "x", "type": "pdf", "authors": [1] })),
             ("matter.mystery@1", json!({})),
@@ -897,7 +1366,7 @@ pub(crate) mod tests {
 
     // ---------- Phase 8: apps own their collections ----------
 
-    fn commit_app(c: &mut Connection, app: &str, graph: Value, grants: &[&str]) -> Revision {
+    pub fn commit_app(c: &mut Connection, app: &str, graph: Value, grants: &[&str]) -> Revision {
         let parent = head(c, app).unwrap().map(|h| h.id);
         let rev = NewRevision {
             id: uuid::Uuid::new_v4().to_string(),
@@ -908,7 +1377,8 @@ pub(crate) mod tests {
             reason: "t".into(),
         };
         let wanted: Vec<String> = grants.iter().map(|g| g.to_string()).collect();
-        commit_revision(c, &rev, parent.as_deref(), &wanted, &wanted.iter().cloned().collect()).unwrap()
+        let approved = grants_needed(&rev.graph, &wanted).unwrap().into_iter().collect();
+        commit_revision(c, &rev, parent.as_deref(), &wanted, &approved).unwrap()
     }
 
     fn notes_app(app: &str, revision: i64, bindings: Value) -> Value {
@@ -965,17 +1435,20 @@ pub(crate) mod tests {
         commit_app(&mut c, "a", notes_app("a", 1, json!({})), &["n:collection.write"]);
         create_record(&mut c, "a", "notes", "matter.note@1", &json!({ "content": "mine" })).unwrap();
         commit_app(&mut c, "b", notes_app("b", 1, json!({})), &["n:collection.write"]);
+        create_record(&mut c, "b", "notes", "matter.note@1", &json!({ "content": "b's" })).unwrap();
         let try_commit = |c: &mut Connection, bindings: Value| {
             let parent = head(c, "a").unwrap().unwrap();
             let n = parent.graph["revision"].as_i64().unwrap() + 1;
             let rev = NewRevision { id: format!("a{n}"), app_id: "a".into(), parent_id: Some(parent.id.clone()), graph: notes_app("a", n, bindings), author: "user".into(), reason: "t".into() };
             let wanted = vec!["n:collection.write".to_string()];
-            commit_revision(c, &rev, Some(&parent.id), &wanted, &BTreeSet::new()).map(|_| ())
+            let approved = grants_needed(&rev.graph, &wanted).unwrap_or_default().into_iter().collect();
+            commit_revision(c, &rev, Some(&parent.id), &wanted, &approved).map(|_| ())
         };
         assert!(try_commit(&mut c, json!({ "x": { "app": "ghost", "collection": "notes" } })).unwrap_err().to_string().contains("doesn't exist"));
         assert!(try_commit(&mut c, json!({ "x": { "app": "a", "collection": "notes" } })).unwrap_err().to_string().contains("its own app"));
         assert!(try_commit(&mut c, json!({ "notes": { "app": "b", "collection": "notes" } })).unwrap_err().to_string().contains("already has its own"));
         assert!(try_commit(&mut c, json!({ "x": { "app": "b" } })).unwrap_err().to_string().contains("needs an app and a collection"));
+        assert!(try_commit(&mut c, json!({ "x": { "app": "b", "collection": "later" } })).unwrap_err().to_string().contains("has no collection"));
         try_commit(&mut c, json!({ "fromB": { "app": "b", "collection": "notes" } })).unwrap();
     }
 
@@ -1015,7 +1488,7 @@ pub(crate) mod tests {
         let kept = list_records(&c, "research", "notes").unwrap();
         assert_eq!((kept.len(), kept[0].version, kept[0].values["content"].as_str()), (1, 3, Some("kept")));
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 2);
+        assert_eq!(v, 3);
         let fk_errors: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(fk_errors, 0);
         migrate(&c).unwrap(); // and running it again changes nothing

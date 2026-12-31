@@ -1,7 +1,9 @@
-//! Portable workspace export (blueprint section 26): the app definition, records and
-//! files in readable formats. Grants, revisions and local paths stay behind.
+//! Portable workspace export (blueprint section 26): the app definition, its collections with
+//! the exact schema documents they pin, records and files. Enough to validate the data without
+//! this installation. Grants, revisions and local paths stay behind.
 
 use crate::db::{self, HostError, Result, WORKSPACE};
+use crate::schemas;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -71,30 +73,34 @@ pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest
     named.extend(db::bindings(&head.graph)?.into_iter().map(|(local, _)| local));
     named.sort();
     named.dedup();
-    let mut by_schema: std::collections::HashMap<String, Vec<db::Record>> = Default::default();
+    let mut by_family: std::collections::HashMap<String, Vec<db::Record>> = Default::default();
+    let mut schema_docs = std::collections::BTreeMap::new();
     let mut out_collections = vec![];
     let mut total = 0;
     let mut asset_ids = std::collections::BTreeSet::new();
     for local in &named {
         let (owner, name) = db::resolve_collection(conn, app_id, local)?;
-        let schema: Option<String> = conn
+        let meta: Option<(String, String)> = conn
             .query_row(
-                "SELECT schema_id FROM collections WHERE workspace_id = ?1 AND app_id = ?2 AND id = ?3",
+                "SELECT schema_id, name FROM collections WHERE workspace_id = ?1 AND app_id = ?2 AND id = ?3",
                 [WORKSPACE, owner.as_str(), name.as_str()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some(schema) = schema else { continue };
+        let Some((schema, display)) = meta else { continue };
+        let doc = schemas::require(conn, &schema)?;
         let records = db::list_records(conn, &owner, &name)?;
         total += records.len();
-        asset_ids.extend(records.iter().filter_map(|r| r.values["assetId"].as_str().map(str::to_owned)));
+        asset_ids.extend(records.iter().flat_map(|r| schemas::asset_refs(&doc, &r.values)));
+        schema_docs.insert(schema.clone(), doc);
         out_collections.push(json!({
             "id": local,
+            "name": display,
             "schema": schema,
             "owner": if owner == app_id { Value::Null } else { json!({ "app": owner, "collection": name }) },
             "records": records.iter().map(|r| json!({ "id": r.id, "values": r.values, "createdAt": r.created_at, "updatedAt": r.updated_at })).collect::<Vec<_>>(),
         }));
-        by_schema.entry(schema).or_default().extend(records);
+        by_family.entry(schemas::family(&schema)).or_default().extend(records);
     }
 
     let mut stmt = conn.prepare("SELECT id, sha256, mime, size, name FROM assets WHERE workspace_id = ?1 ORDER BY created_at")?;
@@ -119,15 +125,17 @@ pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest
             out_assets.push(json!({ "id": id, "sha256": sha, "mime": mime, "size": size, "name": name, "file": file }));
         }
         let bundle = json!({
-            "format": 1,
+            "format": 2,
             "app": { "id": head.app_id, "graph": head.graph, "digest": head.digest },
+            "schemas": schema_docs.iter().map(|(r, doc)| json!({ "ref": r, "digest": db::digest(doc), "doc": doc })).collect::<Vec<_>>(),
             "collections": out_collections,
             "assets": out_assets,
         });
         let pretty = serde_json::to_vec_pretty(&bundle).map_err(|e| HostError::Internal(e.to_string()))?;
         fs::write(staging.join("workspace.json"), pretty)?;
-        // Readable Markdown for the built-in reading blocks' records, when the app has any.
-        let get = |schema: &str| by_schema.get(schema).map(Vec::as_slice).unwrap_or(&[]);
+        // Extra for the built-in reading blocks only: their records as readable Markdown.
+        // Every other kind of data is fully described by workspace.json.
+        let get = |family: &str| by_family.get(family).map(Vec::as_slice).unwrap_or(&[]);
         if ["matter.source@1", "matter.note@1", "matter.task@1"].iter().any(|s| !get(s).is_empty()) {
             fs::write(staging.join("notes.md"), notes_markdown(get("matter.source@1"), get("matter.note@1"), get("matter.task@1")))?;
         }

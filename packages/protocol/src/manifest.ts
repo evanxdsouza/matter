@@ -1,4 +1,5 @@
 // Block manifest contract (blueprint section 11). Ports reference schemas as `name@major`.
+import { FAMILY_REF, FIELD_NAME, type SchemaDefinition } from "./data.js";
 
 export type PortKind = "value" | "event" | "query" | "action";
 export type Port = { type: PortKind; schema: string };
@@ -15,6 +16,9 @@ export type Manifest = {
   capabilities?: string[];
   // ADR 004: no arbitrary executable entry types in v1.
   entry: { type: "builtin"; handler: string } | { type: "declarative"; view: string };
+  // Data models the package brings, the families it needs, and which family each collection
+  // field of its config must hold. All refs to families are `id@major`.
+  data?: { provides?: SchemaDefinition[]; requires?: string[]; collections?: Record<string, string> };
 };
 
 export const PACKAGE_ID = "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$";
@@ -61,6 +65,16 @@ export const manifestSchema = {
       uniqueItems: true,
       maxItems: 16,
       items: { type: "string", pattern: CAPABILITY },
+    },
+    data: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        // Each document is checked in full by checkSchemaDefinition (see validateManifest).
+        provides: { type: "array", maxItems: 16, items: { type: "object" } },
+        requires: { type: "array", maxItems: 32, uniqueItems: true, items: { type: "string", pattern: FAMILY_REF } },
+        collections: { type: "object", maxProperties: 16, propertyNames: { pattern: FIELD_NAME }, additionalProperties: { type: "string", pattern: FAMILY_REF } },
+      },
     },
     entry: {
       oneOf: [

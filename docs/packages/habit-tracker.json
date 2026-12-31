@@ -1,0 +1,86 @@
+{
+  "digest": "sha256:882f7f4012bc02275105a09ff2d0985c00a6878aa80842a65b893d70921b49be",
+  "manifest": {
+    "apiVersion": "matter/v1",
+    "id": "example.habits",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Habit Table",
+    "description": "Habits and streaks as a table. An example package that brings its own kind of data: no Matter release needed.",
+    "ports": {},
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "habits"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read"
+    ],
+    "entry": {
+      "type": "declarative",
+      "view": "table:name,cadence,streak,active"
+    },
+    "data": {
+      "provides": [
+        {
+          "apiVersion": "matter/schema/v1",
+          "id": "example.habits.habit",
+          "version": "1.0.0",
+          "title": "Habit",
+          "description": "Something you mean to do regularly.",
+          "definition": {
+            "type": "object",
+            "required": [
+              "name",
+              "cadence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "cadence": {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ]
+              },
+              "streak": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 0
+              },
+              "active": {
+                "type": "boolean",
+                "default": true
+              },
+              "startedOn": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              }
+            }
+          }
+        }
+      ],
+      "collections": {
+        "collectionId": "example.habits.habit@1"
+      }
+    }
+  }
+}
