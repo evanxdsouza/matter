@@ -103,6 +103,8 @@ export const validatePayload = (kind: PortKind, ref: string, payload: unknown, l
   const builtIn = checks.get(ref);
   if (builtIn) return builtIn(payload);
 
+  // A value port may hold an explicit nothing (a selection that went away); unset is not null.
+  if (kind === "value" && payload === null) return [];
   const shape = kind === "query" ? checkDataset(payload) : checkRecordValue(payload);
   if (shape.length) return shape;
   const env = payload as Dataset | RecordValue;

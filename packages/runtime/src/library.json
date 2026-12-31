@@ -1,0 +1,698 @@
+[
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.collection-query",
+    "version": "1.0.0",
+    "kind": "data",
+    "title": "Collection Query",
+    "description": "Every record in one collection, refreshed whenever it changes.",
+    "ports": {
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1",
+          "from": "config:collectionId"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 500
+        }
+      },
+      "required": [
+        "collectionId"
+      ]
+    },
+    "capabilities": [
+      "collection.read"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "query"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.selected-record",
+    "version": "1.0.0",
+    "kind": "data",
+    "title": "Selected Record",
+    "description": "Holds the record last picked, kept up to date as the records change.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        },
+        "select": {
+          "type": "event",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "record": {
+          "type": "value",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "selectedRecord"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.constant",
+    "version": "1.0.0",
+    "kind": "data",
+    "title": "Constant Value",
+    "description": "One fixed value: text, a number, yes/no or empty.",
+    "ports": {
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "constant"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.filter",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Filter",
+    "description": "Keeps the records whose field passes one comparison.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "op": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "contains",
+            "empty",
+            "notEmpty"
+          ],
+          "default": "eq"
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ]
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "filter"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.sort",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Sort",
+    "description": "Orders records by one field. Empty values go last.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "desc": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "field"
+      ]
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "sort"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.count",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Count",
+    "description": "How many records came in.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "count": {
+          "type": "value",
+          "schema": "matter.number@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "count"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.project",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Field Projection",
+    "description": "Keeps only some fields of each record. Projected records can't be written back.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          }
+        }
+      },
+      "required": [
+        "fields"
+      ]
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "project"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.aggregate",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Number Summary",
+    "description": "Sum, average, smallest or largest of a number field.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "result": {
+          "type": "value",
+          "schema": "matter.number@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "op": {
+          "enum": [
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ],
+          "default": "sum"
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ]
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "aggregate"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.table",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Collection Table",
+    "description": "Records as a table. Clicking a row sends it on.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "selected": {
+          "type": "event",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "table"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.record-detail",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Record Detail",
+    "description": "Every field of one record.",
+    "ports": {
+      "inputs": {
+        "record": {
+          "type": "value",
+          "schema": "matter.record@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "recordDetail"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.display",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Value Display",
+    "description": "Shows one value, such as a count.",
+    "ports": {
+      "inputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "default": ""
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "display"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.button",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Button",
+    "description": "Runs the action it's connected to when pressed.",
+    "ports": {
+      "outputs": {
+        "press": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "default": "Run"
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "button"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.record-selector",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Record Selector",
+    "description": "Pick one record from a list; the pick stays current as records change.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "selected": {
+          "type": "value",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelField": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "recordSelector"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.create-record",
+    "version": "1.0.0",
+    "kind": "action",
+    "title": "Create Record",
+    "description": "Adds a record with fixed values when asked.",
+    "ports": {
+      "inputs": {
+        "run": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "done": {
+          "type": "event",
+          "schema": "matter.result@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "values": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "default": {}
+        }
+      },
+      "required": [
+        "collectionId"
+      ]
+    },
+    "capabilities": [
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "createRecord"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.update-record",
+    "version": "1.0.0",
+    "kind": "action",
+    "title": "Update Record",
+    "description": "Sets fixed values on the record it's given, when asked.",
+    "ports": {
+      "inputs": {
+        "record": {
+          "type": "value",
+          "schema": "matter.record@1"
+        },
+        "run": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "done": {
+          "type": "event",
+          "schema": "matter.result@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "set": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "required": [
+        "collectionId",
+        "set"
+      ]
+    },
+    "capabilities": [
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "updateRecord"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.delete-record",
+    "version": "1.0.0",
+    "kind": "action",
+    "title": "Delete Record",
+    "description": "Deletes the record it's given, only after a person confirms in this block.",
+    "ports": {
+      "inputs": {
+        "record": {
+          "type": "value",
+          "schema": "matter.record@1"
+        },
+        "run": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "done": {
+          "type": "event",
+          "schema": "matter.result@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "collectionId"
+      ]
+    },
+    "capabilities": [
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "deleteRecord"
+    }
+  }
+]
