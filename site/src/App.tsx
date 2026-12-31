@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Stage } from "./Stage";
 import { useStoryMotion } from "./motion";
 
@@ -121,8 +121,8 @@ function Nav() {
         <a href="#local" className="text-link hidden min-h-11 items-center md:flex">
           Privacy
         </a>
-        <a href="#install" className="text-link flex min-h-11 items-center px-2 text-ink">
-          Install
+        <a href="#waitlist" className="text-link flex min-h-11 items-center px-2 text-ink">
+          Waitlist
         </a>
       </nav>
       </div>
@@ -146,8 +146,8 @@ function Hero() {
         every record on your own computer.
       </p>
       <div className="mt-9 flex flex-wrap items-center gap-3">
-        <a href="#install" className="brick-button">
-          Install the beta
+        <a href="#waitlist" className="brick-button">
+          Join the waitlist
         </a>
         <a href="#research" className="brick-button" data-quiet>
           See how it works
@@ -174,41 +174,89 @@ function SceneText({ scene }: { scene: Scene }) {
   );
 }
 
-function Install() {
+// Any endpoint that takes a JSON POST of { email } works (Formspree, a Worker, your own server).
+const WAITLIST_URL = import.meta.env.VITE_WAITLIST_URL as string | undefined;
+
+type Status = "idle" | "sending" | "done" | "error";
+
+function Waitlist() {
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+
+  const join = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!WAITLIST_URL) {
+      setStatus("error");
+      setError("The waitlist isn't open yet. Try again soon.");
+      return;
+    }
+    setStatus("sending");
+    try {
+      const res = await fetch(WAITLIST_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setStatus("done");
+    } catch {
+      setStatus("error");
+      setError("Couldn't add you just now. Check your connection and try again.");
+    }
+  };
+
   return (
-    <section id="install" data-scene aria-labelledby="install-title" className="scene">
+    <section id="waitlist" data-scene aria-labelledby="waitlist-title" className="scene">
       <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
-      <h2 id="install-title" className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
-        Install the beta
+      <h2 id="waitlist-title" className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
+        Join the waitlist
       </h2>
-      <ol className="mt-6 max-w-[34rem] space-y-5 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
-        <li className="flex gap-4">
-          <span aria-hidden="true" data-tone="mint" className="plate mt-1.5 grid size-8 flex-none place-items-center text-base font-bold tabular-nums">
-            1
-          </span>
-          <span>
-            Download <code className="font-mono text-[0.9em] break-all text-ink">Matter_&lt;version&gt;_aarch64.dmg</code> and
-            drag Matter to Applications.
-          </span>
-        </li>
-        <li className="flex gap-4">
-          <span aria-hidden="true" data-tone="mint" className="plate mt-1.5 grid size-8 flex-none place-items-center text-base font-bold tabular-nums">
-            2
-          </span>
-          <span>
-            The beta isn't signed with an Apple Developer ID yet, so macOS refuses to open it the first time. In System
-            Settings, open Privacy &amp; Security, scroll down and click Open Anyway next to Matter. You only do this
-            once.
-          </span>
-        </li>
-      </ol>
-      <p className="mt-6 max-w-[34rem] text-muted">
-        It's a beta. Your data is backed up daily, but keep your own copy of anything you can't lose.
+      <p className="mt-5 max-w-[34rem] text-[1.0625rem] leading-relaxed text-muted md:text-lg">
+        Matter is in beta for macOS 12 or later on Apple Silicon. Leave your email and we'll send you a download link
+        when there's room for you.
       </p>
+
+      <div aria-live="polite" className="mt-7 max-w-[34rem]">
+        {status === "done" ? (
+          <p className="text-lg text-ink">
+            You're on the list. We'll write to <span className="font-semibold break-all">{email}</span>.
+          </p>
+        ) : (
+          <form onSubmit={join} noValidate={false}>
+            <label htmlFor="waitlist-email" className="block font-semibold text-ink">
+              Email
+            </label>
+            <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+              <input
+                id="waitlist-email"
+                type="email"
+                required
+                autoComplete="email"
+                inputMode="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                aria-invalid={status === "error" || undefined}
+                aria-describedby={status === "error" ? "waitlist-error" : undefined}
+                className="min-h-12 flex-1 rounded-[3px] bg-ground/70 px-4 text-ink shadow-[inset_0_3px_0_rgb(0_0_0/0.35)] placeholder:text-muted/70"
+              />
+              <button type="submit" className="brick-button" disabled={status === "sending"}>
+                {status === "sending" ? "Joining" : "Join the waitlist"}
+              </button>
+            </div>
+            {status === "error" && (
+              <p id="waitlist-error" className="mt-3 text-[#ffb4a2]">
+                {error}
+              </p>
+            )}
+          </form>
+        )}
+      </div>
 
       <div className="mt-9 max-w-[34rem]">
         <div className="rounded-[3px] bg-ground/70 p-5 shadow-[inset_0_3px_0_rgb(0_0_0/0.35)]">
-          <h3 className="font-semibold text-ink">Build it from source</h3>
+          <h3 className="font-semibold text-ink">Or build it from source now</h3>
           <p className="mt-1 text-sm text-muted">You need Node 22 or later and stable Rust.</p>
           <pre className="mt-4 overflow-x-auto font-mono text-sm leading-7 text-mint">
             <code>
@@ -244,7 +292,7 @@ export function App() {
           {SCENES.map((s) => (
             <SceneText key={s.id} scene={s} />
           ))}
-          <Install />
+          <Waitlist />
         </div>
       </main>
       <footer className="mx-auto mt-16 max-w-[90rem] px-5 pb-8 md:px-10">
