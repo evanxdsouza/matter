@@ -1,5 +1,5 @@
 // First-party block manifests and the Research Workspace kit (blueprint sections 06 and 28).
-import type { Graph, Manifest } from "@matter/protocol";
+import { validateManifest, type Graph, type Manifest } from "@matter/protocol";
 
 const collectionConfig = {
   type: "object",
@@ -73,7 +73,26 @@ export const manifests: Manifest[] = [
   },
 ];
 
-export const packages: ReadonlyMap<string, Manifest> = new Map(manifests.map((m) => [`${m.id}@${m.version}`, m] as const));
+const live = new Map<string, Manifest>(manifests.map((m) => [`${m.id}@${m.version}`, m] as const));
+
+// shortcut: one module-level index that installs mutate, so every caller sees new packages
+// without threading a prop through; move to React context if packages ever change mid-render.
+export const packages: ReadonlyMap<string, Manifest> = live;
+
+export type InstalledPackage = { key: string; digest: string; manifest: unknown; source: string; installedAt: string };
+
+// Built-in kit blocks always win; installed manifests that fail validation are skipped and reported.
+export const applyInstalled = (installed: InstalledPackage[]) => {
+  for (const key of [...live.keys()]) if (!manifests.some((m) => `${m.id}@${m.version}` === key)) live.delete(key);
+  const skipped: string[] = [];
+  for (const p of installed) {
+    // The cast is safe: validateManifest just checked the shape against the manifest schema.
+    if (validateManifest(p.manifest).length === 0) {
+      if (!live.has(p.key)) live.set(p.key, p.manifest as Manifest);
+    } else skipped.push(p.key);
+  }
+  return skipped;
+};
 
 export const RESEARCH_APP = "research";
 

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { validateGraph } from "@matter/protocol";
 import { createApp, createBus, type Revision } from "@matter/runtime";
-import { createBackup, errorText, exportWorkspace, isHostError, revisionStore, scopedHost } from "./host";
-import { packages, RESEARCH_APP, researchGrants, researchKit } from "./kit";
+import { createBackup, errorText, exportWorkspace, isHostError, packageHost, revisionStore, scopedHost } from "./host";
+import { applyInstalled, packages, RESEARCH_APP, researchGrants, researchKit } from "./kit";
+import type { Manifest } from "@matter/protocol";
 import { BlockBoundary, Panel, type BlockProps } from "./blocks/shared";
 import { Sources } from "./blocks/Sources";
 import { PdfViewer } from "./blocks/PdfViewer";
 import { Notes } from "./blocks/Notes";
 import { Tasks } from "./blocks/Tasks";
+import { Citations } from "./blocks/Citations";
+import { declarativeView } from "./blocks/Declarative";
+import { Catalogue } from "./Catalogue";
 import { Compose } from "./Compose";
 import { History } from "./History";
 import { Assistant } from "./Assistant";
@@ -18,7 +22,12 @@ const handlers = new Map<string, ComponentType<BlockProps>>([
   ["pdfViewer", PdfViewer],
   ["notes", Notes],
   ["tasks", Tasks],
+  ["citations", Citations],
 ]);
+
+// Built-in handlers by name; declarative entries get one of the app's fixed views.
+const blockFor = (m: Manifest): ComponentType<BlockProps> | undefined =>
+  m.entry.type === "builtin" ? handlers.get(m.entry.handler) : declarativeView(m.entry.view);
 
 type Boot =
   | { state: "loading" }
@@ -32,6 +41,8 @@ export const App = () => {
   const start = useCallback(async () => {
     setBoot({ state: "loading" });
     try {
+      const skipped = applyInstalled(await packageHost.list());
+      if (skipped.length) console.warn("skipped invalid installed packages:", skipped);
       let head = await revisionStore.head(RESEARCH_APP);
       if (!head) {
         // First run: the host shows a native "Allow access?" dialog for the kit's grants.
@@ -85,7 +96,7 @@ export const App = () => {
   return <Workspace revision={boot.revision} onChanged={(revision) => setBoot({ state: "ready", revision })} />;
 };
 
-type Mode = "app" | "compose" | "history";
+type Mode = "app" | "compose" | "history" | "catalogue";
 
 const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r: Revision) => void }) => {
   const { graph } = revision;
@@ -97,6 +108,8 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
   const regions = useMemo(() => panelsByRegion(graph), [graph]);
   const [mode, setMode] = useState<Mode>("app");
   const [helping, setHelping] = useState(false);
+  // Bumped after an install so views re-read the package index.
+  const [, setInstalls] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -139,6 +152,7 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
           {tab("app", "Workspace")}
           {tab("compose", "Compose")}
           {tab("history", "History")}
+          {tab("catalogue", "Catalogue")}
           <button className={`tab${helping ? " on" : ""}`} aria-pressed={helping} onClick={() => setHelping((h) => !h)}>Assistant</button>
         </div>
         <div className="rail-foot">
@@ -149,6 +163,8 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
       </nav>
       {mode === "compose" ? (
         <Compose head={revision} onSaved={saved} />
+      ) : mode === "catalogue" ? (
+        <Catalogue head={revision} onChanged={() => setInstalls((n) => n + 1)} />
       ) : mode === "history" ? (
         <History head={revision} onRestored={saved} />
       ) : regions.size === 0 ? (
@@ -162,7 +178,7 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
               {regions.get(region)!.map((id) => {
                 const instance = graph.instances[id];
                 const manifest = instance && packages.get(instance.package);
-                const Block = manifest?.entry.type === "builtin" ? handlers.get(manifest.entry.handler) : undefined;
+                const Block = manifest && blockFor(manifest);
                 const host = hosts.get(id);
                 return (
                   <div key={id} className="slot">

@@ -16,7 +16,7 @@ import "@xyflow/react/dist/style.css";
 import type { Manifest, Region } from "@matter/protocol";
 import type { PatchOp, Revision } from "@matter/runtime";
 import { revisionStore } from "./host";
-import { manifests, packages, researchKit } from "./kit";
+import { packages, researchKit } from "./kit";
 import { REGIONS } from "./layout";
 import { autoLayout, defaultConfig, draftOf, freshId, saveDraft } from "./draft";
 
@@ -55,6 +55,11 @@ const Block = ({ data, selected }: NodeProps<BlockNode>) => {
 };
 
 const nodeTypes = { block: Block };
+
+const takesCollection = (m?: Manifest) => {
+  const props = m?.configSchema?.properties;
+  return typeof props === "object" && props !== null && "collectionId" in props;
+};
 
 export const Compose = ({ head, onSaved }: { head: Revision; onSaved: (r: Revision) => void }) => {
   const [ops, setOps] = useState<PatchOp[]>([]);
@@ -189,14 +194,14 @@ export const Compose = ({ head, onSaved }: { head: Revision; onSaved: (r: Revisi
             </div>
           )}
           {inst && selected ? (
-            <Inspector key={`${selected}:${ops.length}`} id={selected} config={inst.config} region={draft.graph.layout.panels.find((p) => p.instance === selected)?.region} push={push} />
+            <Inspector key={`${selected}:${ops.length}`} id={selected} config={inst.config} takesCollection={takesCollection(packages.get(inst.package))} region={draft.graph.layout.panels.find((p) => p.instance === selected)?.region} push={push} />
           ) : (
             <p className="muted small">Select a block to place it or change its settings. Drag from an output to an input to connect; select a link and press Delete to remove it.</p>
           )}
           <h3>Add a block</h3>
           <ul className="palette">
-            {manifests.map((m) => (
-              <li key={m.id}>
+            {[...packages.values()].map((m) => (
+              <li key={`${m.id}@${m.version}`}>
                 <button onClick={() => add(m)}>
                   <strong>{m.title}</strong>
                   <span className="muted small">{m.description}</span>
@@ -210,7 +215,7 @@ export const Compose = ({ head, onSaved }: { head: Revision; onSaved: (r: Revisi
   );
 };
 
-const Inspector = ({ id, config, region, push }: { id: string; config?: Record<string, unknown>; region?: Region; push: (...o: PatchOp[]) => void }) => {
+const Inspector = ({ id, config, takesCollection, region, push }: { id: string; config?: Record<string, unknown>; takesCollection: boolean; region?: Region; push: (...o: PatchOp[]) => void }) => {
   const [collection, setCollection] = useState(typeof config?.collectionId === "string" ? config.collectionId : "");
   const place = (to: string) =>
     push(...(region ? [{ op: "removePanel", instance: id } as const] : []), ...(to ? [{ op: "addPanel", instance: id, region: to as Region } as const] : []));
@@ -224,18 +229,18 @@ const Inspector = ({ id, config, region, push }: { id: string; config?: Record<s
           <option value="">hidden</option>
         </select>
       </label>
-      {config && "collectionId" in config && (
+      {takesCollection && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            push({ op: "setConfig", id, config: { ...config, collectionId: collection.trim() } });
+            push({ op: "setConfig", id, config: { ...(config ?? {}), collectionId: collection.trim() } });
           }}
         >
           <label>
             Collection
             <input value={collection} onChange={(e) => setCollection(e.target.value)} />
           </label>
-          <button disabled={collection.trim() === config.collectionId}>Apply</button>
+          <button disabled={!collection.trim() || collection.trim() === config?.collectionId}>Apply</button>
         </form>
       )}
       <p className="muted small">Removing a block keeps its records; put it back and they're still there.</p>

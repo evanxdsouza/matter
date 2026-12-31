@@ -118,7 +118,7 @@ mod tests {
     use serde_json::json;
 
     fn catalogue() -> Vec<(String, Value)> {
-        let c: Value = serde_json::from_str(include_str!("../../src/catalogue.json")).unwrap();
+        let c: Value = serde_json::from_str(include_str!("../../src/registry.json")).unwrap();
         c["packages"].as_array().unwrap().iter().map(|p| (p["digest"].as_str().unwrap().to_string(), p["manifest"].clone())).collect()
     }
 

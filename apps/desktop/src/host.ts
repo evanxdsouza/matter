@@ -1,5 +1,6 @@
 // Typed wrappers over the host's commands. This file is the renderer's only door to data.
 import type { Reply, Turn } from "./agent";
+import type { InstalledPackage } from "./kit";
 import { invoke } from "@tauri-apps/api/core";
 import { RevisionConflict, type Revision, type RevisionStore } from "@matter/runtime";
 
@@ -44,6 +45,13 @@ export const assistant = {
   connect: (key: string) => invoke<void>("assistant_connect", { key }),
   forget: () => invoke<void>("assistant_forget"),
   step: (messages: Turn[]) => invoke<Reply>("assistant_step", { messages }),
+};
+export const packageHost = {
+  list: () => invoke<InstalledPackage[]>("packages_list"),
+  install: (manifest: unknown, digest: string) => invoke<InstalledPackage>("package_install", { manifest, digest }),
+  // null when the user cancels the picker.
+  installFile: () => invoke<InstalledPackage | null>("package_install_file"),
+  uninstall: (key: string) => invoke<void>("package_uninstall", { key }),
 };
 // null when the user cancels the folder picker.
 export const exportWorkspace = (appId: string) => invoke<ExportReport | null>("workspace_export", { appId });

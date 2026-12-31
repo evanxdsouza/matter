@@ -1,0 +1,32 @@
+{
+  "digest": "sha256:24abaf90a56ef98d32dea352c4d9b19cdaedf5919f84a7b44674c62a9c663106",
+  "manifest": {
+    "apiVersion": "matter/v1",
+    "id": "example.task-table",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Task Table",
+    "description": "Tasks as a table of title, status and due date. An example of a declarative package installed from a file.",
+    "ports": {},
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read"
+    ],
+    "entry": {
+      "type": "declarative",
+      "view": "table:title,status,dueAt"
+    }
+  }
+}
