@@ -154,7 +154,7 @@ mod tests {
         };
         let approved: BTreeSet<_> = grants.iter().cloned().collect();
         db::commit_revision(conn, &rev, head.as_ref().map(|h| h.id.as_str()), &grants, &approved).unwrap();
-        db::create_record(conn, "notes", "matter.note@1", &json!({ "content": format!("note {note}") })).unwrap();
+        db::create_record(conn, "research", "notes", "matter.note@1", &json!({ "content": format!("note {note}") })).unwrap();
     }
 
     // Child mode: when spawned with MATTER_HAMMER_DB, commit forever until killed.

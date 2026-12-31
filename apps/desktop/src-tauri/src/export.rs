@@ -2,7 +2,7 @@
 //! files in readable formats. Grants, revisions and local paths stay behind.
 
 use crate::db::{self, HostError, Result, WORKSPACE};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
@@ -22,7 +22,7 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 fn notes_markdown(sources: &[db::Record], notes: &[db::Record], tasks: &[db::Record]) -> String {
-    let mut md = String::from("# Research notes\n");
+    let mut md = String::from("# Notes\n");
     let write_note = |md: &mut String, n: &db::Record| {
         md.push('\n');
         if let Some(q) = n.values.get("quote").and_then(Value::as_str).filter(|q| !q.is_empty()) {
@@ -65,25 +65,45 @@ pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest
     }
     let head = db::head(conn, app_id)?.ok_or_else(|| HostError::NotFound(format!("no app {app_id}")))?;
 
-    let mut stmt = conn.prepare("SELECT id, schema_id FROM collections WHERE workspace_id = ?1 ORDER BY id")?;
-    let collections: Vec<(String, String)> = stmt.query_map([WORKSPACE], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    // Everything this app owns (even collections no block shows any more) plus what it binds to.
+    let mut stmt = conn.prepare("SELECT id FROM collections WHERE workspace_id = ?1 AND app_id = ?2")?;
+    let mut named: Vec<String> = stmt.query_map([WORKSPACE, app_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    named.extend(db::bindings(&head.graph)?.into_iter().map(|(local, _)| local));
+    named.sort();
+    named.dedup();
     let mut by_schema: std::collections::HashMap<String, Vec<db::Record>> = Default::default();
     let mut out_collections = vec![];
     let mut total = 0;
-    for (id, schema) in &collections {
-        let records = db::list_records(conn, id)?;
+    let mut asset_ids = std::collections::BTreeSet::new();
+    for local in &named {
+        let (owner, name) = db::resolve_collection(conn, app_id, local)?;
+        let schema: Option<String> = conn
+            .query_row(
+                "SELECT schema_id FROM collections WHERE workspace_id = ?1 AND app_id = ?2 AND id = ?3",
+                [WORKSPACE, owner.as_str(), name.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(schema) = schema else { continue };
+        let records = db::list_records(conn, &owner, &name)?;
         total += records.len();
+        asset_ids.extend(records.iter().filter_map(|r| r.values["assetId"].as_str().map(str::to_owned)));
         out_collections.push(json!({
-            "id": id,
+            "id": local,
             "schema": schema,
+            "owner": if owner == app_id { Value::Null } else { json!({ "app": owner, "collection": name }) },
             "records": records.iter().map(|r| json!({ "id": r.id, "values": r.values, "createdAt": r.created_at, "updatedAt": r.updated_at })).collect::<Vec<_>>(),
         }));
-        by_schema.entry(schema.clone()).or_default().extend(records);
+        by_schema.entry(schema).or_default().extend(records);
     }
 
     let mut stmt = conn.prepare("SELECT id, sha256, mime, size, name FROM assets WHERE workspace_id = ?1 ORDER BY created_at")?;
-    let assets: Vec<(String, String, String, i64, String)> =
-        stmt.query_map([WORKSPACE], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+    let assets: Vec<(String, String, String, i64, String)> = stmt
+        .query_map([WORKSPACE], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|(id, ..)| asset_ids.contains(id))
+        .collect();
 
     // Write into a temp sibling and rename at the end, so a failed export leaves no half folder.
     let staging = dest.with_extension("partial");
@@ -106,8 +126,11 @@ pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest
         });
         let pretty = serde_json::to_vec_pretty(&bundle).map_err(|e| HostError::Internal(e.to_string()))?;
         fs::write(staging.join("workspace.json"), pretty)?;
+        // Readable Markdown for the built-in reading blocks' records, when the app has any.
         let get = |schema: &str| by_schema.get(schema).map(Vec::as_slice).unwrap_or(&[]);
-        fs::write(staging.join("notes.md"), notes_markdown(get("matter.source@1"), get("matter.note@1"), get("matter.task@1")))?;
+        if ["matter.source@1", "matter.note@1", "matter.task@1"].iter().any(|s| !get(s).is_empty()) {
+            fs::write(staging.join("notes.md"), notes_markdown(get("matter.source@1"), get("matter.note@1"), get("matter.task@1")))?;
+        }
         Ok(())
     })();
     if let Err(e) = result {
@@ -141,10 +164,10 @@ mod tests {
 
         let pdf = tmp.path().join("Smith 2024.pdf");
         fs::write(&pdf, b"%PDF-1.7 body").unwrap();
-        let src = assets::import_sources(&mut conn, &store, "sources", &[pdf]).unwrap().records.remove(0);
-        db::create_record(&mut conn, "notes", "matter.note@1", &json!({ "content": "Key claim", "sourceId": src.id, "page": 4, "quote": "the effect holds" })).unwrap();
-        db::create_record(&mut conn, "notes", "matter.note@1", &json!({ "content": "stray thought" })).unwrap();
-        db::create_record(&mut conn, "tasks", "matter.task@1", &json!({ "title": "Draft intro", "status": "done", "dueAt": "2027-01-10" })).unwrap();
+        let src = assets::import_sources(&mut conn, &store, "research", "sources", &[pdf]).unwrap().records.remove(0);
+        db::create_record(&mut conn, "research", "notes", "matter.note@1", &json!({ "content": "Key claim", "sourceId": src.id, "page": 4, "quote": "the effect holds" })).unwrap();
+        db::create_record(&mut conn, "research", "notes", "matter.note@1", &json!({ "content": "stray thought" })).unwrap();
+        db::create_record(&mut conn, "research", "tasks", "matter.task@1", &json!({ "title": "Draft intro", "status": "done", "dueAt": "2027-01-10" })).unwrap();
 
         let dest = tmp.path().join("out");
         let report = export_workspace(&conn, &store, "research", &dest).unwrap();

@@ -146,7 +146,7 @@ pub struct ImportReport {
 }
 
 /// Imports picked PDFs as `matter.source@1` records. Good files go in even if some are refused.
-pub fn import_sources(conn: &mut Connection, dir: &Path, collection: &str, paths: &[PathBuf]) -> Result<ImportReport> {
+pub fn import_sources(conn: &mut Connection, dir: &Path, owner: &str, collection: &str, paths: &[PathBuf]) -> Result<ImportReport> {
     let mut report = ImportReport { records: vec![], rejected: vec![] };
     for path in paths {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -160,8 +160,8 @@ pub fn import_sources(conn: &mut Connection, dir: &Path, collection: &str, paths
         };
         let dupe: bool = conn
             .query_row(
-                "SELECT 1 FROM records WHERE workspace_id = ?1 AND collection_id = ?2 AND json_extract(values_json, '$.assetId') = ?3",
-                [WORKSPACE, collection, &asset.id],
+                "SELECT 1 FROM records WHERE workspace_id = ?1 AND app_id = ?2 AND collection_id = ?3 AND json_extract(values_json, '$.assetId') = ?4",
+                [WORKSPACE, owner, collection, &asset.id],
                 |_| Ok(true),
             )
             .optional()?
@@ -172,7 +172,7 @@ pub fn import_sources(conn: &mut Connection, dir: &Path, collection: &str, paths
         }
         let title = Path::new(&asset.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(asset.name.clone());
         let values = json!({ "title": title, "type": "pdf", "authors": [], "assetId": asset.id });
-        report.records.push(db::create_record(conn, collection, "matter.source@1", &values)?);
+        report.records.push(db::create_record(conn, owner, collection, "matter.source@1", &values)?);
     }
     Ok(report)
 }
@@ -242,7 +242,7 @@ mod tests {
         let src = pdf(tmp.path(), "Paper One.pdf", b"hello");
         let original = fs::read(&src).unwrap();
 
-        let report = import_sources(&mut conn, &assets, "sources", &[src.clone(), src.clone()]).unwrap();
+        let report = import_sources(&mut conn, &assets, "research", "sources", &[src.clone(), src.clone()]).unwrap();
         assert_eq!(report.records.len(), 1);
         assert_eq!(report.rejected[0].reason, "already in your sources");
         assert_eq!(report.records[0].values["title"], "Paper One");
@@ -263,7 +263,7 @@ mod tests {
         fs::write(&empty, b"").unwrap();
         let good = pdf(tmp.path(), "fine.pdf", b"ok");
 
-        let report = import_sources(&mut conn, &assets, "sources", &[fake, empty, tmp.path().to_path_buf(), good]).unwrap();
+        let report = import_sources(&mut conn, &assets, "research", "sources", &[fake, empty, tmp.path().to_path_buf(), good]).unwrap();
         assert_eq!(report.records.len(), 1);
         let reasons: Vec<_> = report.rejected.iter().map(|r| r.reason.as_str()).collect();
         assert_eq!(reasons, ["not a PDF", "not a PDF", "not a regular file"]);
@@ -281,17 +281,17 @@ mod tests {
     fn backup_restores_into_a_separate_directory_with_everything_intact() {
         let (mut conn, tmp) = store();
         let assets = tmp.path().join("assets");
-        import_sources(&mut conn, &assets, "sources", &[pdf(tmp.path(), "a.pdf", b"a"), pdf(tmp.path(), "b.pdf", b"b")]).unwrap();
-        db::create_record(&mut conn, "notes", "matter.note@1", &json!({ "content": "page 3 is key", "page": 3 })).unwrap();
+        import_sources(&mut conn, &assets, "research", "sources", &[pdf(tmp.path(), "a.pdf", b"a"), pdf(tmp.path(), "b.pdf", b"b")]).unwrap();
+        db::create_record(&mut conn, "research", "notes", "matter.note@1", &json!({ "content": "page 3 is key", "page": 3 })).unwrap();
 
         let dest = tmp.path().join("backups/one");
         let report = backup(&conn, &assets, &dest).unwrap();
         assert_eq!((report.records, report.assets), (3, 2));
 
         let restored = db::open(&dest.join("matter.sqlite")).unwrap();
-        let notes = db::list_records(&restored, "notes").unwrap();
+        let notes = db::list_records(&restored, "research", "notes").unwrap();
         assert_eq!(notes[0].values["content"], "page 3 is key");
-        assert_eq!(db::list_records(&restored, "sources").unwrap().len(), 2);
+        assert_eq!(db::list_records(&restored, "research", "sources").unwrap().len(), 2);
 
         assert_eq!(backup(&conn, &assets, &dest).unwrap_err().code(), "INVALID", "never overwrite a backup");
     }
@@ -300,7 +300,7 @@ mod tests {
     fn backup_notices_a_damaged_blob() {
         let (mut conn, tmp) = store();
         let assets = tmp.path().join("assets");
-        let r = import_sources(&mut conn, &assets, "sources", &[pdf(tmp.path(), "a.pdf", b"a")]).unwrap();
+        let r = import_sources(&mut conn, &assets, "research", "sources", &[pdf(tmp.path(), "a.pdf", b"a")]).unwrap();
         let sha: String = conn
             .query_row("SELECT sha256 FROM assets WHERE id = ?1", [r.records[0].values["assetId"].as_str().unwrap()], |x| x.get(0))
             .unwrap();

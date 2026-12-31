@@ -165,7 +165,8 @@ async fn revision_commit(
 async fn records_list(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String) -> Result<Vec<db::Record>> {
     host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "collection.read", Some(&collection_id))?;
-        db::list_records(c, &collection_id)
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::list_records(c, &owner, &name)
     })
 }
 
@@ -180,7 +181,8 @@ async fn record_create(
 ) -> Result<db::Record> {
     host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
-        db::create_record(c, &collection_id, &schema, &values)
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::create_record(c, &owner, &name, &schema, &values)
     })
 }
 
@@ -196,7 +198,8 @@ async fn record_update(
 ) -> Result<db::Record> {
     host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
-        db::update_record(c, &collection_id, &id, &values, version)
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::update_record(c, &owner, &name, &id, &values, version)
     })
 }
 
@@ -211,7 +214,8 @@ async fn record_delete(
 ) -> Result<()> {
     host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
-        db::delete_record(c, &collection_id, &id, version)
+        let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
+        db::delete_record(c, &owner, &name, &id, version)
     })
 }
 
@@ -224,9 +228,10 @@ async fn sources_import(
     instance_id: String,
     collection_id: String,
 ) -> Result<assets::ImportReport> {
-    host.db(|c| {
+    let (owner, name) = host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "asset.import", None)?;
-        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))
+        db::authorize(c, &app_id, &instance_id, "collection.write", Some(&collection_id))?;
+        db::resolve_collection(c, &app_id, &collection_id)
     })?;
     let picked = app.dialog().file().set_title("Import PDFs").add_filter("PDF", &["pdf"]).blocking_pick_files();
     let Some(picked) = picked else {
@@ -236,7 +241,7 @@ async fn sources_import(
         .into_iter()
         .map(|p| p.into_path().map_err(|e| HostError::Invalid(format!("unusable file selection: {e}"))))
         .collect::<Result<Vec<_>>>()?;
-    host.db(|c| assets::import_sources(c, &host.assets, &collection_id, &paths))
+    host.db(|c| assets::import_sources(c, &host.assets, &owner, &name, &paths))
 }
 
 #[tauri::command]
@@ -246,6 +251,35 @@ async fn asset_read(host: State<'_, Host>, app_id: String, instance_id: String, 
         assets::read_asset(c, &host.assets, &asset_id)
     })?;
     Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+async fn app_rename(host: State<'_, Host>, app_id: String, name: String) -> Result<()> {
+    host.db(|c| db::rename_app(c, &app_id, &name))
+}
+
+/// Asks natively and backs up first: deleting an app removes its records too.
+#[tauri::command]
+async fn app_delete(app: AppHandle, host: State<'_, Host>, app_id: String) -> Result<bool> {
+    let name = host.db(|c| {
+        db::list_apps(c)?.into_iter().find(|a| a.id == app_id).map(|a| a.name).ok_or_else(|| HostError::NotFound(format!("no app {app_id}")))
+    })?;
+    let yes = app
+        .dialog()
+        .message(format!("Delete \"{name}\" and everything in it? Matter makes a backup first, so you can get it back from History → Backups."))
+        .title("Delete app?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Delete".into(), "Cancel".into()))
+        .blocking_show();
+    if !yes {
+        return Ok(false);
+    }
+    let dest = host.backups.join(format!("{}-before-delete", unix_now()?));
+    host.db(|c| {
+        assets::backup(c, &host.assets, &dest)?;
+        db::delete_app(c, &app_id)
+    })?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -315,6 +349,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             apps_list,
+            app_rename,
+            app_delete,
             health_check,
             backups_list,
             backup_restore,
