@@ -5,6 +5,7 @@ mod assistant;
 mod assets;
 mod db;
 mod export;
+mod packages;
 
 use db::{HostError, NewRevision, Result};
 use rusqlite::Connection;
@@ -93,6 +94,36 @@ async fn assistant_forget() -> Result<()> {
 #[tauri::command]
 async fn assistant_step(messages: Vec<anthropic::types::beta::messages::BetaMessageParam>) -> Result<anthropic::types::beta::messages::BetaMessage> {
     assistant::step(messages).await
+}
+
+#[tauri::command]
+async fn packages_list(host: State<'_, Host>) -> Result<Vec<packages::Installed>> {
+    host.db(|c| packages::list(c))
+}
+
+#[tauri::command]
+async fn package_install(host: State<'_, Host>, manifest: serde_json::Value, digest: String) -> Result<packages::Installed> {
+    host.db(|c| packages::install(c, &manifest, &digest, "catalogue"))
+}
+
+/// The host opens the picker and reads the file, so the renderer can't point it at arbitrary paths.
+#[tauri::command]
+async fn package_install_file(app: AppHandle, host: State<'_, Host>) -> Result<Option<packages::Installed>> {
+    let Some(file) = app.dialog().file().add_filter("Matter package", &["json"]).set_title("Install a block package").blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|e| HostError::Invalid(format!("unusable file: {e}")))?;
+    if std::fs::metadata(&path)?.len() > 256 * 1024 {
+        return Err(HostError::Invalid("a package file is at most 256 KB".into()));
+    }
+    let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| HostError::Invalid(format!("not JSON: {e}")))?;
+    let digest = doc["digest"].as_str().ok_or_else(|| HostError::Invalid("the file has no digest".into()))?.to_string();
+    host.db(|c| packages::install(c, &doc["manifest"], &digest, "file")).map(Some)
+}
+
+#[tauri::command]
+async fn package_uninstall(host: State<'_, Host>, key: String) -> Result<()> {
+    host.db(|c| packages::uninstall(c, &key))
 }
 
 #[tauri::command]
@@ -244,6 +275,10 @@ pub fn run() {
             revision_head,
             revision_get,
             revision_history,
+            packages_list,
+            package_install,
+            package_install_file,
+            package_uninstall,
             assistant_status,
             assistant_connect,
             assistant_forget,

@@ -11,7 +11,7 @@ use std::path::Path;
 // v1 has one workspace per profile; every query still scopes by it so adding more is a data change.
 pub const WORKSPACE: &str = "default";
 const MAX_RECORD_BYTES: usize = 256 * 1024;
-const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+pub const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -135,6 +135,7 @@ pub fn open(path: &Path) -> Result<Connection> {
 pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
     conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(crate::packages::SCHEMA)?;
     conn.execute_batch("PRAGMA user_version = 1;")?;
     conn.execute(
         &format!("INSERT OR IGNORE INTO workspaces (id, name, created_at) VALUES (?1, 'Personal', {NOW})"),
@@ -584,7 +585,7 @@ pub fn count_records(conn: &Connection) -> Result<i64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 

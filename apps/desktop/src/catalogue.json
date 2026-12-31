@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "packages": [
+    {
+      "digest": "sha256:651a99e4ed95f9dc1cc53793056c3d4591fbf19d2c1f51297a2b546d968f5c15",
+      "manifest": {
+        "apiVersion": "matter/v1",
+        "id": "matter.citations",
+        "version": "1.0.0",
+        "kind": "view",
+        "title": "Citations",
+        "description": "A formatted reference list of your sources in APA, MLA or Chicago style, ready to copy.",
+        "ports": {},
+        "configSchema": {
+          "type": "object",
+          "required": [
+            "collectionId"
+          ],
+          "properties": {
+            "collectionId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "style": {
+              "enum": [
+                "apa",
+                "mla",
+                "chicago"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "collection.read"
+        ],
+        "entry": {
+          "type": "builtin",
+          "handler": "citations"
+        }
+      }
+    },
+    {
+      "digest": "sha256:942e03970b3dc971039729c06d27a712a727ac4ad4854a49c2979552075a01b9",
+      "manifest": {
+        "apiVersion": "matter/v1",
+        "id": "matter.source-table",
+        "version": "1.0.0",
+        "kind": "view",
+        "title": "Source Table",
+        "description": "Your sources as a sortable table of title, authors and date. Declarative: no code.",
+        "ports": {},
+        "configSchema": {
+          "type": "object",
+          "required": [
+            "collectionId"
+          ],
+          "properties": {
+            "collectionId": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "collection.read"
+        ],
+        "entry": {
+          "type": "declarative",
+          "view": "table:title,authors,date"
+        }
+      }
+    }
+  ]
+}
