@@ -131,9 +131,14 @@ const follow = (ctx: BlockContext, port: string) => {
   const pick = picks.get(ctx);
   if (!pick?.touched) return;
   const input = ctx.input("records");
+  // Records that failed or went away take the pick with them: nothing may still write to it.
+  if (input.status === "failed") return void ctx.publish(port, { status: "failed", error: `the records this pick came from failed: ${input.error}` });
+  if (input.status === "unset") return void ctx.publish(port, ready(null));
   if (input.status !== "ready") return;
   const ds = input.value as Dataset;
   const found = pick.id === null ? undefined : ds.records.find((r) => r.id === pick.id);
+  // Not on this page isn't gone from the collection; keep it (writes still check its version).
+  if (!found && pick.id !== null && !isComplete(ds)) return;
   ctx.publish(port, ready(found ? ({ ...found, collection: ds.collection, ...(ds.fields ? { fields: ds.fields } : {}) } satisfies RecordValue) : null));
 };
 const choose = (ctx: BlockContext, payload: unknown, port: string) => {

@@ -497,6 +497,13 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
         const n = nodes.get(e.instance);
         if (!n) continue;
         if (kindOf(n, "inputs", e.port) !== "event" || !n.impl.event) continue;
+        // The receiving side decides what it takes: generic records sent on can still be the wrong family here.
+        const ref = contracts.input(n.id, e.port);
+        const refused = ref ? validatePayload("event", ref, e.payload, host.schema) : [];
+        if (refused.length) {
+          record(n, "error", "CONNECTION_REJECTED", `${e.meta.source}'s event isn't something ${e.port} takes: ${refused[0]!.path || "/"} ${refused[0]!.message}`);
+          continue;
+        }
         current = e.meta;
         try {
           guarded(n, `event ${e.port}`, () => n.impl.event!(n.ctx, e.port, e.payload, e.meta));

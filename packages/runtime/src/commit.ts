@@ -56,6 +56,9 @@ const build = async (store: RevisionStore, packages: PackageIndex, p: Proposal) 
       diagnostics: [error("REVISION_CONFLICT", `proposal is based on revision ${p.baseRevision}; head is ${head.graph.revision}`)],
     };
   }
+  // An installed graph may hold a block whose package went away; a change may not add one.
+  const unknown = p.ops.flatMap((op) => (op.op === "addInstance" && !packages.has(op.package) ? [error("PACKAGE_UNRESOLVED", `can't add ${op.id}: no block ${op.package} is installed`)] : []));
+  if (unknown.length) return { head, diagnostics: unknown };
   const patched = applyPatch(head.graph, p.ops);
   if (!patched.ok) return { head, diagnostics: patched.diagnostics };
   const graph = { ...patched.graph, revision: head.graph.revision + 1 };

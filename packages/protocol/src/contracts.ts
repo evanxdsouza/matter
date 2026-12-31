@@ -109,6 +109,9 @@ export type SchemaLookup = (exactRef: string) => SchemaDefinition | undefined;
 const recordProblems = (schema: SchemaDefinition, values: Record<string, unknown>, only: string[] | undefined, at: string) => {
   // A projection drops fields on purpose: check what's there, don't demand what was cut.
   const doc = only ? { ...schema, definition: { ...schema.definition, required: (schema.definition.required ?? []).filter((f) => only.includes(f)) } } : schema;
+  // ...and a projection holds only what it names, so a cut-down record can't pass for a whole one.
+  const extra = only && Object.keys(values).find((k) => !only.includes(k));
+  if (extra) return [{ path: `${at}/values/${extra}`, message: "is a field this projection left out" }];
   return validateRecord(doc, values).map((p) => ({ path: `${at}/values${p.path}`, message: p.message }));
 };
 
@@ -120,7 +123,9 @@ const recordProblems = (schema: SchemaDefinition, values: Record<string, unknown
 export const validatePayload = (kind: PortKind, ref: string, payload: unknown, lookup: SchemaLookup): SchemaProblem[] => {
   let size: number;
   try {
-    size = JSON.stringify(payload ?? null).length;
+    const json = JSON.stringify(payload ?? null);
+    // Bytes, not UTF-16 units. Under a third of the limit in units can't exceed it in UTF-8, so skip encoding.
+    size = json.length * 3 <= PAYLOAD_BYTES ? json.length : new TextEncoder().encode(json).length;
   } catch {
     return [{ path: "", message: "isn't plain data" }];
   }
