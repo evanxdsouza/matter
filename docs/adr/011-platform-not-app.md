@@ -23,7 +23,7 @@ Phases 1–7 built Matter around one app. The research kit's graph and grants li
 - **Templates are data.** A template is a graph without an `appId`. Instantiating it gives it a fresh id and asks for exactly the grants its blocks declare. `main.tsx` is the composition root: it hands the template list to the shell, and nothing else imports a template. `tests/boundary.test.ts` fails if the shell, protocol or runtime imports a template or mentions the research app.
 - **Defaults belong to packages.** A new block's config comes from `default` values in its own manifest's `configSchema` (`configDefaults`). What a package doesn't default, the person fills in (Compose shows the missing field before Save).
 - **Collections belong to apps.** Storage keys are `(app, collection)`. The same name in two apps is two collections.
-- **Sharing is explicit.** `graph.bindings` maps a name used inside one app to another app's collection: `{ "readingNotes": { "app": "app-1234", "collection": "notes" } }`. The host resolves it on every read and write, after the grant check. Bindings are one hop, must name another existing app, can't shadow a collection the app already owns, and block deleting the app they point at. The assistant has no patch op for bindings, so only a person can create one, by committing a graph.
+- **Sharing is explicit.** `graph.bindings` maps a name used inside one app to another app's collection: `{ "readingNotes": { "app": "app-1234", "collection": "notes" } }`. The host resolves it on every read and write, after the grant check. Bindings are one hop, must name another existing app, can't shadow a collection the app already owns, and block deleting the app they point at. The assistant can't propose binding changes (`bind`/`unbind` are not in its tool schema), so only a person can share data, from the Data tab. (Phase 9 added the ops and the grant; see ADR 012.)
 - **The assistant is told nothing about any particular app.** It reads the graph and the installed blocks with `read_workspace`.
 
 ## Migration
@@ -32,4 +32,4 @@ The database goes from `user_version` 1 to 2 on open: `collections` and `records
 
 ## Not done here
 
-See "Phase 8 limitations" in `PHASES.md`. In short: record schemas are still the three the host knows, declarative blocks have one read-only view, there's no UI for creating bindings, and the assistant can rearrange blocks but not define new ones. **General-purpose app creation is not complete until those are solved.**
+See "Phase 8 limitations" in `PHASES.md`. In short: record schemas are still the three the host knows, declarative blocks have one read-only view, there's no UI for creating bindings, and the assistant can rearrange blocks but not define new ones. **General-purpose app creation is not complete until those are solved.** Phase 9 solved the schemas and the binding UI ([ADR 012](012-data-is-declared.md)).

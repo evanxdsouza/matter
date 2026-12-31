@@ -13,6 +13,35 @@ A package file is JSON with two fields:
 
 Try it: Catalogue → Install from file… → `task-table.json`, then add Task Table in Compose and set its collection to `tasks`.
 
+## Bringing your own kind of data
+
+A package can define the records it works with, so a new kind of app needs no Matter release. Add a `data` section to the manifest:
+
+```json
+"data": {
+  "provides": [ { "apiVersion": "matter/schema/v1", "id": "example.habits.habit", "version": "1.0.0", "title": "Habit", "definition": { … } } ],
+  "requires": [ "matter.task@1" ],
+  "collections": { "collectionId": "example.habits.habit@1" }
+}
+```
+
+- **`provides`**: up to 16 schema documents ([format](../data/SCHEMAS.md)). Their ids must be your package id or start with it (`example.habits.*`). Install registers them as owned by your package; installing a different document under a version that already exists fails the whole install.
+- **`requires`**: schema families (`id@major`) that must already be registered, by Matter, the person, or another package. Install fails with the missing ones named.
+- **`collections`**: for each config setting that names a collection, the family it must hold. The host refuses reads and writes from your block when the person points it at a collection of anything else.
+- Install is one transaction: the package and its schemas go in together or not at all. Uninstalling leaves the schemas (records may use them); they can be deleted from the Data tab once nothing does.
+- Still no code. A schema is checked data, never run.
+
+Try it: install `habit-tracker.json`, then in the Data tab create a collection `habits` holding **Habit**, add a few, and add Habit Table to the app in Compose.
+
+### Checklist for a data package
+
+1. Pick an id you own and name schemas under it.
+2. Write the schema. The Data tab's "New kind of data" editor can draft one: build it there, then **Edit as JSON** and copy.
+3. Never change a released version. Add fields as a new minor version with defaults, so existing collections can migrate without edits.
+4. Use `additionalProperties: false` unless you need to keep unknown fields.
+5. Declare `collections` for every collection setting, so a misconfigured block fails loudly instead of showing the wrong thing.
+6. `npm run pack-package -- manifest.json` checks the schemas the same way Matter will.
+
 ## Publishing a package
 
 1. Write the manifest. Use an existing one in `apps/desktop/src/registry.json` as a starting point.

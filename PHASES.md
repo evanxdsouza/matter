@@ -13,6 +13,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 6 | Pilot: recovery, usability and privacy tests | **built; pilot sessions not run** | Force-quit mid-update keeps the last committed graph |
 | 7 | Beta: packaging, docs, vetted publishing | **built; unsigned** | `npm run tauri build` gives a `.dmg` that opens and renders |
 | 8 | Platform generalisation: app library, templates, app-owned data | **done; general app creation not yet** | Boot into a blank app without the research kit; two apps keep separate graphs and data |
+| 9 | Dynamic data model: schema registry, explicit collections, generic records, Data Manager | **done; real Tauri window not driven** | A Student Planner needs only a schema; a Phase 8 research store upgrades with every record intact |
 
 ## What Phase 1 delivers
 
@@ -152,3 +153,37 @@ General-purpose app creation is **not** complete. What stands in the way:
 6. **Assets are workspace-wide.** Files are deduplicated across apps by hash. A block with `asset.read` can open any asset whose id it knows, even one imported by another app. Ids are random UUIDs that only reach an app through its own records or a binding, but the host doesn't check ownership.
 7. **Templates ship with the build.** There's no way to install, share or save an app as a template yet.
 8. **Existing apps keep their old names.** v1 created the research app with the name `research`. Rename it in the library.
+
+## What Phase 9 delivers
+
+The core no longer knows any kind of record. Apps and packages declare theirs. Architecture: [ADR 012](docs/adr/012-data-is-declared.md). Reference: [docs/data/](docs/data/).
+
+- **Schema protocol.** `matter/schema/v1` in `@matter/protocol` (`data.ts`): a bounded JSON Schema subset with text, numbers, yes/no, date, date-time, choices, lists, nested objects, nullable fields, record and file links, constraints and defaults. Unsupported keywords are refused. Digest is the usual canonical SHA-256.
+- **Registry in the host.** `schemas.rs` mirrors the validator. Versions are immutable and idempotent, ids are owned (`matter.*`, `<package>.*`, the person), used versions can't be deleted, and `usedBy` lists dependents. One fixture file runs through both validators.
+- **Explicit collections.** Id, name, owning app, pinned exact schema, timestamps. Create, list, rename, query and delete (native confirm, backup, refused while shown or bound).
+- **Generic records.** Validation against the pinned schema on every write, optimistic versions, and declarative queries (8 ops, 3 sorts, pages ≤ 500) turned into parameterised SQL. Invalid writes leave nothing behind, not even an empty collection.
+- **Research kit migrated.** `matter.source`, `matter.note`, `matter.task` are JSON files in `apps/desktop/src/schemas/`. The `match` in `db.rs` is gone.
+- **DB v3.** Transactional and repeatable. Old invalid records are flagged in `record_issues`, never deleted. See [docs/data/MIGRATION.md](docs/data/MIGRATION.md).
+- **Packages with data.** `data.provides` / `requires` / `collections`, checked at pack time and install time; install is atomic. Sample: `docs/packages/habit-tracker.json`.
+- **Evolution.** Collections stay pinned. Preview → native approval → backup → all-or-nothing migration that fills defaults.
+- **Scoped access.** Bindings carry host-derived `@bind:` grants, so re-pointing one asks again and removing one revokes. Files are readable only through a record the app can reach.
+- **Data Manager.** A Data tab per app: collections, a no-JSON schema editor (JSON fallback for nested fields), generated forms with inline validation, filter, sort, paging, flagged records, versions and migration, sharing through `bind`/`unbind` patch ops. Nothing in it knows a domain.
+- **Export format 2.** Schema documents and collection metadata travel with the records.
+
+### Phase 9 tests
+
+- Rust: 60 (`cd apps/desktop/src-tauri && cargo test`). Acceptance A–G in `src/acceptance.rs`: upgrade of a populated Phase 8 store, old backup restore, failed migration rolls back, Student Planner across a restart, contacts, isolation and binding approval and revocation, asset reachability, pinning and migration, package-provided schema and its checks, bounded queries, rejected writes, export contents. Plus registry, date-time, defaults and the shared fixtures in `schemas.rs`.
+- TypeScript: 118 (`npx vitest run`), including the shared schema/record fixtures, the editor's draft ↔ schema round trip, and the `bind`/`unbind` ops.
+- In the browser against a stub host: built the Student Planner end to end in the Data tab (schema, collection, records, filter, sort, edit, 1.1.0, migrate, share, unshare). Fixed six layout and wording problems it found.
+- Debug build opened a copy of this machine's real v1 database: reached v3, built-ins seeded. That copy had no records.
+
+### Phase 9 limitations
+
+1. **The real window wasn't driven.** The UI was clicked through in a browser with a stub host; the Rust side has its own tests. Native confirm dialogs and the Tauri bridge with the new commands were not exercised by hand.
+2. **Migrations only fill defaults.** Renaming a field, changing a type or splitting one field into two means editing records first. Moving a collection to a different schema id isn't supported.
+3. **Declarative blocks are still a read-only table.** Packages can bring data but not forms or actions; editing happens in the Data tab.
+4. **The schema editor is flat.** Nested objects and lists of anything but text are edited as JSON.
+5. **No `pattern` or `email` format**, on purpose (see ADR 012).
+6. **The assistant can't define schemas or share data.** It still only rearranges blocks.
+7. **Sorting puts missing values first** (SQLite's order for NULL), which is right for "no deadline yet" only half the time.
+

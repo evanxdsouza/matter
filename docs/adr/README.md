@@ -15,6 +15,7 @@ Taken from the blueprint (section 36). These hold until a new ADR replaces one.
 | 009 | No sync until local integrity is proven | Not planned before beta |
 | 010 | Offline app execution never needs the registry | Runtime resolves packages from a local map only |
 | 011 | Matter is a platform; apps and templates are data on top of it | [011-platform-not-app.md](011-platform-not-app.md) |
+| 012 | Data models are declared as schemas; the host enforces them | [012-data-is-declared.md](012-data-is-declared.md) |
 
 ## Choices made in Phase 0 that the blueprint left open
 

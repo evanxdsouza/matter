@@ -13,6 +13,8 @@ A local-first platform for building your own desktop apps from blocks. Each app 
 
 - **Apps:** Matter opens to your apps. Create one blank or from a template, rename it, delete it (a backup is made first). Each app keeps its own data: two apps with a Notes block have separate notes. "← All apps" in the sidebar switches.
 
+- **Data:** Every app has a Data tab. Make a collection, pick what it holds or define a new kind of data with plain fields (text, numbers, dates, yes/no, choices, lists, links), then add, edit, filter and sort records in forms Matter builds from that definition. Change a kind of data by saving a new version and migrating; Matter shows what fits before anything changes. Share a collection with another app from **Sharing**; Matter asks first, and stopping takes access away. See [docs/data/SCHEMAS.md](docs/data/SCHEMAS.md).
+
 In the Research Workspace template:
 
 - **Sources:** Import PDFs. Matter keeps its own copy; your originals are never changed.
@@ -62,6 +64,7 @@ npm test && (cd apps/desktop/src-tauri && cargo test)
 | `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, backups, the Anthropic client |
 | `apps/desktop/src/templates` | App templates, as JSON. The shell never imports them; `main.tsx` passes them in |
 | `docs/` | ADRs, privacy, package format, pilot script |
+| `docs/data/` | Schema format, queries, limits, the v2→v3 upgrade, host data commands |
 | `PHASES.md` | What each build phase delivered and what it left out |
 
-Three rules hold the design together: only you commit changes (the assistant and packages can only propose or render); packages are data, never code ([ADR 004](docs/adr/README.md)); and the core never depends on an app or template ([ADR 011](docs/adr/011-platform-not-app.md)).
+Three rules hold the design together: only you commit changes (the assistant and packages can only propose or render); packages and data models are data, never code ([ADR 004](docs/adr/README.md), [ADR 012](docs/adr/012-data-is-declared.md)); and the core never depends on an app or template ([ADR 011](docs/adr/011-platform-not-app.md)).
