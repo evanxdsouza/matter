@@ -20,7 +20,7 @@
 
 @layer base {
   html {
-    background: #e8f1ff;
+    background: #ebf2fc;
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-optical-sizing: auto;
@@ -64,8 +64,8 @@
   z-index: 0;
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 50%, rgb(20 30 60 / 0.055) 0 5px, transparent 5.5px) 0 0 / 30px 30px,
-    var(--scene, #e8f1ff);
+    radial-gradient(circle at 50% 50%, rgb(20 30 60 / 0.075) 0 5px, transparent 5.5px) 0 0 / 30px 30px,
+    var(--scene, #ebf2fc);
   pointer-events: none;
 }
 

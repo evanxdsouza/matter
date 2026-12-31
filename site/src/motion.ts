@@ -12,7 +12,7 @@ const HOP = 0.5; // each half of a brick's flight, in timeline seconds
 const SCATTER = 0.35; // how far apart bricks leave
 const SEG = SCATTER + 2 * HOP; // one scene change
 const LABEL_FADE = 0.2;
-const CATCH_UP = 0.6; // seconds the picture takes to catch up with the scroll
+const CATCH_UP = 0.9; // seconds the picture takes to catch up with the scroll
 
 // Seeded so the bricks take the same flight on every visit and every resize.
 function seeded(seed: number) {
@@ -27,11 +27,11 @@ function apex(a: Pose, b: Pose, rand: () => number) {
   const dx = mx - COLS / 2;
   const dy = my - ROWS / 2;
   const dist = Math.hypot(dx, dy) || 1;
-  const push = 2 + rand() * 4;
+  const push = 0.8 + rand() * 1.4;
   return {
-    "--x": mx + (dx / dist) * push + (rand() - 0.5) * 3,
-    "--y": my + (dy / dist) * push * 0.6 - 1.5 - rand() * 2,
-    "--r": (rand() - 0.5) * 70,
+    "--x": mx + (dx / dist) * push + (rand() - 0.5),
+    "--y": my + (dy / dist) * push * 0.5 - 0.6 - rand() * 0.8,
+    "--r": (rand() - 0.5) * 24,
   };
 }
 
@@ -58,7 +58,16 @@ function looseSpot(rand: () => number) {
   return {
     "--ax": edge ? (rand() < 0.5 ? 1 + rand() * 5 : 93 + rand() * 4) : 4 + rand() * 90,
     "--ay": edge ? 14 + rand() * 76 : rand() < 0.5 ? 13 + rand() * 4 : 88 + rand() * 6,
-    "--ar": (rand() - 0.5) * 80,
+    "--ar": (rand() - 0.5) * 30,
+  };
+}
+
+/** A small step away from a loose brick's home, so the frame shifts without whirling. */
+function drift(home: ReturnType<typeof looseSpot>, rand: () => number) {
+  return {
+    "--ax": home["--ax"] + (rand() - 0.5) * 3,
+    "--ay": home["--ay"] + (rand() - 0.5) * 4,
+    "--ar": home["--ar"] + (rand() - 0.5) * 16,
   };
 }
 
@@ -77,7 +86,8 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       const rand = seeded(7);
-      const spots = LOOKS.map(() => loose.map(() => looseSpot(rand)));
+      const homes = loose.map(() => looseSpot(rand));
+      const spots = LOOKS.map(() => homes.map((h) => drift(h, rand)));
       gsap.set(root.current, { "--scene": LOOKS[0].bg });
       gsap.set(board, { "--side": LOOKS[0].side, "--lift": LOOKS[0].lift });
       loose.forEach((el, j) => gsap.set(el, spots[0][j]));

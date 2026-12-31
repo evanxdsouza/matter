@@ -227,12 +227,12 @@ export const POSES = assignPoses(FORMATIONS, BRICKS);
  */
 export type Look = { side: 0 | 0.5 | 1; lift: 0 | 1; bg: string };
 export const LOOKS: Look[] = [
-  { side: 1, lift: 0, bg: "#e8f1ff" }, // logo
-  { side: 0, lift: 0, bg: "#fff4d4" }, // research
-  { side: 1, lift: 0, bg: "#ffe8e2" }, // apps
-  { side: 0.5, lift: 1, bg: "#e3f6ec" }, // compose
-  { side: 0, lift: 0, bg: "#e2f4fb" }, // assistant
-  { side: 1, lift: 0, bg: "#fff0de" }, // history
-  { side: 0.5, lift: 1, bg: "#ecf6e2" }, // local
-  { side: 0, lift: 0, bg: "#e8f1ff" }, // waitlist
+  { side: 1, lift: 0, bg: "#ebf2fc" }, // logo
+  { side: 0, lift: 0, bg: "#fdf6e3" }, // research
+  { side: 1, lift: 0, bg: "#fcefea" }, // apps
+  { side: 0.5, lift: 1, bg: "#eaf5ef" }, // compose
+  { side: 0, lift: 0, bg: "#e9f4f8" }, // assistant
+  { side: 1, lift: 0, bg: "#fcf2e6" }, // history
+  { side: 0.5, lift: 1, bg: "#eff5e9" }, // local
+  { side: 0, lift: 0, bg: "#ebf2fc" }, // waitlist
 ];
