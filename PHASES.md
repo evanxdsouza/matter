@@ -8,8 +8,8 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 1 | Runtime: typed graph, patches, revisions, port bus | **done** | `npm test` |
 | 2 | Desktop: Tauri shell, SQLite, research kit | **built; manual check pending** | Import a PDF, write a linked note, restart, and the note is still there |
 | 3 | Composition: React Flow editor, layout, undo, export | **done** | An incompatible edge is flagged before save; export and re-import round-trip |
-| 4 | AI changes: agent tools, proposals, preview | next | The agent has no commit tool; a declined proposal changes nothing |
-| 5 | Catalogue: local packages, read-only registry | | Install pins a version; a digest mismatch is rejected |
+| 4 | AI changes: agent tools, proposals, preview | **done; live model call untested** | The agent has no commit tool; a declined proposal changes nothing |
+| 5 | Catalogue: local packages, read-only registry | next | Install pins a version; a digest mismatch is rejected |
 | 6 | Pilot: recovery, usability and privacy tests | | Force-quit mid-update keeps the last committed graph |
 | 7 | Beta: packaging, docs, vetted publishing | | |
 
@@ -65,3 +65,18 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
 - Node positions on the canvas aren't saved; it re-lays out by data flow each time.
 - No import of an export yet. The format is versioned (`"format": 1`) so import can be added later.
 - Compose was checked in a browser with a stubbed host; the native Allow dialog for a new block's grants wasn't clicked through in the real window.
+
+## What Phase 4 delivers
+
+- **Assistant panel** (rail → Assistant). Ask for a layout change in plain words; the assistant reads the workspace and proposes a change, shown as a review card with each step in plain words, any new access it needs, and Approve / Decline.
+- **The agent can't save.** It has two tools, `read_workspace` and `propose_change`, and the host fixes that list (`src-tauri/src/assistant.rs`); the renderer sends only the conversation. Approve runs the same `commitProposal` as Compose, recorded as author `user` with an `assistant:` reason. Decline drops the proposal and the store is untouched (tested).
+- **Untrusted model output is checked.** `propose_change` input is validated against `packages/runtime/src/propose.schema.json`, the same file the host sends as the tool schema. Bad ops or an incompatible link go back to the model as an error so it can fix them; nothing is shown or saved.
+- **Privacy.** The assistant sees the graph and the block catalogue, never sources, notes or tasks.
+- **Model and key.** Claude Opus 5.6 at medium effort, with server-side refusal fallbacks on. The key is taken from the environment or an `ant auth login` profile, else pasted once into the panel and kept in the macOS Keychain. It never reaches the webview. Opus 5.6 requires 30-day data retention on the Anthropic account.
+- **Tests:** 20 Rust (including "exactly two tools") and 47 TS (approve, decline, bad proposals, fallback trimming, step limit).
+
+### Phase 4 gaps
+
+- No real call to Claude has been made: this machine has no Anthropic credentials. The loop was checked with scripted replies in the browser and in tests.
+- The conversation lives in memory and is gone on restart. Long chats aren't compacted; each turn resends the full history.
+- One pending proposal at a time; a newer one replaces the older card.
