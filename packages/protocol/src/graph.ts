@@ -1,5 +1,5 @@
 // App graph contract + deterministic validator (blueprint section 12).
-import { Ajv, type ValidateFunction } from "ajv";
+import { schemaCheck, type SchemaProblem } from "./schema.js";
 import { manifestSchema, type Manifest, type PortKind } from "./manifest.js";
 
 export type Endpoint = { instance: string; port: string };
@@ -80,29 +80,22 @@ const graphSchema = {
   },
 } as const;
 
-const ajv = new Ajv({ allErrors: true });
-const checkGraphShape = ajv.compile<Graph>(graphSchema);
-const checkManifestShape = ajv.compile<Manifest>(manifestSchema);
-// Manifest config schemas are third-party input; compile them leniently but never trust them.
-const configAjv = new Ajv({ allErrors: true, strict: false });
-const configValidators = new Map<string, ValidateFunction | Error>();
+const checkGraphShape = schemaCheck(graphSchema);
+const checkManifestShape = schemaCheck(manifestSchema);
+// Manifest config schemas are third-party input: checked, never trusted.
+type Check = ReturnType<typeof schemaCheck>;
+const configValidators = new Map<string, Check | Error>();
 
-const ajvDiagnostics = (code: string, fn: ValidateFunction, prefix = ""): Diagnostic[] =>
-  (fn.errors ?? []).map((e) => ({
-    code,
-    severity: "error",
-    message: `${prefix}${e.instancePath || "/"} ${e.message ?? "is invalid"}`,
-    path: prefix + e.instancePath,
-  }));
+const toDiagnostics = (code: string, problems: SchemaProblem[], prefix = ""): Diagnostic[] =>
+  problems.map((p) => ({ code, severity: "error", message: `${prefix}${p.path || "/"} ${p.message}`, path: prefix + p.path }));
 
-export const validateManifest = (manifest: unknown): Diagnostic[] =>
-  checkManifestShape(manifest) ? [] : ajvDiagnostics("MANIFEST_INVALID", checkManifestShape);
+export const validateManifest = (manifest: unknown): Diagnostic[] => toDiagnostics("MANIFEST_INVALID", checkManifestShape(manifest));
 
-const configValidator = (ref: string, manifest: Manifest): ValidateFunction | Error => {
+const configValidator = (ref: string, manifest: Manifest): Check | Error => {
   let fn = configValidators.get(ref);
   if (!fn) {
     try {
-      fn = configAjv.compile(manifest.configSchema ?? { type: "object", additionalProperties: false });
+      fn = schemaCheck(manifest.configSchema ?? { type: "object", additionalProperties: false });
     } catch (err) {
       fn = err instanceof Error ? err : new Error(String(err));
     }
@@ -141,11 +134,13 @@ export const validateGraph = (input: unknown, packages: PackageIndex): GraphVali
     err("GRAPH_TOO_LARGE", `graph exceeds ${LIMITS.bytes} bytes`);
     return done();
   }
-  if (!checkGraphShape(input)) {
-    diagnostics.push(...ajvDiagnostics("GRAPH_INVALID", checkGraphShape));
+  const shapeProblems = checkGraphShape(input);
+  if (shapeProblems.length) {
+    diagnostics.push(...toDiagnostics("GRAPH_INVALID", shapeProblems));
     return done();
   }
-  const graph = input;
+  // The schema just checked this shape.
+  const graph = input as Graph;
 
   // 2-3. Resolve exact packages, validate config.
   const manifests = new Map<string, Manifest>();
@@ -160,7 +155,7 @@ export const validateGraph = (input: unknown, packages: PackageIndex): GraphVali
     manifests.set(id, manifest);
     const fn = configValidator(inst.package, manifest);
     if (fn instanceof Error) err("CONFIG_SCHEMA_INVALID", `${inst.package}: ${fn.message}`, `/instances/${id}`);
-    else if (!fn(inst.config ?? {})) diagnostics.push(...ajvDiagnostics("CONFIG_INVALID", fn, `/instances/${id}/config`));
+    else diagnostics.push(...toDiagnostics("CONFIG_INVALID", fn(inst.config ?? {}), `/instances/${id}/config`));
     for (const capability of manifest.capabilities ?? []) required.push({ instance: id, capability });
   }
 
