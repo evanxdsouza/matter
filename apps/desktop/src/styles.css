@@ -208,3 +208,35 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .templates button { width: 100%; text-align: left; display: grid; gap: 4px; padding: 14px; min-height: 84px; align-content: start; }
 .rail .app-switch { color: #b9dccb; padding: 0; margin-bottom: 6px; text-align: left; justify-self: start; }
 .rail .app-switch:hover { color: #fff; }
+
+/* Data Manager */
+.data-manager { display: grid; grid-template-columns: 220px 1fr; min-height: 0; height: 100%; overflow: hidden; }
+.data-side { border-right: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; overflow: auto; background: var(--wash); }
+.data-side h2 { margin: 0 0 4px; }
+.data-side hr { width: 100%; border: 0; border-top: 1px solid var(--line); }
+.data-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; width: 100%; }
+.data-side .link.on, .data-main .link.on { font-weight: 700; color: var(--ink); }
+.data-main { padding: 18px 24px; overflow: auto; display: grid; gap: 14px; align-content: start; }
+.data-head h2 { margin: 0; }
+.data-head p { margin: 4px 0; }
+.data-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--paper); display: grid; gap: 8px; }
+.data-card h2, .data-card h3 { margin: 0; }
+.data-card label { display: grid; gap: 4px; font-size: 13px; }
+.data-card summary { cursor: pointer; }
+.data-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.data-grid .wide, .data-card .wide { grid-column: 1 / -1; }
+.data-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.data-tools .spacer { flex: 1; }
+.dtable.fields input:not([type=checkbox]), .dtable.fields select { width: 100%; min-width: 0; }
+.dtable input.short { max-width: 70px; }
+.dtable tr.flagged td { background: #fff4ef; }
+.row-actions { white-space: nowrap; text-align: right; }
+.row-actions .link { margin-left: 8px; }
+.record-form .form-row { display: grid; grid-template-columns: 160px 1fr; gap: 4px 10px; align-items: center; }
+.record-form .field-problem { grid-column: 2; color: var(--danger); font-size: 12px; }
+textarea.json { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; width: 100%; }
+.problems { color: var(--danger); font-size: 13px; margin: 0; padding-left: 18px; }
+.field-list { margin: 0; padding-left: 18px; font-size: 13px; }
+.actions { display: flex; gap: 10px; align-items: center; margin: 0; }
+.pager { display: flex; gap: 8px; align-items: center; }
+.link.danger { color: var(--danger); }

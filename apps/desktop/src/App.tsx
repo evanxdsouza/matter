@@ -16,6 +16,7 @@ import { declarativeView } from "./blocks/Declarative";
 import { Catalogue } from "./Catalogue";
 import { Compose } from "./Compose";
 import { History } from "./History";
+import { DataManager } from "./data/DataManager";
 import { Assistant } from "./Assistant";
 import { gridFor, panelsByRegion, REGIONS } from "./layout";
 
@@ -127,7 +128,7 @@ export const App = ({ templates }: { templates: Template[] }) => {
   );
 };
 
-type Mode = "app" | "compose" | "history" | "catalogue";
+type Mode = "app" | "data" | "compose" | "history" | "catalogue";
 
 type WorkspaceProps = { name: string; revision: Revision; onChanged: (r: Revision) => void; onLibrary: () => void };
 
@@ -184,6 +185,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
         <p className="muted small">Revision {graph.revision}</p>
         <div className="tabs">
           {tab("app", "Workspace")}
+          {tab("data", "Data")}
           {tab("compose", "Compose")}
           {tab("history", "History")}
           {tab("catalogue", "Catalogue")}
@@ -195,7 +197,9 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
           {status && <p className="small" role="status">{status}</p>}
         </div>
       </nav>
-      {mode === "compose" ? (
+      {mode === "data" ? (
+        <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus(`Saved revision ${r.graph.revision}.`); }} />
+      ) : mode === "compose" ? (
         <Compose head={revision} onSaved={saved} />
       ) : mode === "catalogue" ? (
         <Catalogue head={revision} onChanged={() => setInstalls((n) => n + 1)} />

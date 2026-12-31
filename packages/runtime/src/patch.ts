@@ -8,7 +8,11 @@ export type PatchOp =
   | { op: "connect"; from: string; to: string; id?: string } // "instance.port"
   | { op: "disconnect"; id: string }
   | { op: "addPanel"; instance: string; region: Region }
-  | { op: "removePanel"; instance: string };
+  | { op: "removePanel"; instance: string }
+  // Sharing: `local` names another app's collection inside this one. The host asks the person
+  // before any new target takes effect.
+  | { op: "bind"; local: string; app: string; collection: string }
+  | { op: "unbind"; local: string };
 
 export const MAX_OPS = 50;
 
@@ -70,6 +74,17 @@ export const applyPatch = (
         const before = g.layout.panels.length;
         g.layout.panels = g.layout.panels.filter((p) => p.instance !== op.instance);
         if (g.layout.panels.length === before) return fail(`${at}: ${op.instance} has no panel`);
+        break;
+      }
+      case "bind":
+        if (g.bindings?.[op.local]) return fail(`${at}: ${op.local} is already shared from somewhere; unbind it first`);
+        g.bindings = { ...g.bindings, [op.local]: { app: op.app, collection: op.collection } };
+        break;
+      case "unbind": {
+        if (!g.bindings?.[op.local]) return fail(`${at}: nothing is shared as ${op.local}`);
+        const { [op.local]: _gone, ...rest } = g.bindings;
+        if (Object.keys(rest).length) g.bindings = rest;
+        else delete g.bindings;
         break;
       }
       default:

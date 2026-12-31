@@ -110,3 +110,15 @@ describe("applyPatch", () => {
     expect(r.ok).toBe(false);
   });
 });
+
+describe("sharing ops", () => {
+  it("bind adds a binding the graph validator accepts; unbind removes it and the empty map", () => {
+    const bound = applyPatch(researchGraph(), [{ op: "bind", local: "shared", app: "other", collection: "notes" }]);
+    expect(bound.ok && bound.graph.bindings).toEqual({ shared: { app: "other", collection: "notes" } });
+    const again = bound.ok ? applyPatch(bound.graph, [{ op: "bind", local: "shared", app: "x", collection: "y" }]) : bound;
+    expect(again.ok).toBe(false);
+    const gone = bound.ok ? applyPatch(bound.graph, [{ op: "unbind", local: "shared" }]) : bound;
+    expect(gone.ok && "bindings" in gone.graph).toBe(false);
+    expect(applyPatch(researchGraph(), [{ op: "unbind", local: "nope" }]).ok).toBe(false);
+  });
+});

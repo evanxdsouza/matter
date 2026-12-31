@@ -75,6 +75,8 @@ export const describeOp = (op: PatchOp): string => {
     case "disconnect": return `Disconnect link "${op.id}"`;
     case "addPanel": return `Show "${op.instance}" in the ${op.region} panel`;
     case "removePanel": return `Hide "${op.instance}"`;
+    case "bind": return `Use ${op.collection} from app ${op.app} here as "${op.local}"`;
+    case "unbind": return `Stop using the shared "${op.local}"`;
   }
 };
 

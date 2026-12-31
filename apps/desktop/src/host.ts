@@ -4,6 +4,7 @@ import type { InstalledPackage } from "./builtins";
 import type { AppSummary } from "./apps";
 import { invoke } from "@tauri-apps/api/core";
 import { RevisionConflict, type Revision, type RevisionStore } from "@matter/runtime";
+import type { SchemaDefinition } from "@matter/protocol";
 
 export type HostError = { code: string; message: string };
 
@@ -85,3 +86,52 @@ export const scopedHost = (appId: string, instanceId: string) => ({
 });
 
 export type ScopedHost = ReturnType<typeof scopedHost>;
+
+// ---------- data: schemas, collections and records, for the Data Manager ----------
+
+export type RegisteredSchema = { ref: string; owner: string; digest: string; doc: SchemaDefinition; usedBy: string[] };
+export type CollectionInfo = {
+  id: string;
+  name: string;
+  schema: string;
+  records: number;
+  flagged: number;
+  createdAt: string;
+  updatedAt: string;
+  boundTo: { app: string; collection: string } | null;
+};
+export type DataRecord = StoredRecord<Record<string, unknown>> & { problems?: string };
+export type Filter = { field: string; op: "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "contains" | "empty"; value: unknown };
+export type Query = { filter?: Filter[]; sort?: { field: string; desc?: boolean }[]; limit?: number; offset?: number };
+export type MigrationPreview = {
+  from: string;
+  to: string;
+  compatible: number;
+  incompatible: { id: string; problems: string }[];
+  changes: string[];
+  canProceed: boolean;
+};
+
+export const schemaHost = {
+  list: () => invoke<RegisteredSchema[]>("schemas_list"),
+  register: (doc: SchemaDefinition) => invoke<string>("schema_register", { doc }),
+  remove: (reference: string) => invoke<void>("schema_delete", { reference }),
+};
+
+// The person acting on one app's data: the host still keeps it inside that app and its approved bindings.
+export const dataHost = (appId: string) => ({
+  collections: () => invoke<CollectionInfo[]>("collections_list", { appId }),
+  createCollection: (id: string, name: string, schema: string) => invoke<CollectionInfo>("collection_create", { appId, id, name, schema }),
+  renameCollection: (id: string, name: string) => invoke<void>("collection_rename", { appId, id, name }),
+  // false when the person cancels the native confirmation.
+  deleteCollection: (id: string) => invoke<boolean>("collection_delete", { appId, id }),
+  query: (collectionId: string, query: Query) => invoke<{ records: DataRecord[]; total: number }>("data_query", { appId, collectionId, query }),
+  create: (collectionId: string, values: Record<string, unknown>) => invoke<DataRecord>("data_create", { appId, collectionId, values }),
+  update: (collectionId: string, record: DataRecord, values: Record<string, unknown>) =>
+    invoke<DataRecord>("data_update", { appId, collectionId, id: record.id, values, version: record.version }),
+  remove: (collectionId: string, record: DataRecord) => invoke<void>("data_delete", { appId, collectionId, id: record.id, version: record.version }),
+  previewMigration: (collectionId: string, target: string) => invoke<MigrationPreview>("migration_preview", { appId, collectionId, target }),
+  // null when the person cancels the native confirmation.
+  migrate: (collectionId: string, target: string, expectedFrom: string) =>
+    invoke<MigrationPreview | null>("migration_apply", { appId, collectionId, target, expectedFrom }),
+});
