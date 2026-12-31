@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { errorText } from "../host";
-import type { FileRef, Passage } from "../kit";
+import type { FileRef, Passage } from "../builtins";
 import { Panel, usePort, type BlockProps } from "./shared";
 
 GlobalWorkerOptions.workerSrc = workerUrl;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Source } from "../kit";
+import type { Source } from "../builtins";
 import { collectionOf, ErrorLine, Panel, useRecords, type BlockProps } from "./shared";
 
 export type Style = "apa" | "mla" | "chicago";

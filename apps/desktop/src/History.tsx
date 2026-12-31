@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Revision } from "@matter/runtime";
 import { errorText, revisionHistory, revisionStore } from "./host";
-import { packages } from "./kit";
+import { packages } from "./builtins";
 import { restoreRevision } from "./draft";
 import { Backups } from "./Backups";
 

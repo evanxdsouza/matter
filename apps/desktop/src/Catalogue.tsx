@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Revision } from "@matter/runtime";
 import registry from "./registry.json";
 import { errorText, packageHost } from "./host";
-import { applyInstalled, manifests, type InstalledPackage } from "./kit";
+import { applyInstalled, manifests, type InstalledPackage } from "./builtins";
 
 const keyOf = (m: { id: string; version: string }) => `${m.id}@${m.version}`;
 const short = (d: string) => d.replace("sha256:", "").slice(0, 12);

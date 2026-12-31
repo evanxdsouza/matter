@@ -82,3 +82,15 @@ export const manifestSchema = {
 } as const;
 
 export const packageRef = (m: Pick<Manifest, "id" | "version">) => `${m.id}@${m.version}`;
+
+// A new block's starting config is whatever its package declares as `default` in its config
+// schema. Anything required without a default is left for the person to fill in.
+export const configDefaults = (manifest: Manifest): Record<string, unknown> | undefined => {
+  const props = manifest.configSchema?.properties;
+  if (typeof props !== "object" || props === null) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, spec] of Object.entries(props)) {
+    if (typeof spec === "object" && spec !== null && "default" in spec) out[key] = structuredClone((spec as { default: unknown }).default);
+  }
+  return out;
+};

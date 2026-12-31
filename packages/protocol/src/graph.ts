@@ -6,6 +6,9 @@ export type Endpoint = { instance: string; port: string };
 export type Edge = { id: string; from: Endpoint; to: Endpoint };
 export type Instance = { package: string; config?: Record<string, unknown> };
 export type Region = "left" | "main" | "right" | "bottom";
+// A collection name used inside this app that really lives in another app. Without a binding,
+// collection names are private to their app: two apps' "notes" never meet.
+export type Binding = { app: string; collection: string };
 export type Graph = {
   schemaVersion: 1;
   appId: string;
@@ -13,6 +16,7 @@ export type Graph = {
   instances: Record<string, Instance>;
   edges: Edge[];
   layout: { panels: { instance: string; region: Region }[] };
+  bindings?: Record<string, Binding>;
 };
 
 export type Diagnostic = { code: string; severity: "error" | "warning"; message: string; path?: string };
@@ -34,6 +38,16 @@ const graphSchema = {
   required: ["schemaVersion", "appId", "revision", "instances", "edges", "layout"],
   additionalProperties: false,
   properties: {
+    bindings: {
+      type: "object",
+      propertyNames: { pattern: ID },
+      additionalProperties: {
+        type: "object",
+        required: ["app", "collection"],
+        additionalProperties: false,
+        properties: { app: { type: "string", pattern: ID }, collection: { type: "string", minLength: 1, maxLength: 64 } },
+      },
+    },
     schemaVersion: { const: 1 },
     appId: { type: "string", pattern: ID },
     revision: { type: "integer", minimum: 1 },

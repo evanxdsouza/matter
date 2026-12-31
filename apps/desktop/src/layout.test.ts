@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Region } from "@matter/protocol";
 import { gridFor, panelsByRegion } from "./layout";
-import { researchKit } from "./kit";
+import { researchKit } from "./testing";
 
 const grid = (...r: Region[]) => gridFor(new Set(r));
 

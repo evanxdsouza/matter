@@ -38,9 +38,6 @@
           "type": "builtin",
           "handler": "citations"
         }
-      },
-      "defaultConfig": {
-        "collectionId": "sources"
       }
     },
     {
@@ -73,9 +70,6 @@
           "type": "declarative",
           "view": "table:title,authors,date"
         }
-      },
-      "defaultConfig": {
-        "collectionId": "sources"
       }
     }
   ]

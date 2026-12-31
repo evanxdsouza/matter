@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "research",
+  "name": "Research Workspace",
+  "description": "Import PDFs, read them, quote passages into notes linked to the page, and track tasks.",
+  "graph": {
+    "instances": {
+      "sources": { "package": "matter.sources@1.0.0", "config": { "collectionId": "sources" } },
+      "reader": { "package": "matter.pdf-viewer@1.0.0" },
+      "notes": { "package": "matter.notes@1.0.0", "config": { "collectionId": "notes" } },
+      "tasks": { "package": "matter.tasks@1.0.0", "config": { "collectionId": "tasks" } }
+    },
+    "edges": [
+      { "id": "pick-file", "from": { "instance": "sources", "port": "file" }, "to": { "instance": "reader", "port": "file" } },
+      { "id": "pick-source", "from": { "instance": "sources", "port": "selected" }, "to": { "instance": "notes", "port": "source" } },
+      { "id": "quote", "from": { "instance": "reader", "port": "passage" }, "to": { "instance": "notes", "port": "passage" } }
+    ],
+    "layout": {
+      "panels": [
+        { "instance": "sources", "region": "left" },
+        { "instance": "reader", "region": "main" },
+        { "instance": "notes", "region": "right" },
+        { "instance": "tasks", "region": "bottom" }
+      ]
+    }
+  }
+}

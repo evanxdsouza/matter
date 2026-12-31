@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MemoryRevisionStore, createApp } from "@matter/runtime";
 import { autoLayout, defaultConfig, draftOf, freshId, restoreRevision, saveDraft } from "./draft";
-import { packages, researchGrants, researchKit } from "./kit";
+import { packages } from "./builtins";
+import { researchGrants, researchKit } from "./testing";
 
 const setup = async () => {
   const store = new MemoryRevisionStore();
@@ -34,7 +35,7 @@ describe("saveDraft", () => {
       return commit(rev, expected, grants);
     };
     const ops = [
-      { op: "addInstance" as const, id: "notes2", package: "matter.notes@1.0.0", config: defaultConfig(researchKit(), "matter.notes@1.0.0") },
+      { op: "addInstance" as const, id: "notes2", package: "matter.notes@1.0.0", config: defaultConfig(packages.get("matter.notes@1.0.0")) },
       { op: "addPanel" as const, instance: "notes2", region: "right" as const },
     ];
     const r = await saveDraft(store, packages, head, ops, "second notes");

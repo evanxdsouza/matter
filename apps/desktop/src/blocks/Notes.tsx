@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Note, Passage, Selection } from "../kit";
+import type { Note, Passage, Selection } from "../builtins";
 import { collectionOf, ErrorLine, Panel, usePort, useRecords, useWrite, type BlockProps } from "./shared";
 
 export const Notes = ({ instanceId, title, config, bus, host }: BlockProps) => {

@@ -1,12 +1,14 @@
-// First-party block manifests and the Research Workspace kit (blueprint sections 06 and 28).
-import { validateManifest, type Graph, type Manifest } from "@matter/protocol";
+// Blocks that ship inside Matter, and the live package index. No app or template lives here:
+// templates are data that use these blocks (see templates/).
+import { validateManifest, type Manifest } from "@matter/protocol";
 
-const collectionConfig = {
+// Each block names the collection it starts on; collections are private to the app they're in.
+const collectionConfig = (startOn: string) => ({
   type: "object",
   required: ["collectionId"],
-  properties: { collectionId: { type: "string", minLength: 1 } },
+  properties: { collectionId: { type: "string", minLength: 1, default: startOn } },
   additionalProperties: false,
-};
+});
 
 export const manifests: Manifest[] = [
   {
@@ -23,7 +25,7 @@ export const manifests: Manifest[] = [
         file: { type: "value", schema: "matter.fileRef@1" },
       },
     },
-    configSchema: collectionConfig,
+    configSchema: collectionConfig("sources"),
     capabilities: ["collection.read", "collection.write", "asset.import"],
     entry: { type: "builtin", handler: "sources" },
   },
@@ -55,7 +57,7 @@ export const manifests: Manifest[] = [
       },
       outputs: { notes: { type: "query", schema: "matter.note@1" } },
     },
-    configSchema: collectionConfig,
+    configSchema: collectionConfig("notes"),
     capabilities: ["collection.read", "collection.write"],
     entry: { type: "builtin", handler: "notes" },
   },
@@ -67,7 +69,7 @@ export const manifests: Manifest[] = [
     title: "Tasks",
     description: "Things to do, with optional due dates.",
     ports: { outputs: { tasks: { type: "query", schema: "matter.task@1" } } },
-    configSchema: collectionConfig,
+    configSchema: collectionConfig("tasks"),
     capabilities: ["collection.read", "collection.write"],
     entry: { type: "builtin", handler: "tasks" },
   },
@@ -93,46 +95,6 @@ export const applyInstalled = (installed: InstalledPackage[]) => {
   }
   return skipped;
 };
-
-export const RESEARCH_APP = "research";
-
-// A blank workspace: the graph and layout only, no sample records (section 06, step 1).
-export const researchKit = (): Graph => ({
-  schemaVersion: 1,
-  appId: RESEARCH_APP,
-  revision: 1,
-  instances: {
-    sources: { package: "matter.sources@1.0.0", config: { collectionId: "sources" } },
-    reader: { package: "matter.pdf-viewer@1.0.0" },
-    notes: { package: "matter.notes@1.0.0", config: { collectionId: "notes" } },
-    tasks: { package: "matter.tasks@1.0.0", config: { collectionId: "tasks" } },
-  },
-  edges: [
-    { id: "pick-file", from: { instance: "sources", port: "file" }, to: { instance: "reader", port: "file" } },
-    { id: "pick-source", from: { instance: "sources", port: "selected" }, to: { instance: "notes", port: "source" } },
-    { id: "quote", from: { instance: "reader", port: "passage" }, to: { instance: "notes", port: "passage" } },
-  ],
-  layout: {
-    panels: [
-      { instance: "sources", region: "left" },
-      { instance: "reader", region: "main" },
-      { instance: "notes", region: "right" },
-      { instance: "tasks", region: "bottom" },
-    ],
-  },
-});
-
-// Exactly what the kit's blocks declare; validateGraph's `required` must match this.
-export const researchGrants = [
-  "sources:collection.read",
-  "sources:collection.write",
-  "sources:asset.import",
-  "reader:asset.read",
-  "notes:collection.read",
-  "notes:collection.write",
-  "tasks:collection.read",
-  "tasks:collection.write",
-];
 
 export type Source = { title: string; type: string; authors: string[]; date?: string | null; assetId?: string | null };
 export type Note = { content: string; sourceId?: string | null; page?: number | null; quote?: string | null };

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { errorText, type StoredRecord } from "../host";
-import type { FileRef, Selection, Source } from "../kit";
+import type { FileRef, Selection, Source } from "../builtins";
 import { collectionOf, ErrorLine, Panel, useRecords, useWrite, type BlockProps } from "./shared";
 
 export const Sources = ({ instanceId, title, config, bus, host }: BlockProps) => {

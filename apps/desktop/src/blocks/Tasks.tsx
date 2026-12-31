@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Task } from "../kit";
+import type { Task } from "../builtins";
 import { collectionOf, ErrorLine, Panel, useRecords, useWrite, type BlockProps } from "./shared";
 
 const isOverdue = (t: Task) => t.status !== "done" && !!t.dueAt && t.dueAt < new Date().toISOString().slice(0, 10);

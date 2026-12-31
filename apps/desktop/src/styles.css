@@ -190,3 +190,19 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 
 .splash.wide { max-width: 640px; }
 .backups { display: grid; gap: 8px; margin-top: 12px; }
+
+.library { max-width: 760px; margin: 0 auto; padding: 40px 24px; display: grid; gap: 20px; align-content: start; }
+.library header .brand { color: var(--ink); margin: 0; }
+.library h1 { margin: 4px 0 0; }
+.library h2 { font-size: 15px; margin: 0; }
+.app-list li { gap: 12px; }
+.app-open { all: unset; cursor: pointer; display: grid; gap: 2px; flex: 1; padding: 4px 0; }
+.app-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.app-open:hover strong { text-decoration: underline; }
+.row { display: flex; gap: 8px; align-items: center; }
+.rename { display: flex; gap: 8px; flex: 1; }
+.rename input { flex: 1; }
+.new-app { display: grid; gap: 10px; }
+.templates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.templates button { width: 100%; text-align: left; display: grid; gap: 4px; padding: 14px; min-height: 84px; align-content: start; }
+.app-switch { color: inherit; opacity: 0.75; padding: 0; margin-bottom: 4px; text-align: left; }

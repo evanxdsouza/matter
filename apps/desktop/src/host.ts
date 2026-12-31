@@ -1,6 +1,7 @@
 // Typed wrappers over the host's commands. This file is the renderer's only door to data.
 import type { Reply, Turn } from "./agent";
-import type { InstalledPackage } from "./kit";
+import type { InstalledPackage } from "./builtins";
+import type { AppSummary } from "./apps";
 import { invoke } from "@tauri-apps/api/core";
 import { RevisionConflict, type Revision, type RevisionStore } from "@matter/runtime";
 
@@ -35,6 +36,13 @@ export const revisionStore: RevisionStore = {
       throw e;
     }
   },
+};
+
+export const appLibrary = {
+  list: () => invoke<AppSummary[]>("apps_list"),
+  rename: (appId: string, name: string) => invoke<void>("app_rename", { appId, name }),
+  // false when the person cancels the native confirmation.
+  remove: (appId: string) => invoke<boolean>("app_delete", { appId }),
 };
 
 export const createBackup = () => invoke<BackupReport>("backup_create");

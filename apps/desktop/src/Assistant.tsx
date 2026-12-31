@@ -3,7 +3,7 @@ import type { Revision } from "@matter/runtime";
 import { describeOp, runTurn, warnings, type Pending, type Turn } from "./agent";
 import { approve } from "./draft";
 import { assistant, errorText, revisionStore } from "./host";
-import { packages } from "./kit";
+import { packages } from "./builtins";
 
 type Line = { who: "you" | "assistant" | "note"; text: string };
 

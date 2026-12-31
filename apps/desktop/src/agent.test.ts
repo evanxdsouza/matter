@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MemoryRevisionStore, createApp } from "@matter/runtime";
 import { runTurn, type Pending, type Reply, type Turn } from "./agent";
 import { approve } from "./draft";
-import { packages, researchGrants, researchKit } from "./kit";
+import { packages } from "./builtins";
+import { researchGrants, researchKit } from "./testing";
 
 const setup = async () => {
   const store = new MemoryRevisionStore();

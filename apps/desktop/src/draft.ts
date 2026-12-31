@@ -1,7 +1,6 @@
 // The editor's model: a draft is the live head plus a list of patch ops. Saving goes through
 // the same preview → approve → commit path an AI proposal will (blueprint sections 19–20).
-import registry from "./registry.json";
-import { validateGraph, type Diagnostic, type Graph, type PackageIndex } from "@matter/protocol";
+import { configDefaults, validateGraph, type Diagnostic, type Graph, type Manifest, type PackageIndex } from "@matter/protocol";
 import { applyPatch, commitProposal, previewProposal, rollback, type PatchOp, type Preview, type Proposal, type Revision, type RevisionStore } from "@matter/runtime";
 
 export const draftOf = (head: Graph, ops: readonly PatchOp[], packages: PackageIndex) => {
@@ -74,10 +73,5 @@ export const restoreRevision = async (store: RevisionStore, packages: PackageInd
   return done.ok ? done : { ok: false, error: plain(done.diagnostics) };
 };
 
-// Default config for a new block: copy the one the starter kit uses for that package, so a
-// second Notes block shares the notes collection instead of failing validation.
-export const defaultConfig = (kit: Graph, pkg: string) =>
-  structuredClone(
-    Object.values(kit.instances).find((i) => i.package === pkg)?.config ??
-      registry.packages.find((p) => `${p.manifest.id}@${p.manifest.version}` === pkg)?.defaultConfig,
-  );
+// A new block starts with its package's declared defaults, nothing borrowed from a template.
+export const defaultConfig = (manifest: Manifest | undefined) => (manifest ? configDefaults(manifest) : undefined);

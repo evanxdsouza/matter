@@ -16,7 +16,7 @@ import "@xyflow/react/dist/style.css";
 import type { Manifest, Region } from "@matter/protocol";
 import type { PatchOp, Revision } from "@matter/runtime";
 import { revisionStore } from "./host";
-import { packages, researchKit } from "./kit";
+import { packages } from "./builtins";
 import { REGIONS } from "./layout";
 import { autoLayout, defaultConfig, draftOf, freshId, saveDraft } from "./draft";
 
@@ -122,7 +122,7 @@ export const Compose = ({ head, onSaved }: { head: Revision; onSaved: (r: Revisi
   const add = (m: Manifest) => {
     const pkg = `${m.id}@${m.version}`;
     const id = freshId(draft.graph, m.id.split(".").pop()!.replace(/-./g, (s) => s[1]!.toUpperCase()));
-    const config = defaultConfig(researchKit(), pkg);
+    const config = defaultConfig(packages.get(pkg));
     push({ op: "addInstance", id, package: pkg, ...(config ? { config } : {}) }, { op: "addPanel", instance: id, region: "right" });
     setSelected(id);
   };

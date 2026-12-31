@@ -29,9 +29,7 @@ if (flag === "--registry") {
     console.error(`${key} is already in the registry. Published versions never change: bump the version.`);
     process.exit(1);
   }
-  // Compose pre-fills this; blocks that read a collection start on your sources.
-  const takesCollection = Boolean((manifest.configSchema?.properties as Record<string, unknown> | undefined)?.collectionId);
-  registry.packages.push({ ...pinned, ...(takesCollection && { defaultConfig: { collectionId: "sources" } }) } as never);
+  registry.packages.push(pinned);
   writeFileSync(file, JSON.stringify(registry, null, 2) + "\n");
   console.log(`added ${key} to apps/desktop/src/registry.json`);
 } else {
