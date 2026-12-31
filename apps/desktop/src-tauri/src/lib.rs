@@ -6,6 +6,7 @@ mod assets;
 mod db;
 mod export;
 mod packages;
+mod recovery;
 
 use db::{HostError, NewRevision, Result};
 use rusqlite::Connection;
@@ -248,6 +249,39 @@ async fn asset_read(host: State<'_, Host>, app_id: String, instance_id: String, 
 }
 
 #[tauri::command]
+async fn health_check(host: State<'_, Host>) -> Result<recovery::Health> {
+    host.db(|c| recovery::check(c))
+}
+
+#[tauri::command]
+async fn backups_list(host: State<'_, Host>) -> Result<Vec<recovery::BackupInfo>> {
+    recovery::list(&host.backups)
+}
+
+/// Asks natively, so a confirmation can't be faked by the page. Returns the safety backup's name.
+#[tauri::command]
+async fn backup_restore(app: AppHandle, host: State<'_, Host>, name: String) -> Result<Option<String>> {
+    let yes = app
+        .dialog()
+        .message(format!("Restore the backup \"{name}\"? Your current workspace is saved as a backup first, so you can undo this."))
+        .title("Restore backup?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Restore".into(), "Cancel".into()))
+        .blocking_show();
+    if !yes {
+        return Ok(None);
+    }
+    host.db(|c| recovery::restore(c, &host.assets, &host.backups, &name, unix_now()?)).map(Some)
+}
+
+fn unix_now() -> Result<u64> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| HostError::Internal(e.to_string()))?
+        .as_secs())
+}
+
+#[tauri::command]
 async fn backup_create(host: State<'_, Host>) -> Result<assets::BackupReport> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -268,10 +302,22 @@ pub fn run() {
             std::fs::create_dir_all(&backups)?;
             let conn = db::open(&data.join("matter.sqlite"))?;
             app.manage(Host { conn: Mutex::new(conn), assets, backups });
+            // Daily safety net, off the startup path. A failure is logged, never fatal.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let host = handle.state::<Host>();
+                let done = unix_now().and_then(|now| host.db(|c| recovery::auto_backup(c, &host.assets, &host.backups, now)));
+                if let Err(e) = done {
+                    eprintln!("automatic backup failed: {e}");
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             apps_list,
+            health_check,
+            backups_list,
+            backup_restore,
             revision_head,
             revision_get,
             revision_history,

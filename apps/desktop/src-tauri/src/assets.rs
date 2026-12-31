@@ -27,7 +27,7 @@ fn is_sha(s: &str) -> bool {
 }
 
 // Physical paths come from the hash only; a display name never becomes a path.
-fn blob_path(dir: &Path, sha: &str) -> Result<PathBuf> {
+pub fn blob_path(dir: &Path, sha: &str) -> Result<PathBuf> {
     if !is_sha(sha) {
         return Err(HostError::Internal(format!("bad asset hash {sha:?}")));
     }

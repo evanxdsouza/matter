@@ -595,7 +595,7 @@ pub(crate) mod tests {
         c
     }
 
-    fn graph(revision: i64) -> Value {
+    pub fn graph(revision: i64) -> Value {
         json!({
             "schemaVersion": 1, "appId": "research", "revision": revision,
             "instances": {
