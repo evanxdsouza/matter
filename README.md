@@ -1,6 +1,6 @@
 # Matter
 
-A research workspace for your Mac, built from blocks. Import PDFs, read them, keep notes linked to the page you were on, track tasks, and rearrange it all. An optional assistant can propose layout changes; nothing changes until you approve. Everything stays on your computer.
+A local-first platform for building your own desktop apps from blocks. Each app is a graph of blocks you arrange in Compose; start one empty or from a template. The first template, **Research Workspace**, imports PDFs, quotes passages into notes linked to the page, and tracks tasks. An optional assistant can propose changes; nothing changes until you approve. Everything stays on your computer.
 
 **Status: beta.** macOS 12+ on Apple Silicon. Your data is backed up daily, but keep your own copy of anything you can't lose (rail → Export).
 
@@ -10,6 +10,10 @@ A research workspace for your Mac, built from blocks. Import PDFs, read them, ke
 2. The beta isn't signed with an Apple Developer ID yet, so macOS will refuse to open it the first time. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Matter. You only do this once.
 
 ## Using it
+
+- **Apps:** Matter opens to your apps. Create one blank or from a template, rename it, delete it (a backup is made first). Each app keeps its own data: two apps with a Notes block have separate notes. "← All apps" in the sidebar switches.
+
+In the Research Workspace template:
 
 - **Sources:** Import PDFs. Matter keeps its own copy; your originals are never changed.
 - **Reader:** Pick a source to read it. Select text to quote it into a note.
@@ -56,7 +60,8 @@ npm test && (cd apps/desktop/src-tauri && cargo test)
 | `packages/runtime` | Patches, previews, commits, rollback, the port bus |
 | `apps/desktop/src` | The interface: blocks, Compose, History, Catalogue, Assistant |
 | `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, backups, the Anthropic client |
+| `apps/desktop/src/templates` | App templates, as JSON. The shell never imports them; `main.tsx` passes them in |
 | `docs/` | ADRs, privacy, package format, pilot script |
 | `PHASES.md` | What each build phase delivered and what it left out |
 
-Two rules hold the design together: only you commit changes (the assistant and packages can only propose or render), and packages are data, never code ([ADR 004](docs/adr/README.md)).
+Three rules hold the design together: only you commit changes (the assistant and packages can only propose or render); packages are data, never code ([ADR 004](docs/adr/README.md)); and the core never depends on an app or template ([ADR 011](docs/adr/011-platform-not-app.md)).

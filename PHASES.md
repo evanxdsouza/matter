@@ -12,6 +12,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 5 | Catalogue: local packages, read-only registry | **done** | Install pins a version; a digest mismatch is rejected |
 | 6 | Pilot: recovery, usability and privacy tests | **built; pilot sessions not run** | Force-quit mid-update keeps the last committed graph |
 | 7 | Beta: packaging, docs, vetted publishing | **built; unsigned** | `npm run tauri build` gives a `.dmg` that opens and renders |
+| 8 | Platform generalisation: app library, templates, app-owned data | **done; general app creation not yet** | Boot into a blank app without the research kit; two apps keep separate graphs and data |
 
 ## What Phase 1 delivers
 
@@ -125,3 +126,29 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
 - **No CI.** The repo has no remote. `npm test`, `cargo test` and `npm run build` are the checks to wire up once it does.
 - **Apple Silicon only.** An Intel build needs `--target universal-apple-darwin` and the x86_64 Rust toolchain.
 - **Version is still 0.1.0.**
+
+## What Phase 8 delivers
+
+Matter is a platform; the Research Workspace is its first template. Architecture: [ADR 011](docs/adr/011-platform-not-app.md).
+
+- **App library.** Matter boots into the last app you had open, the only app, or the library. The library lists apps and opens, creates, renames and deletes them. Delete asks natively, backs up first, and is refused while another app binds to that app's data.
+- **Blank apps.** A graph with no instances. The workspace shows "This app is empty" with a way into Compose.
+- **Research is a template.** `apps/desktop/src/templates/research.json`, plain data with no app id. `main.tsx` hands templates to the shell; a test fails if the shell, protocol or runtime imports one or mentions research.
+- **Package-defined defaults.** New blocks start from `default` values in their own manifest (`configDefaults`). The research kit no longer supplies Compose's defaults, and the registry's out-of-band `defaultConfig` is gone.
+- **App-owned collections.** Records are keyed by `(app, collection)`, so same-named collections in two apps never meet. `graph.bindings` is the one explicit way to share, resolved by the host after the grant check.
+- **Migration.** Databases move to `user_version` 2 on open; v1 data goes to the single app that existed. Tested with v1 data in `db::tests::v1_data_moves_to_the_app_that_existed`. Also run on a copy of a real v1 database: integrity `ok`, no foreign-key errors, but that copy held no records, so it checks the schema rebuild, not the data move.
+- **Generic assistant.** The system prompt describes no particular app, and a test keeps app words out of it. Export covers what the app owns and binds, not the whole workspace.
+- **Tests:** 41 Rust, 60 TS (`npx vitest run`). New: blank boot with no template package ever committed, two independent apps through edits, template isolation, import boundary, bindings (share, refuse missing, self or shadowing), delete scope, v1 migration.
+
+### Phase 8 limitations
+
+General-purpose app creation is **not** complete. What stands in the way:
+
+1. **No dynamic schemas.** The host accepts records only for `matter.source@1`, `matter.note@1` and `matter.task@1`, validated by hand in `db::validate_values`. A new kind of record (a course, an invoice, a habit) needs a schema the person or a package defines, validated by the host at runtime. Until then, every new app is built from the reading blocks.
+2. **Declarative blocks barely work.** The only declarative view is a read-only `table:`. There are no forms, no editing, no filters, no actions, and no way to declare which record schema a view expects. A package can't yet describe a functional block.
+3. **No AI-generated capabilities.** The assistant can rearrange, add and remove existing blocks and change their config. It can't define a schema, a declarative block or a template, and can't create bindings (deliberately: there's no patch op for them).
+4. **Bindings have no UI.** They work in the host and protocol and are tested, but you can only create one by committing a graph by hand. Compose needs a "use a collection from another app" control.
+5. **Built-in record schemas live in the host.** `validate_values` and `notes.md` export know the reading blocks' schemas. That's package knowledge in the core; it moves out with dynamic schemas.
+6. **Assets are workspace-wide.** Files are deduplicated across apps by hash. A block with `asset.read` can open any asset whose id it knows, even one imported by another app. Ids are random UUIDs that only reach an app through its own records or a binding, but the host doesn't check ownership.
+7. **Templates ship with the build.** There's no way to install, share or save an app as a template yet.
+8. **Existing apps keep their old names.** v1 created the research app with the name `research`. Rename it in the library.

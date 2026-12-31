@@ -14,9 +14,10 @@ Taken from the blueprint (section 36). These hold until a new ADR replaces one.
 | 008 | One kit and block protocol across all app modes | `protocol/src/manifest.ts` |
 | 009 | No sync until local integrity is proven | Not planned before beta |
 | 010 | Offline app execution never needs the registry | Runtime resolves packages from a local map only |
+| 011 | Matter is a platform; apps and templates are data on top of it | [011-platform-not-app.md](011-platform-not-app.md) |
 
 ## Choices made in Phase 0 that the blueprint left open
 
 - **npm workspaces instead of pnpm.** pnpm isn't installed, and npm handles a few packages just as well. Switching later costs one lockfile.
-- **Ajv validates instance config** against each manifest's `configSchema`, as section 09 suggests.
+- **Instance config is validated** against each manifest's `configSchema`, as section 09 suggests. (Phase 0 used Ajv; Phase 7 replaced it with `@cfworker/json-schema` because Ajv generates code, which the app's CSP forbids.)
 - **The digest is SHA-256 over canonical JSON (sorted keys)**, computed with Web Crypto so the same code runs in Node and in the renderer.
