@@ -42,7 +42,7 @@ fn build(c: &mut Connection, name: &str, writer: &str) -> (String, String) {
 }
 
 fn everything() -> db::Query {
-    db::Query { filter: vec![], sort: vec![], limit: None, offset: None }
+    db::Query::default()
 }
 
 #[test]

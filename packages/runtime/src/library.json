@@ -45,6 +45,158 @@
   },
   {
     "apiVersion": "matter/v1",
+    "id": "matter.collection-query",
+    "version": "1.1.0",
+    "kind": "data",
+    "title": "Collection Query",
+    "description": "Records from one collection, filtered, sorted, searched and paged by the host and refreshed whenever it changes. Its total and summaries cover every match, not just the page.",
+    "ports": {
+      "inputs": {
+        "search": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "where": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "page": {
+          "type": "event",
+          "schema": "matter.number@1"
+        }
+      },
+      "outputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1",
+          "from": "config:collectionId"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "filter": {
+          "type": "array",
+          "maxItems": 8,
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "field",
+              "op"
+            ],
+            "properties": {
+              "field": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+              },
+              "op": {
+                "enum": [
+                  "eq",
+                  "ne",
+                  "lt",
+                  "lte",
+                  "gt",
+                  "gte",
+                  "contains",
+                  "empty"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "sort": {
+          "type": "array",
+          "maxItems": 3,
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "field"
+            ],
+            "properties": {
+              "field": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+              },
+              "desc": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "searchFields": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          }
+        },
+        "whereField": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "whereOp": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "contains"
+          ],
+          "default": "eq"
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 100
+        },
+        "summarize": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          }
+        }
+      }
+    },
+    "capabilities": [
+      "collection.read"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "collectionQuery"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
     "id": "matter.selected-record",
     "version": "1.0.0",
     "kind": "data",

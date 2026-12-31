@@ -22,6 +22,9 @@ pub enum HostError {
     GrantDenied(String),
     #[error("{0}")]
     NotFound(String),
+    /// A collection a block may use but that hasn't been created yet: no records, not an error.
+    #[error("{0}")]
+    Uninitialized(String),
     #[error("{0}")]
     Invalid(String),
     #[error("{0}")]
@@ -43,6 +46,7 @@ impl HostError {
             Self::GrantMissing(_) => "GRANT_MISSING",
             Self::GrantDenied(_) => "GRANT_DENIED",
             Self::NotFound(_) => "NOT_FOUND",
+            Self::Uninitialized(_) => "COLLECTION_UNINITIALIZED",
             Self::Invalid(_) => "INVALID",
             Self::VersionConflict(_) => "VERSION_CONFLICT",
             Self::AssetRejected(_) => "ASSET_REJECTED",
@@ -1054,6 +1058,9 @@ pub fn pinned_schema(conn: &Connection, owner: &str, collection: &str) -> Result
 
 const MAX_FILTERS: usize = 8;
 const MAX_SORTS: usize = 3;
+const MAX_SEARCH_FIELDS: usize = 8;
+const MAX_TERM: usize = 200;
+const MAX_SUMMARIES: usize = 8;
 pub const MAX_PAGE: u32 = 500;
 
 #[derive(Debug, Default, Deserialize)]
@@ -1063,6 +1070,10 @@ pub struct Query {
     pub filter: Vec<Filter>,
     #[serde(default)]
     pub sort: Vec<Sort>,
+    pub search: Option<Search>,
+    /// Number fields to total over every match, not just this page.
+    #[serde(default)]
+    pub summarize: Vec<String>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
 }
@@ -1084,10 +1095,27 @@ pub struct Sort {
     pub desc: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Search {
+    pub fields: Vec<String>,
+    pub term: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Summary {
+    pub count: i64,
+    pub sum: Option<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Page {
     pub records: Vec<Record>,
     pub total: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<std::collections::BTreeMap<String, Summary>>,
 }
 
 fn sql_value(v: &Value) -> Option<rusqlite::types::Value> {
@@ -1100,8 +1128,15 @@ fn sql_value(v: &Value) -> Option<rusqlite::types::Value> {
     }
 }
 
+// Empty is null, missing, blank text or an empty list, as in packages/runtime/src/query.ts.
+fn empty_sql(path: &str) -> (&'static str, Vec<rusqlite::types::Value>) {
+    let sql = "(json_extract(values_json, ?) IS NULL OR json_extract(values_json, ?) = '' OR (json_type(values_json, ?) = 'array' AND json_array_length(values_json, ?) = 0))";
+    (sql, vec![rusqlite::types::Value::Text(path.into()); 4])
+}
+
 /// A bounded, declarative query over one collection. Field names must be fields of the pinned
-/// schema and every value is a bound parameter: nothing a caller sends becomes SQL text.
+/// schema and every value is a bound parameter: nothing a caller sends becomes SQL text. The
+/// semantics are packages/runtime/src/query.ts's; both run packages/protocol/fixtures/query-cases.json.
 pub fn query_records(conn: &Connection, owner: &str, collection: &str, q: &Query) -> Result<Page> {
     use rusqlite::types::Value as S;
     let bad = |m: String| HostError::Invalid(format!("query: {m}"));
@@ -1114,70 +1149,132 @@ pub fn query_records(conn: &Connection, owner: &str, collection: &str, q: &Query
     }
     let doc = crate::schemas::require(conn, &pinned_schema(conn, owner, collection)?)?;
     let field = |name: &str| {
+        if !crate::schemas::is_field_name(name) {
+            return Err(bad(format!("{name} isn't a field of this collection")));
+        }
         crate::schemas::field(&doc, name).map(crate::schemas::field_type).ok_or_else(|| bad(format!("{name} isn't a field of this collection")))
     };
     let mut sql = String::from("FROM records WHERE workspace_id = ? AND app_id = ? AND collection_id = ?");
     let mut args: Vec<S> = vec![S::Text(WORKSPACE.into()), S::Text(owner.into()), S::Text(collection.into())];
     for f in &q.filter {
         let kind = field(&f.field)?;
-        let path = S::Text(format!("$.{}", f.field));
+        let path = format!("$.{}", f.field);
         let x = "json_extract(values_json, ?)";
         match (f.op.as_str(), &f.value) {
             ("empty", Value::Bool(want)) => {
-                sql.push_str(&format!(" AND ({x} IS NULL) = {}", *want as i64));
-                args.push(path);
+                let (e, a) = empty_sql(&path);
+                sql.push_str(&format!(" AND ({e}) = {}", *want as i64));
+                args.extend(a);
             }
+            ("empty", _) => return Err(bad("empty takes true or false".into())),
             ("contains", v) if kind == "array" => {
                 let v = sql_value(v).ok_or_else(|| bad("contains needs a text, number or true/false value".into()))?;
                 sql.push_str(" AND EXISTS (SELECT 1 FROM json_each(records.values_json, ?) WHERE value = ?)");
-                args.extend([path, v]);
+                args.extend([S::Text(path), v]);
             }
             ("contains", Value::String(s)) if kind == "string" => {
                 sql.push_str(&format!(" AND instr(lower({x}), lower(?)) > 0"));
-                args.extend([path, S::Text(s.clone())]);
+                args.extend([S::Text(path), S::Text(s.clone())]);
             }
             ("eq" | "ne", Value::Null) => {
                 sql.push_str(&format!(" AND {x} IS {}NULL", if f.op == "ne" { "NOT " } else { "" }));
-                args.push(path);
+                args.push(S::Text(path));
             }
             ("eq", v) => {
                 let v = sql_value(v).ok_or_else(|| bad("eq compares with one plain value".into()))?;
                 sql.push_str(&format!(" AND {x} = ?"));
-                args.extend([path, v]);
+                args.extend([S::Text(path), v]);
             }
             ("ne", v) => {
                 let v = sql_value(v).ok_or_else(|| bad("ne compares with one plain value".into()))?;
                 sql.push_str(&format!(" AND ({x} IS NULL OR {x} != ?)"));
-                args.extend([path.clone(), path, v]);
+                args.extend([S::Text(path.clone()), S::Text(path), v]);
             }
-            (op @ ("lt" | "lte" | "gt" | "gte"), v @ (Value::Number(_) | Value::String(_))) if matches!(kind, "integer" | "number" | "string") => {
+            // Numbers compare with numbers and text with text; anything else would lean on SQLite's
+            // cross-type order, which the other host doesn't share.
+            (op @ ("lt" | "lte" | "gt" | "gte"), v) if (matches!(kind, "integer" | "number") && v.is_number()) || (kind == "string" && v.is_string()) => {
                 let sym = match op { "lt" => "<", "lte" => "<=", "gt" => ">", _ => ">=" };
                 sql.push_str(&format!(" AND {x} {sym} ?"));
-                args.extend([path, sql_value(v).unwrap_or(S::Null)]);
+                args.extend([S::Text(path), sql_value(v).unwrap_or(S::Null)]);
             }
-            (op, _) => return Err(bad(format!("{op} can't be used on {} ({kind})", f.field))),
+            (op, _) => return Err(bad(format!("{op} can't be used on {} ({kind}) with that value", f.field))),
+        }
+    }
+    if let Some(search) = q.search.as_ref() {
+        if search.fields.len() > MAX_SEARCH_FIELDS || search.term.chars().count() > MAX_TERM {
+            return Err(bad(format!("search looks in at most {MAX_SEARCH_FIELDS} fields for up to {MAX_TERM} characters")));
+        }
+        for f in &search.fields {
+            if field(f)? != "string" {
+                return Err(bad(format!("search only looks in text fields; {f} isn't one")));
+            }
+        }
+        if !search.term.is_empty() && !search.fields.is_empty() {
+            let any: Vec<&str> = search.fields.iter().map(|_| "instr(lower(json_extract(values_json, ?)), lower(?)) > 0").collect();
+            sql.push_str(&format!(" AND ({})", any.join(" OR ")));
+            for f in &search.fields {
+                args.extend([S::Text(format!("$.{f}")), S::Text(search.term.clone())]);
+            }
+        }
+    }
+    if q.summarize.len() > MAX_SUMMARIES {
+        return Err(bad(format!("at most {MAX_SUMMARIES} summaries")));
+    }
+    for f in &q.summarize {
+        if !matches!(field(f)?, "integer" | "number") {
+            return Err(bad(format!("only number fields can be summed; {f} isn't one")));
         }
     }
     let total: i64 = conn.query_row(&format!("SELECT count(*) {sql}"), rusqlite::params_from_iter(args.iter()), |r| r.get(0))?;
+    let summary = if q.summarize.is_empty() {
+        None
+    } else {
+        let mut out = std::collections::BTreeMap::new();
+        for f in &q.summarize {
+            let x = "json_extract(values_json, ?)";
+            let num = format!("CASE WHEN typeof({x}) IN ('integer', 'real') THEN {x} END");
+            let mut a = vec![S::Text(format!("$.{f}")); 8];
+            a.extend(args.iter().cloned());
+            let s = conn.query_row(
+                &format!("SELECT count({num}), sum({num}), min({num}), max({num}) {sql}"),
+                rusqlite::params_from_iter(a.iter()),
+                |r| Ok(Summary { count: r.get(0)?, sum: r.get(1)?, min: r.get(2)?, max: r.get(3)? }),
+            )?;
+            out.insert(f.clone(), s);
+        }
+        Some(out)
+    };
+    // Empty values sort last in either direction and tie with one another; then creation order and
+    // id, so every page boundary is stable.
     let mut order = vec![];
+    let mut order_args = vec![];
     for s in &q.sort {
         let dir = if s.desc { "DESC" } else { "ASC" };
         match s.field.as_str() {
             "createdAt" => order.push(format!("created_at {dir}")),
             "updatedAt" => order.push(format!("updated_at {dir}")),
             name => {
-                field(name)?;
-                order.push(format!("json_extract(values_json, ?) {dir}"));
-                args.push(S::Text(format!("$.{name}")));
+                let kind = field(name)?;
+                if matches!(kind, "array" | "object") {
+                    return Err(bad(format!("can't sort by {name} ({kind})")));
+                }
+                let path = format!("$.{name}");
+                let (e, a) = empty_sql(&path);
+                order.push(format!("{e} ASC"));
+                order_args.extend(a.clone());
+                order.push(format!("CASE WHEN {e} THEN NULL ELSE json_extract(values_json, ?) END {dir}"));
+                order_args.extend(a);
+                order_args.push(S::Text(path));
             }
         }
     }
     order.extend(["created_at".into(), "id".into()]);
+    args.extend(order_args);
     args.extend([S::Integer(limit as i64), S::Integer(q.offset.unwrap_or(0) as i64)]);
     let mut stmt = conn.prepare(&format!("SELECT {RECORD_COLS} {sql} ORDER BY {} LIMIT ? OFFSET ?", order.join(", ")))?;
     let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), row_to_record)?;
     let records = rows.map(|r| parse_record(r?)).collect::<Result<_>>()?;
-    Ok(Page { records, total })
+    Ok(Page { records, total, summary })
 }
 
 // ---------- assets ----------

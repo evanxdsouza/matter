@@ -8,6 +8,8 @@ mod assistant;
 mod hardening;
 #[cfg(test)]
 mod phase10;
+#[cfg(test)]
+mod phase11;
 mod assets;
 mod db;
 mod export;
@@ -248,6 +250,10 @@ struct Dataset {
     collection: serde_json::Value,
     records: Vec<db::Record>,
     total: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<std::collections::BTreeMap<String, db::Summary>>,
 }
 
 #[tauri::command]
@@ -257,9 +263,14 @@ async fn records_query(host: State<'_, Host>, app_id: String, instance_id: Strin
 
 fn scoped_query(c: &Connection, app_id: &str, instance: &str, collection: &str, query: &db::Query) -> Result<Dataset> {
     let (owner, name, _) = scoped(c, app_id, instance, "collection.read", collection)?;
-    let schema = db::pinned_schema(c, &owner, &name)?;
+    // Checked after the grant, so only a block that may read it learns it doesn't exist yet.
+    let schema = db::pinned_schema(c, &owner, &name).map_err(|e| match e {
+        HostError::NotFound(_) => HostError::Uninitialized(format!("{collection} has no records yet; it's created by its first write")),
+        e => e,
+    })?;
     let page = db::query_records(c, &owner, &name, query)?;
-    Ok(Dataset { collection: serde_json::json!({ "owner": owner, "id": name, "schema": schema }), records: page.records, total: page.total })
+    let offset = query.offset.filter(|o| *o > 0);
+    Ok(Dataset { collection: serde_json::json!({ "owner": owner, "id": name, "schema": schema }), records: page.records, total: page.total, offset, summary: page.summary })
 }
 
 #[tauri::command]

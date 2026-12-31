@@ -50,15 +50,20 @@ describe("value and query ports", () => {
   it("show loading, then ready, and a failure as failed downstream too", async () => {
     const { world } = planner();
     const gate = deferred();
-    const g = graph("planner", { q: query(), n: { package: lib("count") }, bad: query("missing"), n2: { package: lib("count") } }, ["q.records -> n.records", "bad.records -> n2.records"]);
-    const { session, stop } = start(world, g, { delay: () => gate.promise });
+    // Phase 11: a collection that doesn't exist yet is "no data yet", not a failure; a refused read is the failure here.
+    const g = graph("planner", { q: query(), n: { package: lib("count") }, bad: query(), n2: { package: lib("count") }, later: query("missing") }, ["q.records -> n.records", "bad.records -> n2.records"]);
+    const grants = new Set([...approved(g)].filter((k) => !k.includes("bad:")));
+    const { session, stop } = start(world, g, { delay: () => gate.promise, grants });
     expect(session.output("q", "records").status).toBe("loading");
     expect(session.lifecycle("q")).toBe("loading");
     gate.release();
     await session.idle();
     expect(session.lifecycle("q")).toBe("ready");
-    expect(session.output("n2", "count")).toMatchObject({ status: "failed", error: expect.stringContaining("no collection") });
+    expect(session.output("n2", "count")).toMatchObject({ status: "failed", error: expect.stringContaining("has not been granted") });
     expect(session.lifecycle("bad")).toBe("failed");
+    expect(session.output("later", "records")).toEqual({ status: "unset" });
+    expect(session.lifecycle("later")).not.toBe("failed");
+    expect(session.diagnostics().find((d) => d.instance === "later")!.log.at(-1)).toMatchObject({ level: "info", code: "COLLECTION_UNINITIALIZED" });
     stop();
   });
 

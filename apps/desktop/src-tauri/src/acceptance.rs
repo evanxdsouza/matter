@@ -211,7 +211,8 @@ fn a_student_planner_needs_only_a_schema() {
     let open = db::query_records(&c, "planner", "assignments", &q(json!({ "filter": [{ "field": "completed", "op": "eq", "value": false }] }))).unwrap();
     assert_eq!(open.total, 3);
     let by_deadline = db::query_records(&c, "planner", "assignments", &q(json!({ "sort": [{ "field": "deadline" }] }))).unwrap();
-    assert_eq!(titles(&by_deadline, "title"), ["Problem set", "Lab report", "Reading", "Essay"]);
+    // Phase 11: empty values sort last, as the Sort block always did (was first, SQLite's NULL order).
+    assert_eq!(titles(&by_deadline, "title"), ["Lab report", "Reading", "Essay", "Problem set"]);
     let due_soon = db::query_records(&c, "planner", "assignments", &q(json!({
         "filter": [{ "field": "deadline", "op": "lte", "value": "2027-01-31" }, { "field": "completed", "op": "eq", "value": false }] }))).unwrap();
     assert_eq!(titles(&due_soon, "title"), ["Reading"]);

@@ -1,0 +1,69 @@
+{
+  "note": "One query semantics, two hosts: packages/runtime/test/query.test.ts runs these through runQuery, src-tauri/src/phase11.rs through db::query_records. Records are created in this order; results list each record's key.",
+  "schema": {
+    "apiVersion": "matter/schema/v1", "id": "test.row", "version": "1.0.0", "title": "Row",
+    "definition": {
+      "type": "object", "required": ["key", "qty", "done"],
+      "properties": {
+        "key": { "type": "string" },
+        "name": { "type": ["string", "null"] },
+        "amount": { "type": ["number", "null"] },
+        "qty": { "type": "integer" },
+        "done": { "type": "boolean" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "when": { "type": ["string", "null"], "format": "date" }
+      }
+    }
+  },
+  "records": [
+    { "key": "k0", "name": "Alpha", "amount": 10, "qty": 3, "done": false, "tags": ["x"], "when": "2027-01-05" },
+    { "key": "k1", "name": "beta", "amount": 2.5, "qty": 1, "done": true, "tags": [], "when": null },
+    { "key": "k2", "name": "", "amount": null, "qty": 2, "done": false, "tags": ["x", "y"], "when": "2027-01-01" },
+    { "key": "k3", "name": "Gamma ray", "amount": -4, "qty": 3, "done": true, "tags": ["y"], "when": "2027-02-01" },
+    { "key": "k4", "name": null, "amount": 10, "qty": 0, "done": false, "tags": ["z"], "when": "2027-01-05" },
+    { "key": "k5", "name": "alphabet", "amount": 0.5, "qty": 5, "done": false, "tags": ["x"], "when": null },
+    { "key": "k6", "amount": 7, "qty": 2, "done": true, "tags": [], "when": "2026-12-31" }
+  ],
+  "cases": [
+    { "name": "everything, in creation order", "query": {}, "keys": ["k0", "k1", "k2", "k3", "k4", "k5", "k6"], "total": 7 },
+    { "name": "eq on a yes/no field", "query": { "filter": [{ "field": "done", "op": "eq", "value": false }] }, "keys": ["k0", "k2", "k4", "k5"], "total": 4 },
+    { "name": "empty is null, missing or blank text", "query": { "filter": [{ "field": "name", "op": "empty", "value": true }] }, "keys": ["k2", "k4", "k6"], "total": 3 },
+    { "name": "an empty list is empty", "query": { "filter": [{ "field": "tags", "op": "empty", "value": true }] }, "keys": ["k1", "k6"], "total": 2 },
+    { "name": "not empty", "query": { "filter": [{ "field": "tags", "op": "empty", "value": false }] }, "keys": ["k0", "k2", "k3", "k4", "k5"], "total": 5 },
+    { "name": "contains on text ignores ASCII case", "query": { "filter": [{ "field": "name", "op": "contains", "value": "ALPHA" }] }, "keys": ["k0", "k5"], "total": 2 },
+    { "name": "contains on a list", "query": { "filter": [{ "field": "tags", "op": "contains", "value": "x" }] }, "keys": ["k0", "k2", "k5"], "total": 3 },
+    { "name": "gt skips empty values", "query": { "filter": [{ "field": "amount", "op": "gt", "value": 2 }] }, "keys": ["k0", "k1", "k4", "k6"], "total": 4 },
+    { "name": "ne keeps empty values", "query": { "filter": [{ "field": "amount", "op": "ne", "value": 10 }] }, "keys": ["k1", "k2", "k3", "k5", "k6"], "total": 5 },
+    { "name": "eq null", "query": { "filter": [{ "field": "amount", "op": "eq", "value": null }] }, "keys": ["k2"], "total": 1 },
+    { "name": "dates compare as text", "query": { "filter": [{ "field": "when", "op": "lte", "value": "2027-01-01" }] }, "keys": ["k2", "k6"], "total": 2 },
+    { "name": "ascending, empty last", "query": { "sort": [{ "field": "amount" }] }, "keys": ["k3", "k5", "k1", "k6", "k0", "k4", "k2"], "total": 7 },
+    { "name": "descending, empty still last, ties by creation", "query": { "sort": [{ "field": "amount", "desc": true }] }, "keys": ["k0", "k4", "k6", "k1", "k5", "k3", "k2"], "total": 7 },
+    { "name": "text by code unit; blank, null and missing tie last", "query": { "sort": [{ "field": "name" }] }, "keys": ["k0", "k3", "k5", "k1", "k2", "k4", "k6"], "total": 7 },
+    { "name": "two keys", "query": { "sort": [{ "field": "done" }, { "field": "qty", "desc": true }] }, "keys": ["k5", "k0", "k2", "k4", "k3", "k6", "k1"], "total": 7 },
+    { "name": "dates", "query": { "sort": [{ "field": "when" }] }, "keys": ["k6", "k2", "k0", "k4", "k3", "k1", "k5"], "total": 7 },
+    { "name": "newest first", "query": { "sort": [{ "field": "createdAt", "desc": true }] }, "keys": ["k6", "k5", "k4", "k3", "k2", "k1", "k0"], "total": 7 },
+    { "name": "page 1", "query": { "sort": [{ "field": "amount" }], "limit": 3 }, "keys": ["k3", "k5", "k1"], "total": 7 },
+    { "name": "page 2", "query": { "sort": [{ "field": "amount" }], "limit": 3, "offset": 3 }, "keys": ["k6", "k0", "k4"], "total": 7 },
+    { "name": "page 3", "query": { "sort": [{ "field": "amount" }], "limit": 3, "offset": 6 }, "keys": ["k2"], "total": 7 },
+    { "name": "past the end", "query": { "limit": 3, "offset": 9 }, "keys": [], "total": 7 },
+    { "name": "search", "query": { "search": { "fields": ["name"], "term": "al" } }, "keys": ["k0", "k5"], "total": 2 },
+    { "name": "search over two fields", "query": { "search": { "fields": ["name", "key"], "term": "A" } }, "keys": ["k0", "k1", "k3", "k5"], "total": 4 },
+    { "name": "an empty search finds everything", "query": { "search": { "fields": ["name"], "term": "" } }, "keys": ["k0", "k1", "k2", "k3", "k4", "k5", "k6"], "total": 7 },
+    { "name": "filter, search and sort together", "query": { "filter": [{ "field": "done", "op": "eq", "value": false }], "search": { "fields": ["name"], "term": "alpha" }, "sort": [{ "field": "qty" }] }, "keys": ["k0", "k5"], "total": 2 },
+    { "name": "summaries cover every match, not the page", "query": { "filter": [{ "field": "done", "op": "eq", "value": false }], "summarize": ["amount", "qty"], "limit": 1 }, "keys": ["k0"], "total": 4,
+      "summary": { "amount": { "count": 3, "sum": 20.5, "min": 0.5, "max": 10 }, "qty": { "count": 4, "sum": 10, "min": 0, "max": 5 } } },
+    { "name": "a summary of nothing", "query": { "filter": [{ "field": "qty", "op": "gt", "value": 100 }], "summarize": ["amount"] }, "keys": [], "total": 0,
+      "summary": { "amount": { "count": 0, "sum": null, "min": null, "max": null } } }
+  ],
+  "refused": [
+    { "name": "unknown field", "query": { "filter": [{ "field": "nope", "op": "eq", "value": 1 }] } },
+    { "name": "contains on a number", "query": { "filter": [{ "field": "amount", "op": "contains", "value": 1 }] } },
+    { "name": "text compared with a number", "query": { "filter": [{ "field": "name", "op": "lt", "value": 3 }] } },
+    { "name": "empty needs true or false", "query": { "filter": [{ "field": "name", "op": "empty", "value": "yes" }] } },
+    { "name": "sort by a list", "query": { "sort": [{ "field": "tags" }] } },
+    { "name": "sum text", "query": { "summarize": ["name"] } },
+    { "name": "search a number", "query": { "search": { "fields": ["qty"], "term": "1" } } },
+    { "name": "a page of nothing", "query": { "limit": 0 } },
+    { "name": "a page too big", "query": { "limit": 501 } }
+  ]
+}

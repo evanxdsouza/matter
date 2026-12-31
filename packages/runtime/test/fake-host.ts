@@ -4,9 +4,10 @@
 // src-tauri's own tests cover that.
 import { applyDefaults, collectionTarget, schemaRef, validateRecord, type Dataset, type Graph, type RecordEnvelope, type SchemaDefinition } from "@matter/protocol";
 import { hostGrants } from "../src/access.js";
-import type { HostAdapter, Query } from "../src/session.js";
+import { runQuery, type Query } from "../src/query.js";
+import type { HostAdapter } from "../src/session.js";
 
-type Stored = { pin: string; records: Map<string, RecordEnvelope> };
+type Stored = { pin: string; records: Map<string, RecordEnvelope>; stamps: Map<string, { created: number; updated: number }> };
 export type Change = { owner: string; collection: string } | { all: true };
 
 export const createWorld = (schemas: SchemaDefinition[]) => {
@@ -15,6 +16,11 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
   const watchers = new Set<(c: Change) => void>();
   const calls: { app: string; instance: string; op: string }[] = [];
   let next = 0;
+  let clock = 0;
+  const stamp = (c: Stored, id: string) => {
+    const at = ++clock;
+    c.stamps.set(id, { created: c.stamps.get(id)?.created ?? at, updated: at });
+  };
 
   const grab = (key: string) => {
     const c = collections.get(key);
@@ -28,11 +34,12 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
     schema: (ref: string) => registry.get(ref),
     addSchema: (s: SchemaDefinition) => void registry.set(schemaRef(s), s),
     createCollection(owner: string, name: string, pin: string, rows: Record<string, unknown>[] = []) {
-      const c: Stored = { pin, records: new Map() };
+      const c: Stored = { pin, records: new Map(), stamps: new Map() };
       collections.set(`${owner}/${name}`, c);
       for (const values of rows) {
         const id = `r${++next}`;
         c.records.set(id, { id, version: 1, values: applyDefaults(registry.get(pin)!, values) });
+        stamp(c, id);
       }
       return [...c.records.keys()];
     },
@@ -46,6 +53,11 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
       const c = grab(`${owner}/${name}`);
       const rec = c.records.get(id)!;
       c.records.set(id, { ...rec, version: rec.version + 1, values });
+      stamp(c, id);
+      changed({ owner, collection: name });
+    },
+    personDelete(owner: string, name: string, id: string) {
+      grab(`${owner}/${name}`).records.delete(id);
       changed({ owner, collection: name });
     },
     changed,
@@ -75,11 +87,14 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
         schema: (ref) => registry.get(ref),
         async query(instance, local, q?: Query): Promise<Dataset> {
           const [owner, name] = authorize(instance, "collection.read", local);
+          // Like the host: checked after the grant, and not the same thing as a missing collection.
+          const c = collections.get(`${owner}/${name}`);
+          if (!c) throw { code: "COLLECTION_UNINITIALIZED", message: `${local} has no records yet` };
           // Read now, answer later: a slow reply carries the data as it was when asked.
-          const c = grab(`${owner}/${name}`);
-          const all = [...c.records.values()].map((r) => structuredClone(r));
+          const rows = [...c.records.values()].map((record) => ({ record, ...c.stamps.get(record.id)! }));
+          const page = runQuery(rows, q ?? {}, registry.get(c.pin)!);
           await wait("query");
-          return { collection: { owner, id: name, schema: c.pin }, records: all.slice(0, q?.limit ?? 500), total: all.length };
+          return { collection: { owner, id: name, schema: c.pin }, ...page, ...(q?.offset ? { offset: q.offset } : {}) };
         },
         async create(instance, local, values) {
           const [owner, name] = authorize(instance, "collection.write", local);
@@ -89,6 +104,7 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
           check(c.pin, full);
           const rec = { id: `r${++next}`, version: 1, values: full };
           c.records.set(rec.id, rec);
+          stamp(c, rec.id);
           changed({ owner, collection: name });
           return structuredClone(rec);
         },
@@ -102,6 +118,7 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
           if (rec.version !== version) throw { code: "VERSION_CONFLICT", message: `record ${id} is at version ${rec.version}, not ${version}` };
           const saved = { id, version: version + 1, values };
           c.records.set(id, saved);
+          stamp(c, id);
           changed({ owner, collection: name });
           return structuredClone(saved);
         },

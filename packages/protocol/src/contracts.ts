@@ -12,7 +12,22 @@ export const PAYLOAD_BYTES = 1_000_000;
 export type CollectionRef = { owner: string; id: string; schema: string }; // schema is exact: id@x.y.z
 export type RecordEnvelope = { id: string; version: number; values: Record<string, unknown> };
 // `fields` is set when a projection kept only some fields; those are checked, the rest are absent.
-export type Dataset = { collection: CollectionRef; records: RecordEnvelope[]; total: number; fields?: string[] };
+// `offset` is where these records start among `total` matches; `summary` totals number fields over
+// every match (computed by the host); `incomplete` says a transform saw fewer records than exist,
+// so its records and `total` describe only what it saw (docs/runtime/QUERIES.md).
+export type Summary = { count: number; sum: number | null; min: number | null; max: number | null };
+export type Dataset = {
+  collection: CollectionRef;
+  records: RecordEnvelope[];
+  total: number;
+  fields?: string[];
+  offset?: number;
+  incomplete?: true;
+  summary?: Record<string, Summary>;
+};
+
+/** Every record that matches is here: nothing skipped by paging, limits or a transform working on a slice. */
+export const isComplete = (ds: Dataset) => !ds.incomplete && (ds.offset ?? 0) === 0 && ds.records.length === ds.total;
 export type RecordValue = RecordEnvelope & { collection: CollectionRef; fields?: string[] };
 export type ActionResult = { ok: true; recordId?: string; version?: number } | { ok: false; code: string; message: string };
 
@@ -67,11 +82,21 @@ const recordShape = {
   properties: { id, version: { type: "integer", minimum: 1 }, values: { type: "object" } },
 };
 const fields = { type: "array", maxItems: 64, uniqueItems: true, items: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" } };
+const maybeNumber = { type: ["number", "null"] };
+const summary = {
+  type: "object",
+  maxProperties: 8,
+  propertyNames: { pattern: "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" },
+  additionalProperties: { type: "object", required: ["count", "sum", "min", "max"], additionalProperties: false, properties: { count: { type: "integer", minimum: 0 }, sum: maybeNumber, min: maybeNumber, max: maybeNumber } },
+};
 const checkDataset = schemaCheck({
   type: "object",
   required: ["collection", "records", "total"],
   additionalProperties: false,
-  properties: { collection: collectionShape, records: { type: "array", maxItems: 10_000, items: recordShape }, total: { type: "integer", minimum: 0 }, fields },
+  properties: {
+    collection: collectionShape, records: { type: "array", maxItems: 10_000, items: recordShape }, total: { type: "integer", minimum: 0 }, fields,
+    offset: { type: "integer", minimum: 0 }, incomplete: { const: true }, summary,
+  },
 });
 const checkRecordValue = schemaCheck({
   ...recordShape,
@@ -115,7 +140,7 @@ export const validatePayload = (kind: PortKind, ref: string, payload: unknown, l
   if (env.fields?.some((f) => !schema.definition.properties?.[f])) return [{ path: "/fields", message: `names a field ${pin} doesn't have` }];
   if (kind !== "query") return recordProblems(schema, (env as RecordValue).values, env.fields, "");
   const ds = env as Dataset;
-  if (ds.total < ds.records.length) return [{ path: "/total", message: "is smaller than the number of records" }];
+  if (ds.total < ds.records.length + (ds.offset ?? 0)) return [{ path: "/total", message: "is smaller than the number of records before and on this page" }];
   for (const [i, r] of ds.records.entries()) {
     const problems = recordProblems(schema, r.values, ds.fields, `/records/${i}`);
     if (problems.length) return problems;

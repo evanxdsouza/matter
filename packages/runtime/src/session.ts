@@ -18,13 +18,15 @@ import {
   type RecordEnvelope,
   type SchemaLookup,
 } from "@matter/protocol";
+import type { Query } from "./query.js";
 
 export const RUNTIME_LIMITS = {
   eventQueue: 256, // pending events per session; more is a runaway, not a backlog
   eventChain: 16, // events caused by events
   actionChain: 4, // actions requested while handling an action's consequences
   stepsPerFlush: 10_000,
-  concurrentTasks: 16,
+  concurrentTasks: 16, // async operations in flight, superseded ones included until they return
+  queuedTasks: 256, // waiting for a slot; one per block and key, so more means a block is misbehaving
   actionsPerSecond: 20,
   diagnostics: 20, // kept per block
 } as const;
@@ -37,7 +39,6 @@ export type PortState =
 
 export type Lifecycle = "initialising" | "idle" | "running" | "loading" | "ready" | "failed" | "disposed";
 export type Meta = { correlationId: string; chain: number; source: string }; // source: an instance id, or "user"
-export type Query = { filter?: { field: string; op: string; value: unknown }[]; sort?: { field: string; desc?: boolean }[]; limit?: number; offset?: number };
 export type HostError = { code: string; message: string };
 
 /** What the runtime needs from a host. Every call names the acting instance; the host checks it. */
@@ -128,7 +129,7 @@ export const summarize = (s: PortState | undefined): string => {
   const v = s.value as Partial<Dataset & RecordEnvelope> | null;
   if (v === null) return "empty (null)";
   if (typeof v !== "object") return `a ${typeof v}`;
-  if (Array.isArray(v.records)) return `${v.records.length} of ${v.total} records of ${v.collection?.schema}`;
+  if (Array.isArray(v.records)) return `${v.records.length} of ${v.total} records of ${v.collection?.schema}${v.incomplete ? " (only part of the collection was looked at)" : ""}`;
   if (typeof v.id === "string" && v.collection) return `record ${v.id} v${v.version} of ${v.collection.schema}`;
   return "ready";
 };
@@ -186,6 +187,13 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
   const listeners = new Map<string, Set<(s: PortState | unknown) => void>>();
   const queue: { instance: string; port: string; payload: unknown; meta: Meta }[] = [];
   const pending = new Set<Promise<void>>();
+  // Async work beyond capacity waits here, at most one entry per (block, key): the newest request.
+  type Job = { node: Node; key: string; ctl: AbortController; seq: number; run: () => Promise<void> };
+  const waiting: Job[] = [];
+  let inFlight = 0;
+  let starts = 0;
+  let jobs = 0;
+  let relevant: ReadonlySet<string> | null = null; // null: every block counts as relevant
   const changed = new Set<string>();
   const actionTimes: number[] = [];
   let disposed = false;
@@ -378,26 +386,47 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
       task: (key, work, done) => {
         const node = self();
         if (disposed) return;
+        // Superseded, never lost: the older request (running or waiting) is dropped, this one is kept.
         node.tasks.get(key)?.abort();
-        if (pending.size >= RUNTIME_LIMITS.concurrentTasks) {
-          record(node, "error", "TOO_MUCH_WORK", `more than ${RUNTIME_LIMITS.concurrentTasks} operations waiting; ${key} was not started`);
+        const queued = waiting.findIndex((j) => j.node === node && j.key === key);
+        if (queued >= 0) waiting.splice(queued, 1);
+        else if (inFlight >= RUNTIME_LIMITS.concurrentTasks && waiting.length >= RUNTIME_LIMITS.queuedTasks) {
+          record(node, "error", "TOO_MUCH_WORK", `more than ${RUNTIME_LIMITS.queuedTasks} operations waiting; ${key} was not started`);
           return;
         }
         const ctl = new AbortController();
         node.tasks.set(key, ctl);
         touch(node);
-        const p: Promise<void> = work(ctl.signal)
-          .then((value) => ({ ok: true as const, value }), (e: unknown) => ({ ok: false as const, error: asHostError(e) }))
-          .then((r) => (disposed || ctl.signal.aborted ? STALE : r))
-          .then((r) => {
-            if (node.tasks.get(key) === ctl) node.tasks.delete(key);
-            if (r === STALE) return;
-            touch(node);
-            done(r);
-            flushNow();
-          })
-          .finally(() => pending.delete(p));
-        pending.add(p);
+        const run = () => {
+          inFlight++;
+          let started: ReturnType<typeof work>;
+          try {
+            started = work(ctl.signal);
+          } catch (e) {
+            started = Promise.reject(e);
+          }
+          const p: Promise<void> = started
+            .then((value) => ({ ok: true as const, value }), (e: unknown) => ({ ok: false as const, error: asHostError(e) }))
+            .then((r) => (disposed || ctl.signal.aborted ? STALE : r))
+            .then((r) => {
+              if (node.tasks.get(key) === ctl) node.tasks.delete(key);
+              if (r === STALE) return;
+              touch(node);
+              done(r);
+              flushNow();
+            })
+            .finally(() => {
+              inFlight--;
+              pending.delete(p);
+              pump();
+            });
+          pending.add(p);
+          return p;
+        };
+        const job: Job = { node, key, ctl, seq: ++jobs, run };
+        if (inFlight < RUNTIME_LIMITS.concurrentTasks) return void run();
+        if (!waiting.some((j) => j.node === node)) record(node, "info", "TASK_QUEUED", `waiting for one of ${RUNTIME_LIMITS.concurrentTasks} slots`);
+        waiting.push(job);
       },
       show: (state) => {
         const node = self();
@@ -428,7 +457,8 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
       for (const [port] of outs) if (port in out) publish(n, port, { status: "ready", value: out[port] });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      record(n, "error", "COMPUTE_FAILED", message);
+      const code = typeof (e as { code?: unknown })?.code === "string" ? (e as { code: string }).code : "COMPUTE_FAILED";
+      record(n, "error", code, message);
       all({ status: "failed", error: message });
     }
   };
@@ -486,6 +516,15 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
   };
   const flushNow = () => (flushing ? undefined : flush());
 
+  // Oldest relevant job first; every fourth start takes the oldest of all, so nothing waits forever.
+  const take = (): Job => {
+    const i = ++starts % 4 === 0 || !relevant ? 0 : Math.max(0, waiting.findIndex((j) => relevant!.has(j.node.id)));
+    return waiting.splice(i, 1)[0]!;
+  };
+  const pump = () => {
+    while (!disposed && inFlight < RUNTIME_LIMITS.concurrentTasks && waiting.length) void take().run();
+  };
+
   const notify = () => {
     const ids = [...changed];
     changed.clear();
@@ -496,7 +535,8 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
   const lifecycle = (n: Node): Lifecycle => {
     if (disposed) return "disposed";
     if (n.starting) return "initialising";
-    if (n.error) return "failed";
+    // A refused read logs as "denied", not "error", but the block still has nothing to give.
+    if (n.error || [...n.outputs.values(), n.shown].some((s) => s.status === "failed")) return "failed";
     if (n.busy) return "running";
     if (n.tasks.size || [...n.outputs.values()].some((s) => s.status === "loading")) return "loading";
     if ([...n.outputs.values(), n.shown].some((s) => s.status === "ready")) return "ready";
@@ -651,6 +691,26 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
       }));
     },
 
+    /**
+     * The blocks a person can see right now. Their work, and the work of every block feeding
+     * them, starts first when operations have to wait. `null`: no preference.
+     */
+    focus(instances: readonly string[] | null) {
+      if (!instances) return void (relevant = null);
+      const feeds = new Map<string, string[]>();
+      for (const e of graph.edges) feeds.set(e.to.instance, [...(feeds.get(e.to.instance) ?? []), e.from.instance]);
+      const seen = new Set<string>();
+      const visit = (id: string) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        for (const up of feeds.get(id) ?? []) visit(up);
+      };
+      instances.forEach(visit);
+      relevant = seen;
+    },
+
+    stats: () => ({ running: inFlight, waiting: waiting.length }),
+
     /** Resolves once no update is scheduled and no task is pending. For tests and shutdown. */
     async idle() {
       while (scheduled || pending.size) {
@@ -668,6 +728,7 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
       }
       disposed = true;
       queue.length = 0;
+      waiting.length = 0;
       for (const n of nodes.values()) touch(n);
       notify();
       watchers.clear();
