@@ -3,12 +3,12 @@ import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy } fr
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { errorText } from "../host";
 import type { FileRef, Passage } from "../builtins";
-import { Panel, usePort, type BlockProps } from "./shared";
+import { Panel, useInput, type BlockProps } from "./shared";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export const PdfViewer = ({ instanceId, title, bus, host }: BlockProps) => {
-  const file = usePort<FileRef>(bus, instanceId, "file");
+export const PdfViewer = ({ instanceId, title, session, host }: BlockProps) => {
+  const file = useInput<FileRef>(session, instanceId, "file");
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export const PdfViewer = ({ instanceId, title, bus, host }: BlockProps) => {
       layer.style.setProperty("--total-scale-factor", String(scale));
       textLayer = new TextLayer({ textContentSource: p.streamTextContent(), container: layer, viewport });
       await Promise.all([renderTask.promise, textLayer.render()]);
-      if (!cancelled) bus.emit(instanceId, "passage", { assetId: file.assetId, page, text: "" } satisfies Passage);
+      if (!cancelled) void session.dispatch(instanceId, "passage", { assetId: file.assetId, page, text: "" } satisfies Passage);
     })().catch((e) => {
       // pdf.js rejects a cancelled render on purpose; only real failures are shown.
       if (!cancelled) setError(errorText(e));
@@ -82,13 +82,13 @@ export const PdfViewer = ({ instanceId, title, bus, host }: BlockProps) => {
       renderTask?.cancel();
       textLayer?.cancel();
     };
-  }, [doc, file, page, width, bus, instanceId]);
+  }, [doc, file, page, width, session, instanceId]);
 
   const pick = () => {
     const chosen = window.getSelection();
     if (!file || !chosen || chosen.isCollapsed || !text.current?.contains(chosen.anchorNode)) return;
     const quote = chosen.toString().replace(/\s+/g, " ").trim();
-    if (quote) bus.emit(instanceId, "passage", { assetId: file.assetId, page, text: quote } satisfies Passage);
+    if (quote) void session.dispatch(instanceId, "passage", { assetId: file.assetId, page, text: quote } satisfies Passage);
   };
 
   const pages = doc?.numPages ?? 0;

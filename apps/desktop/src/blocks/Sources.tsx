@@ -3,7 +3,7 @@ import { errorText, type StoredRecord } from "../host";
 import type { FileRef, Selection, Source } from "../builtins";
 import { collectionOf, ErrorLine, Panel, useRecords, useWrite, type BlockProps } from "./shared";
 
-export const Sources = ({ instanceId, title, config, bus, host }: BlockProps) => {
+export const Sources = ({ instanceId, title, config, session, host }: BlockProps) => {
   const collectionId = collectionOf(config);
   const { records, error, setError, reload } = useRecords<Source>(host, collectionId);
   const write = useWrite(reload, setError);
@@ -13,9 +13,9 @@ export const Sources = ({ instanceId, title, config, bus, host }: BlockProps) =>
 
   const select = (r: StoredRecord<Source>) => {
     setSelectedId(r.id);
-    bus.emit(instanceId, "selected", { collectionId, recordIds: [r.id] } satisfies Selection);
+    void session.dispatch(instanceId, "selected", { collectionId, recordIds: [r.id] } satisfies Selection);
     if (r.values.assetId) {
-      bus.emit(instanceId, "file", { assetId: r.values.assetId, mime: "application/pdf", name: r.values.title } satisfies FileRef);
+      void session.dispatch(instanceId, "file", { assetId: r.values.assetId, mime: "application/pdf", name: r.values.title } satisfies FileRef);
     }
   };
 

@@ -1,6 +1,6 @@
 // The assistant's loop. The host makes the model call; this side runs the two tools. Neither
 // tool saves anything: propose_change only produces a preview the person approves or declines.
-import type { Diagnostic, PackageIndex } from "@matter/protocol";
+import { effectiveContracts, validateGraph, type Diagnostic, type PackageIndex } from "@matter/protocol";
 import { parseProposalInput, type PatchOp, type Preview, type Proposal, type RevisionStore } from "@matter/runtime";
 import { plain, prepareProposal } from "./draft";
 
@@ -20,14 +20,27 @@ const afterFallback = (content: Block[]) => {
   return cut < 0 ? content : content.filter((b, i) => i >= cut || (b.type !== "thinking" && b.type !== "tool_use"));
 };
 
-type Ctx = { store: RevisionStore; packages: PackageIndex; appId: string; onPending: (p: Pending) => void };
+/** A collection's name, schema and field names. Never its records. */
+export type CollectionShape = { id: string; schema: string; fields: string[] };
+
+// `collections` is there only while the person has allowed the assistant to see collection structure.
+type Ctx = { store: RevisionStore; packages: PackageIndex; appId: string; onPending: (p: Pending) => void; collections?: () => Promise<CollectionShape[]> };
 
 const runTool = async (name: string, input: unknown, ctx: Ctx): Promise<{ content: string; is_error?: boolean }> => {
   const head = await ctx.store.head(ctx.appId);
   if (!head) return { content: "The workspace doesn't exist yet.", is_error: true };
   if (name === "read_workspace") {
-    const catalogue = [...ctx.packages].map(([key, m]) => ({ package: key, title: m.title, description: m.description, ports: m.ports, configSchema: m.configSchema }));
-    return { content: JSON.stringify({ revision: head.graph.revision, graph: head.graph, packages: catalogue }) };
+    const g = head.graph;
+    const catalogue = [...ctx.packages].map(([key, m]) => ({
+      package: key, title: m.title, description: m.description, ports: m.ports, configSchema: m.configSchema,
+      capabilities: m.capabilities, data: m.data, entry: m.entry.type,
+    }));
+    // What each existing connection actually carries, once settings and upstream blocks narrow it.
+    const c = effectiveContracts(g, ctx.packages);
+    const connections = g.edges.map((e) => ({ id: e.id, carries: c.output(e.from.instance, e.from.port), accepts: c.input(e.to.instance, e.to.port) }));
+    const problems = validateGraph(g, ctx.packages).diagnostics.map((d) => d.message);
+    const collections = ctx.collections ? await ctx.collections() : "not shared: the person hasn't allowed collection structure";
+    return { content: JSON.stringify({ revision: g.revision, graph: g, packages: catalogue, connections, problems, collections }) };
   }
   if (name === "propose_change") {
     const parsed = parseProposalInput(input);

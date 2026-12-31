@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import type { Note, Passage, Selection } from "../builtins";
-import { collectionOf, ErrorLine, Panel, usePort, useRecords, useWrite, type BlockProps } from "./shared";
+import { collectionOf, ErrorLine, Panel, useInput, useRecords, useWrite, type BlockProps } from "./shared";
 
-export const Notes = ({ instanceId, title, config, bus, host }: BlockProps) => {
+export const Notes = ({ instanceId, title, config, session, host }: BlockProps) => {
   const collectionId = collectionOf(config);
   const { records, error, setError, reload } = useRecords<Note>(host, collectionId);
   const write = useWrite(reload, setError);
-  const source = usePort<Selection>(bus, instanceId, "source");
-  const passage = usePort<Passage>(bus, instanceId, "passage");
+  const source = useInput<Selection>(session, instanceId, "source");
+  const passage = useInput<Passage>(session, instanceId, "passage");
   const [draft, setDraft] = useState("");
   const [quote, setQuote] = useState<string | null>(null);
 

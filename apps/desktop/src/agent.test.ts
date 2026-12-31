@@ -34,7 +34,10 @@ describe("runTurn", () => {
     expect((await store.head("research"))!.id).toBe(before);
     const read = s.seen[1]!.at(-1)!.content[0]!;
     expect(String(read.content)).toContain('"appId":"research"');
-    expect(String(read.content)).not.toContain("\"values\"");
+    const seen = JSON.parse(String(read.content));
+    expect(Object.keys(seen)).toEqual(["revision", "graph", "packages", "connections", "problems", "collections"]);
+    expect(seen.collections).toMatch(/not shared/);
+    expect(seen.connections.find((c: { id: string }) => c.id === "pick-source")).toEqual({ id: "pick-source", carries: "matter.selection@1", accepts: "matter.selection@1" });
 
     const p = pending()!;
     const done = await approve(store, packages, p.proposal, p.preview);
@@ -77,5 +80,13 @@ describe("runTurn", () => {
     const loop = Array.from({ length: 20 }, (_, i) => call(`t${i}`, "read_workspace", {}));
     const out = await runTurn([], "go", script(...loop).step, ctx);
     expect(out.said.at(-1)).toMatch(/Stopped/);
+  });
+
+  it("sees collection structure only when the person allowed it", async () => {
+    const { ctx } = await setup();
+    const shapes = [{ id: "notes", schema: "matter.note@1.0.0", fields: ["content", "page"] }];
+    const s = script(call("t1", "read_workspace", {}), say("ok"));
+    await runTurn([], "what's in notes?", s.step, { ...ctx, collections: async () => shapes });
+    expect(JSON.parse(String(s.seen[1]!.at(-1)!.content[0]!.content)).collections).toEqual(shapes);
   });
 });

@@ -246,3 +246,11 @@ textarea.json { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 .data-card { grid-template-columns: minmax(0, 1fr); }
 .dtable.fields { display: block; overflow-x: auto; }
 .dtable.fields td:first-child, .dtable.fields td:nth-child(2) { min-width: 110px; }
+.big { font-size: 2.2rem; font-weight: 600; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.detail { display: grid; gap: 6px; margin: 0; }
+.detail div { display: grid; grid-template-columns: 9rem 1fr; gap: 8px; }
+.detail dt { color: var(--muted, #666); }
+.detail dd { margin: 0; }
+.dtable tr[aria-selected="true"] td { background: var(--line); }
+.dtable tbody tr { cursor: pointer; }
+button.danger { color: var(--danger); }

@@ -300,7 +300,7 @@ const Versions = ({ data, collection, versions, onMigrated }: { data: ReturnType
             <ul className="problems">{preview.incompatible.slice(0, 10).map((r) => <li key={r.id}>{r.problems}</li>)}</ul>
           )}
           {preview.canProceed ? (
-            <button className="primary" onClick={() => void run(async () => { if (await data.migrate(collection.id, preview.to, preview.from)) { setPreview(null); onMigrated(); } })}>
+            <button className="primary" onClick={() => void run(async () => { if (await data.migrate(collection.id, preview)) { setPreview(null); onMigrated(); } })}>
               Migrate to {preview.to}
             </button>
           ) : (

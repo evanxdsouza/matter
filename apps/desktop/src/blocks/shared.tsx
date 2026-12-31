@@ -1,12 +1,12 @@
-import { Component, useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Bus } from "@matter/runtime";
+import { Component, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { PortState, Session } from "@matter/runtime";
 import { errorText, type ScopedHost, type StoredRecord } from "../host";
 
 export type BlockProps = {
   instanceId: string;
   title: string;
   config: Record<string, unknown>;
-  bus: Bus;
+  session: Session;
   host: ScopedHost;
 };
 
@@ -45,11 +45,20 @@ export const useWrite = (reload: () => Promise<void>, setError: (e: string | nul
     [reload, setError],
   );
 
-export const usePort = <T,>(bus: Bus, instanceId: string, port: string): T | undefined => {
-  const [value, setValue] = useState<T>();
-  // shortcut: port values are trusted because only first-party blocks emit in v1; validate against the schema once third-party blocks can.
-  useEffect(() => bus.subscribe(instanceId, port, (v) => setValue(v as T)), [bus, instanceId, port]);
-  return value;
+/** Re-renders when anything about this block changes in the session; returns how often it has. */
+export const useBlock = (session: Session, instanceId: string) => {
+  const [seen] = useState(() => ({ n: 0 }));
+  return useSyncExternalStore(
+    useCallback((done: () => void) => session.watch(instanceId, () => (seen.n++, done())), [session, instanceId, seen]),
+    () => seen.n,
+  );
+};
+
+/** The value on one of this block's inputs once it's ready. The session has already checked it against the port's contract. */
+export const useInput = <T,>(session: Session, instanceId: string, port: string): T | undefined => {
+  useBlock(session, instanceId);
+  const s: PortState = session.input(instanceId, port);
+  return s.status === "ready" ? (s.value as T) : undefined;
 };
 
 export const Panel = ({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) => (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { createBus, type Revision } from "@matter/runtime";
+import { resolveBlock, type Revision, type Session } from "@matter/runtime";
 import { appLibrary, createBackup, errorText, exportWorkspace, packageHost, recovery, revisionStore, scopedHost } from "./host";
 import { openApp, startApp, type AppSummary, type Template } from "./apps";
 import { Library } from "./Library";
@@ -13,6 +13,8 @@ import { Notes } from "./blocks/Notes";
 import { Tasks } from "./blocks/Tasks";
 import { Citations } from "./blocks/Citations";
 import { declarativeView } from "./blocks/Declarative";
+import { genericViews, inspectView } from "./blocks/Generic";
+import { implementations, openSession } from "./runtime";
 import { Catalogue } from "./Catalogue";
 import { Compose } from "./Compose";
 import { History } from "./History";
@@ -28,9 +30,29 @@ const handlers = new Map<string, ComponentType<BlockProps>>([
   ["citations", Citations],
 ]);
 
-// Built-in handlers by name; declarative entries get one of the app's fixed views.
+// Built-in handlers by name; declarative entries get one of the app's fixed views. A block the
+// session runs but that has nothing to draw shows what it's doing.
 const blockFor = (m: Manifest): ComponentType<BlockProps> | undefined =>
-  m.entry.type === "builtin" ? handlers.get(m.entry.handler) : declarativeView(m.entry.view);
+  m.entry.type === "builtin" ? handlers.get(m.entry.handler) ?? genericViews.get(m.entry.handler) ?? inspectView : declarativeView(m.entry.view);
+
+/** One live session per revision: a new revision, or leaving the app, disposes the old one. */
+const useSession = (graph: Revision["graph"]) => {
+  const [live, setLive] = useState<{ session: Session } | { error: string } | null>(null);
+  useEffect(() => {
+    let close: (() => void) | undefined;
+    let gone = false;
+    setLive(null);
+    openSession(graph).then(
+      (s) => (gone ? s.close() : ((close = s.close), setLive({ session: s.session }))),
+      (e) => !gone && setLive({ error: errorText(e) }),
+    );
+    return () => {
+      gone = true;
+      close?.();
+    };
+  }, [graph]);
+  return live;
+};
 
 type Boot =
   | { state: "loading" }
@@ -134,7 +156,8 @@ type WorkspaceProps = { name: string; revision: Revision; onChanged: (r: Revisio
 
 const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => {
   const { graph } = revision;
-  const bus = useMemo(() => createBus(graph, packages), [graph]);
+  const live = useSession(graph);
+  const session = live && "session" in live ? live.session : null;
   const hosts = useMemo(
     () => new Map(Object.keys(graph.instances).map((id) => [id, scopedHost(graph.appId, id)] as const)),
     [graph],
@@ -211,8 +234,15 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
           <p className="muted">Add blocks in Compose, or install more from the Catalogue.</p>
           <button className="primary" onClick={() => setMode("compose")}>Open Compose</button>
         </div>
+      ) : live === null ? (
+        <div className="splash"><p className="muted">Starting…</p></div>
+      ) : "error" in live ? (
+        <div className="splash"><p className="error" role="alert">This app couldn't start: {live.error}</p></div>
       ) : (
         <div className="workspace" style={gridFor(new Set(regions.keys()))}>
+          {session!.problems.length > 0 && (
+            <p className="error banner" role="alert">{session!.problems.map((p) => p.message).join(" ")}</p>
+          )}
           {REGIONS.filter((r) => regions.has(r)).map((region) => (
             <div key={region} className={`region region-${region}`}>
               {regions.get(region)!.map((id) => {
@@ -220,16 +250,17 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
                 const manifest = instance && packages.get(instance.package);
                 const Block = manifest && blockFor(manifest);
                 const host = hosts.get(id);
+                const resolved = instance ? resolveBlock(packages, implementations, instance.package) : undefined;
                 return (
                   <div key={id} className="slot">
-                    {manifest && Block && host ? (
+                    {manifest && Block && host && session!.has(id) ? (
                       <BlockBoundary title={manifest.title}>
-                        <Block instanceId={id} title={manifest.title} config={instance.config ?? {}} bus={bus} host={host} />
+                        <Block instanceId={id} title={manifest.title} config={instance.config ?? {}} session={session!} host={host} />
                       </BlockBoundary>
                     ) : (
                       <Panel title={id}>
                         <div className="empty">
-                          <p>{instance?.package ?? id} isn't installed.</p>
+                          <p>{resolved && !resolved.ok ? resolved.message : `${instance?.package ?? id} can't run here.`}</p>
                           <p className="muted">Its settings and data are kept until it's back.</p>
                         </div>
                       </Panel>

@@ -106,6 +106,8 @@ export type Query = { filter?: Filter[]; sort?: { field: string; desc?: boolean 
 export type MigrationPreview = {
   from: string;
   to: string;
+  /** Names the exact collection and record versions this preview saw; applying sends it back. */
+  fingerprint: string;
   compatible: number;
   incompatible: { id: string; problems: string }[];
   changes: string[];
@@ -132,6 +134,6 @@ export const dataHost = (appId: string) => ({
   remove: (collectionId: string, record: DataRecord) => invoke<void>("data_delete", { appId, collectionId, id: record.id, version: record.version }),
   previewMigration: (collectionId: string, target: string) => invoke<MigrationPreview>("migration_preview", { appId, collectionId, target }),
   // null when the person cancels the native confirmation.
-  migrate: (collectionId: string, target: string, expectedFrom: string) =>
-    invoke<MigrationPreview | null>("migration_apply", { appId, collectionId, target, expectedFrom }),
+  migrate: (collectionId: string, preview: MigrationPreview) =>
+    invoke<MigrationPreview | null>("migration_apply", { appId, collectionId, target: preview.to, expectedFrom: preview.from, expectedFingerprint: preview.fingerprint }),
 });

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { Revision } from "@matter/runtime";
-import { describeOp, runTurn, warnings, type Pending, type Turn } from "./agent";
+import { describeGrant, type Revision } from "@matter/runtime";
+import { describeOp, runTurn, warnings, type CollectionShape, type Pending, type Turn } from "./agent";
 import { approve } from "./draft";
-import { assistant, errorText, revisionStore } from "./host";
+import { assistant, dataHost, errorText, revisionStore, schemaHost } from "./host";
 import { packages } from "./builtins";
 
 type Line = { who: "you" | "assistant" | "note"; text: string };
@@ -14,6 +14,8 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Off until the person turns it on, and only for this conversation.
+  const [shareStructure, setShareStructure] = useState(false);
   const history = useRef<Turn[]>([]);
   const log = useRef<HTMLOListElement>(null);
 
@@ -45,6 +47,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
         packages,
         appId: head.appId,
         onPending: setPending,
+        collections: shareStructure ? () => collectionShapes(head.appId) : undefined,
       });
       setLines((l) => [...l, ...out.said.map((t) => ({ who: "assistant" as const, text: t }))]);
     } catch (e) {
@@ -103,8 +106,11 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
                 <strong>Proposed change</strong>
                 <p>{pending.proposal.reason.replace(/^assistant: /, "")}</p>
                 <ul>{pending.proposal.ops.map((op, i) => <li key={i}>{describeOp(op)}</li>)}</ul>
-                {pending.preview.newGrants.length > 0 && (
-                  <p className="small">Needs new access: {pending.preview.newGrants.join(", ")}. Matter will ask you to allow it.</p>
+                {pending.preview.newAccess.length > 0 && (
+                  <>
+                    <p className="small">Needs new access. Matter will ask you to allow it:</p>
+                    <ul className="small">{pending.preview.newAccess.map((g) => <li key={g}>{describeGrant(head.appId, g)}</li>)}</ul>
+                  </>
                 )}
                 {warnings(pending.preview).map((w, i) => <p key={i} className="small muted">{w}</p>)}
                 <div className="review-actions">
@@ -115,6 +121,10 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
             )}
           </ol>
           {error && <p className="error pad" role="alert">{error}</p>}
+          <label className="small pad">
+            <input type="checkbox" checked={shareStructure} onChange={(e) => setShareStructure(e.target.checked)} /> Let the assistant see this app's
+            collection names and fields (never the records)
+          </label>
           <form
             className="ask"
             onSubmit={(e) => {
@@ -140,6 +150,11 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
       )}
     </aside>
   );
+};
+
+const collectionShapes = async (appId: string): Promise<CollectionShape[]> => {
+  const [collections, schemas] = await Promise.all([dataHost(appId).collections(), schemaHost.list()]);
+  return collections.map((c) => ({ id: c.id, schema: c.schema, fields: Object.keys(schemas.find((s) => s.ref === c.schema)?.doc.definition.properties ?? {}) }));
 };
 
 const Connect = ({ onDone }: { onDone: () => void }) => {
