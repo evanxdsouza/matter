@@ -11,7 +11,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 4 | AI changes: agent tools, proposals, preview | **done** | The agent has no commit tool; a declined proposal changes nothing |
 | 5 | Catalogue: local packages, read-only registry | **done** | Install pins a version; a digest mismatch is rejected |
 | 6 | Pilot: recovery, usability and privacy tests | **built; pilot sessions not run** | Force-quit mid-update keeps the last committed graph |
-| 7 | Beta: packaging, docs, vetted publishing | next, after the pilot | |
+| 7 | Beta: packaging, docs, vetted publishing | **built; unsigned** | `npm run tauri build` gives a `.dmg` that opens and renders |
 
 ## What Phase 1 delivers
 
@@ -110,3 +110,18 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
 - **The pilot itself hasn't run.** That needs five people; the bar is in `docs/PILOT.md`.
 - **Backups sit on the same disk.** Fine for a broken store or a bad change, useless if the disk dies. Time Machine covers that; pointing backups at another folder is a small change if pilots ask.
 - **PDFs are never deleted**, so restoring an old backup always finds its files, and the assets folder only grows.
+
+## What Phase 7 delivers
+
+- **An installable app.** `npm run tauri build` writes `Matter_0.1.0_aarch64.dmg` (about 8 MB). Opened and checked: the workspace and Compose render in the release build.
+- **A bug only a real build could find.** The packaged app opened to a blank window: Ajv compiles schemas with `new Function`, and the app's CSP forbids eval. The dev server doesn't apply the CSP, so seven phases of testing never saw it. Validation now uses `@cfworker/json-schema`, which doesn't generate code, and the CSP stays strict (this page renders untrusted PDFs). `npm run build` now fails if eval shows up in the bundle, and `public/boot-guard.js` shows any startup error instead of a blank window.
+- **Vetted publishing.** `npm run pack-package -- manifest.json` validates a manifest the way Matter will, pins its digest, and writes an installable file or (with `--registry`) a catalogue entry. Catalogue additions land by pull request, with a review checklist in `docs/packages/README.md`.
+- **Docs.** `README.md` covers install, everyday use, where data lives, recovery, and building from source.
+
+### Phase 7 gaps
+
+- **Not signed or notarized.** That needs an Apple Developer ID (paid, tied to a person). Until then testers click Open Anyway once, as the README says. Signing is two environment variables for `tauri build` once there's an ID.
+- **No auto-update.** Tauri's updater needs a signing key and somewhere to host releases. Testers download the next `.dmg` by hand.
+- **No CI.** The repo has no remote. `npm test`, `cargo test` and `npm run build` are the checks to wire up once it does.
+- **Apple Silicon only.** An Intel build needs `--target universal-apple-darwin` and the x86_64 Rust toolchain.
+- **Version is still 0.1.0.**
