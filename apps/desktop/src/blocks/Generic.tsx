@@ -428,6 +428,8 @@ const Form = ({ instanceId, title, config, session }: BlockProps) => {
   if (shown.status !== "ready") return <Panel title={title}><Status session={session} instanceId={instanceId} /></Panel>;
   const f = shown.value as FormShown;
   const general = f.errors[""];
+  // A fresh form, or one just cleared by a successful create, isn't wrong yet.
+  const complain = f.dirty || f.result?.ok === false;
   const submit = async () => {
     setBusy(true);
     await session.dispatch(instanceId, "submit");
@@ -441,10 +443,10 @@ const Form = ({ instanceId, title, config, session }: BlockProps) => {
       ) : (
         <form className="form" onSubmit={(e) => (e.preventDefault(), void submit())} noValidate>
           {f.fields.map((spec) => (
-            <FormField key={spec.name} id={`${instanceId}-${spec.name}`} spec={spec} value={f.draft[spec.name]} error={f.dirty || f.result ? f.errors[spec.name] : undefined} onChange={(v) => void session.dispatch(instanceId, "values", { [spec.name]: v })} />
+            <FormField key={spec.name} id={`${instanceId}-${spec.name}`} spec={spec} value={f.draft[spec.name]} error={complain ? f.errors[spec.name] : undefined} onChange={(v) => void session.dispatch(instanceId, "values", { [spec.name]: v })} />
           ))}
           {f.stale && <p className="warn small" role="alert">Someone changed this record since you started editing. Saving will be refused; discard your edits to load the latest version.</p>}
-          {general && (f.dirty || f.result) && <p className="error small" role="alert">{general}</p>}
+          {general && complain && <p className="error small" role="alert">{general}</p>}
           <div className="row">
             <button className="primary" type="submit" disabled={busy || session.mode === "preview"}>
               {busy ? "Saving…" : typeof config.submitLabel === "string" ? config.submitLabel : f.mode === "edit" ? "Save" : "Add"}
