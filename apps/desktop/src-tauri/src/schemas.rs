@@ -523,6 +523,23 @@ fn used_by(conn: &Connection, reference: &str) -> Result<Vec<String>> {
     Ok(rows)
 }
 
+/// Installed packages that need `reference` because it's the last registered version of a
+/// family they require. Another version of the same family would do just as well.
+fn needed_by(conn: &Connection, reference: &str) -> Result<Vec<String>> {
+    let fam = family(reference);
+    let (id, _) = split_ref(reference).unwrap_or((reference, ""));
+    let mut stmt = conn.prepare("SELECT id || '@' || version FROM schemas WHERE workspace_id = ?1 AND id = ?2")?;
+    let siblings: Vec<String> = stmt.query_map([WORKSPACE, id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    if siblings.iter().any(|s| s != reference && family(s) == fam) {
+        return Ok(vec![]);
+    }
+    Ok(crate::packages::list(conn)?
+        .into_iter()
+        .filter(|p| crate::packages::required_families(&p.manifest).contains(&fam))
+        .map(|p| format!("{} (needs {fam})", p.key))
+        .collect())
+}
+
 pub fn list(conn: &Connection) -> Result<Vec<Registered>> {
     let mut stmt = conn.prepare("SELECT id, version, owner, digest, doc_json FROM schemas WHERE workspace_id = ?1 ORDER BY id, created_at")?;
     let rows: Vec<(String, String, String, String, String)> =
@@ -531,7 +548,9 @@ pub fn list(conn: &Connection) -> Result<Vec<Registered>> {
         .map(|(id, version, owner, digest, json)| {
             let reference = format!("{id}@{version}");
             let doc = serde_json::from_str(&json).map_err(|e| HostError::Internal(format!("stored schema {reference} is corrupt: {e}")))?;
-            Ok(Registered { used_by: used_by(conn, &reference)?, reference, owner, digest, doc })
+            let mut users = used_by(conn, &reference)?;
+            users.extend(needed_by(conn, &reference)?);
+            Ok(Registered { used_by: users, reference, owner, digest, doc })
         })
         .collect()
 }
@@ -560,6 +579,10 @@ pub fn delete(conn: &Connection, reference: &str) -> Result<()> {
     let pkgs = provided_by(conn, reference)?;
     if !pkgs.is_empty() {
         return Err(HostError::Invalid(format!("{reference} comes with {}; uninstall that first", pkgs.join(", "))));
+    }
+    let needing = needed_by(conn, reference)?;
+    if !needing.is_empty() {
+        return Err(HostError::Invalid(format!("{reference} is the last version {} can use: {}; uninstall it or add another version first", if needing.len() == 1 { "an installed package" } else { "installed packages" }, needing.join(", "))));
     }
     if conn.execute("DELETE FROM schemas WHERE workspace_id = ?1 AND id = ?2 AND version = ?3", [WORKSPACE, id, version])? == 0 {
         return Err(HostError::NotFound(format!("no schema {reference}")));

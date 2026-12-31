@@ -109,7 +109,7 @@ fn a_phase8_research_store_upgrades_without_losing_anything() {
 
     let c = db::open(&path).unwrap();
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
     // Every record is still there, byte for byte, in the same app and version.
     let after: Vec<(String, String, i64)> = {
         let mut s = c.prepare("SELECT id, values_json, version FROM records WHERE app_id = 'research' ORDER BY id").unwrap();
@@ -128,7 +128,7 @@ fn a_phase8_research_store_upgrades_without_losing_anything() {
     assert!(notes[0].problems.is_none());
     assert_eq!(cols[0].flagged, 1);
     // Blocks keep working on the migrated data, and a valid edit clears the flag.
-    let fixed = db::update_record(&c, "research", "notes", "n2", &json!({ "content": "loose", "sourceId": null }), 5).unwrap();
+    let fixed = db::update_record(&c, "research", "research", "notes", "n2", &json!({ "content": "loose", "sourceId": null }), 5).unwrap();
     assert!(fixed.problems.is_none());
     let mut c = c;
     db::create_record(&mut c, "research", "tasks", "matter.task@1", &json!({ "title": "New", "status": "todo" })).unwrap();
@@ -193,7 +193,7 @@ fn a_student_planner_needs_only_a_schema() {
             json!({ "title": "Problem set", "subject": "Maths", "completed": false, "deadline": null }),
             json!({ "title": "Reading", "subject": "History", "completed": false, "deadline": "2027-01-20" }),
         ];
-        let ids = rows.iter().map(|v| db::insert_record(&mut c, "planner", "assignments", None, v).unwrap().id).collect();
+        let ids = rows.iter().map(|v| db::insert_record(&mut c, "planner", "planner", "assignments", None, v).unwrap().id).collect();
         for bad in [
             json!({ "title": "x", "subject": "y", "completed": "yes" }),
             json!({ "title": "x", "subject": 3, "completed": false }),
@@ -201,7 +201,7 @@ fn a_student_planner_needs_only_a_schema() {
             json!({ "title": "x", "subject": "y", "completed": false, "grade": "A" }),
             json!({ "subject": "y", "completed": false }),
         ] {
-            assert_eq!(db::insert_record(&mut c, "planner", "assignments", None, &bad).unwrap_err().code(), "INVALID", "{bad}");
+            assert_eq!(db::insert_record(&mut c, "planner", "planner", "assignments", None, &bad).unwrap_err().code(), "INVALID", "{bad}");
         }
         ids
     };
@@ -219,7 +219,7 @@ fn a_student_planner_needs_only_a_schema() {
     assert_eq!((page2.total, titles(&page2, "title")), (4, vec!["Lab report".to_string(), "Essay".into()]));
 
     let essay = db::get_record(&c, "planner", "assignments", &ids[0]).unwrap().unwrap();
-    db::update_record(&c, "planner", "assignments", &essay.id, &json!({ "title": "Essay", "subject": "History", "completed": true, "deadline": "2027-02-01" }), 1).unwrap();
+    db::update_record(&c, "planner", "planner", "assignments", &essay.id, &json!({ "title": "Essay", "subject": "History", "completed": true, "deadline": "2027-02-01" }), 1).unwrap();
     drop(c);
     let c = db::open(&path).unwrap();
     let done = db::query_records(&c, "planner", "assignments", &q(json!({ "filter": [{ "field": "completed", "op": "eq", "value": true }] }))).unwrap();
@@ -247,10 +247,10 @@ fn contacts_need_only_a_schema_too() {
         json!({ "name": "Grace Hopper", "organisation": "Navy", "tags": ["partner"] }),
         json!({ "name": "Linus", "organisation": null, "tags": ["client"] }),
     ] {
-        db::insert_record(&mut c, "crm", "contacts", None, &v).unwrap();
+        db::insert_record(&mut c, "crm", "crm", "contacts", None, &v).unwrap();
     }
-    assert_eq!(db::insert_record(&mut c, "crm", "contacts", None, &json!({ "name": "x", "tags": "client" })).unwrap_err().code(), "INVALID");
-    assert_eq!(db::insert_record(&mut c, "crm", "contacts", None, &json!({ "name": "x", "address": { "city": 5 } })).unwrap_err().code(), "INVALID");
+    assert_eq!(db::insert_record(&mut c, "crm", "crm", "contacts", None, &json!({ "name": "x", "tags": "client" })).unwrap_err().code(), "INVALID");
+    assert_eq!(db::insert_record(&mut c, "crm", "crm", "contacts", None, &json!({ "name": "x", "address": { "city": 5 } })).unwrap_err().code(), "INVALID");
     let clients = db::query_records(&c, "crm", "contacts", &q(json!({ "filter": [{ "field": "tags", "op": "contains", "value": "client" }], "sort": [{ "field": "name" }] }))).unwrap();
     assert_eq!(titles(&clients, "name"), ["Ada Lovelace", "Linus"]);
     let navy = db::query_records(&c, "crm", "contacts", &q(json!({ "filter": [{ "field": "organisation", "op": "contains", "value": "NAV" }] }))).unwrap();
@@ -278,7 +278,7 @@ fn same_named_collections_stay_apart_until_a_binding_is_approved() {
     for app in ["home", "work", "other"] {
         commit_app(&mut c, app, blank(app), &[]);
         db::create_collection(&mut c, app, "items", "Items", "matter.task@1.0.0").unwrap();
-        db::insert_record(&mut c, app, "items", None, &json!({ "title": format!("{app} secret"), "status": "todo" })).unwrap();
+        db::insert_record(&mut c, app, app, "items", None, &json!({ "title": format!("{app} secret"), "status": "todo" })).unwrap();
     }
     let (o, n) = db::resolve_collection(&c, "home", "items").unwrap();
     assert_eq!(titles(&db::query_records(&c, &o, &n, &Query::default()).unwrap(), "title"), ["home secret"]);
@@ -337,16 +337,16 @@ fn collections_stay_pinned_and_migrate_only_when_they_fit() {
     commit_app(&mut c, "planner", blank("planner"), &[]);
     schemas::register(&c, &assignment("1.0.0", json!({})), "user").unwrap();
     db::create_collection(&mut c, "planner", "a", "A", "student.assignment@1.0.0").unwrap();
-    db::insert_record(&mut c, "planner", "a", None, &json!({ "title": "Essay", "subject": "History", "completed": false })).unwrap();
-    db::insert_record(&mut c, "planner", "a", None, &json!({ "title": "Lab", "subject": "Chem", "completed": true, "deadline": "2027-01-01" })).unwrap();
+    db::insert_record(&mut c, "planner", "planner", "a", None, &json!({ "title": "Essay", "subject": "History", "completed": false })).unwrap();
+    db::insert_record(&mut c, "planner", "planner", "a", None, &json!({ "title": "Lab", "subject": "Chem", "completed": true, "deadline": "2027-01-01" })).unwrap();
 
     // 1.1.0 adds a field with a default: compatible. Registering it moves nothing by itself.
     schemas::register(&c, &assignment("1.1.0", json!({ "priority": { "type": "integer", "minimum": 1, "maximum": 3, "default": 2 } })), "user").unwrap();
     assert_eq!(db::pinned_schema(&c, "planner", "a").unwrap(), "student.assignment@1.0.0");
-    let p = db::preview_migration(&c, "planner", "a", "student.assignment@1.1.0").unwrap();
-    assert_eq!((p.compatible, p.incompatible.len(), p.can_proceed), (2, 0, true));
-    assert_eq!(p.changes, ["fills priority with its default in 2 records"]);
-    assert_eq!(db::migrate_collection(&mut c, "planner", "a", "student.assignment@1.1.0", "student.assignment@1.0.0").unwrap().compatible, 2);
+    let first = db::preview_migration(&c, "planner", "planner", "a", "student.assignment@1.1.0").unwrap();
+    assert_eq!((first.compatible, first.incompatible.len(), first.can_proceed), (2, 0, true));
+    assert_eq!(first.changes, ["fills priority with its default in 2 records"]);
+    assert_eq!(db::migrate_collection(&mut c, "planner", "planner", "a", "student.assignment@1.1.0", &first).unwrap().compatible, 2);
     let recs = db::list_records(&c, "planner", "a").unwrap();
     assert!(recs.iter().all(|r| r.values["priority"] == 2 && r.version == 2));
 
@@ -354,17 +354,17 @@ fn collections_stay_pinned_and_migrate_only_when_they_fit() {
     let mut strict = assignment("1.2.0", json!({ "priority": { "type": "integer" }, "teacher": { "type": "string" } }));
     strict["definition"]["required"] = json!(["title", "subject", "completed", "deadline"]);
     schemas::register(&c, &strict, "user").unwrap();
-    let p = db::preview_migration(&c, "planner", "a", "student.assignment@1.2.0").unwrap();
+    let p = db::preview_migration(&c, "planner", "planner", "a", "student.assignment@1.2.0").unwrap();
     assert_eq!((p.compatible, p.incompatible.len(), p.can_proceed), (1, 1, false));
     assert!(p.incompatible[0].problems.contains("deadline is required"));
     let before = db::list_records(&c, "planner", "a").unwrap();
-    assert_eq!(db::migrate_collection(&mut c, "planner", "a", "student.assignment@1.2.0", "student.assignment@1.1.0").unwrap_err().code(), "INVALID");
+    assert_eq!(db::migrate_collection(&mut c, "planner", "planner", "a", "student.assignment@1.2.0", &p).unwrap_err().code(), "INVALID");
     let after = db::list_records(&c, "planner", "a").unwrap();
     assert_eq!(before.iter().map(|r| (&r.values, r.version)).collect::<Vec<_>>(), after.iter().map(|r| (&r.values, r.version)).collect::<Vec<_>>());
     assert_eq!(db::pinned_schema(&c, "planner", "a").unwrap(), "student.assignment@1.1.0");
     // A stale preview can't be applied, and a schema can't be swapped for an unrelated one.
-    assert_eq!(db::migrate_collection(&mut c, "planner", "a", "student.assignment@1.0.0", "student.assignment@1.0.0").unwrap_err().code(), "VERSION_CONFLICT");
-    assert!(db::preview_migration(&c, "planner", "a", "matter.task@1.0.0").unwrap_err().to_string().contains("different schema"));
+    assert_eq!(db::migrate_collection(&mut c, "planner", "planner", "a", "student.assignment@1.2.0", &first).unwrap_err().code(), "VERSION_CONFLICT");
+    assert!(db::preview_migration(&c, "planner", "planner", "a", "matter.task@1.0.0").unwrap_err().to_string().contains("different schema"));
     // A version something pins can't be deleted; one nothing pins any more can.
     assert!(schemas::delete(&c, "student.assignment@1.1.0").is_err());
     schemas::delete(&c, "student.assignment@1.0.0").unwrap();
@@ -390,10 +390,11 @@ fn a_package_brings_its_own_data_model() {
         "instances": { "table": { "package": "example.habits@1.0.0", "config": { "collectionId": "habits" } } }, "edges": [], "layout": { "panels": [] } });
     commit_app(&mut c, "habits", graph, &["table:collection.read"]);
     db::create_collection(&mut c, "habits", "habits", "Habits", "example.habits.habit@1.0.0").unwrap();
-    let r = db::insert_record(&mut c, "habits", "habits", None, &json!({ "name": "Run", "cadence": "daily" })).unwrap();
+    let r = db::insert_record(&mut c, "habits", "habits", "habits", None, &json!({ "name": "Run", "cadence": "daily" })).unwrap();
     assert_eq!(r.values["name"], "Run");
-    assert_eq!(db::insert_record(&mut c, "habits", "habits", None, &json!({ "name": "Run", "cadence": "hourly" })).unwrap_err().code(), "INVALID");
-    assert_eq!(packages::required_family(&c, "example.habits@1.0.0", "collectionId").unwrap().as_deref(), Some("example.habits.habit@1"));
+    assert_eq!(db::insert_record(&mut c, "habits", "habits", "habits", None, &json!({ "name": "Run", "cadence": "hourly" })).unwrap_err().code(), "INVALID");
+    let reqs = packages::collection_requirements(&c, &db::head(&c, "habits").unwrap().unwrap().graph).unwrap();
+    assert_eq!(reqs.iter().map(|r| (r.instance.as_str(), r.collection.as_str(), r.family.as_str())).collect::<Vec<_>>(), [("table", "habits", "example.habits.habit@1")]);
 
     // Integrity: a changed byte fails. Immutability: a new package version can't redefine 1.0.0,
     // and that failed install leaves nothing behind.
@@ -410,7 +411,7 @@ fn a_package_brings_its_own_data_model() {
     db::delete_collection(&mut c, "habits", "habits").unwrap_err(); // the block still shows it
     let mut unused = schemas::list(&c).unwrap();
     unused.retain(|s| s.reference == "example.habits.habit@1.0.0");
-    assert_eq!(unused[0].used_by, ["habits/habits"]);
+    assert_eq!(unused[0].used_by, ["habits/habits", "example.habits@1.0.0 (needs example.habits.habit@1)"]);
     // Uninstall is refused while a block uses it; the schema outlives the package for the data's sake.
     assert_eq!(packages::uninstall(&c, "example.habits@1.0.0").unwrap_err().code(), "INVALID");
 }
@@ -442,7 +443,7 @@ fn queries_are_bounded_and_never_become_sql() {
     let mut c = db::tests::mem();
     commit_app(&mut c, "p", blank("p"), &[]);
     db::create_collection(&mut c, "p", "t", "T", "matter.task@1.0.0").unwrap();
-    db::insert_record(&mut c, "p", "t", None, &json!({ "title": "a", "status": "todo" })).unwrap();
+    db::insert_record(&mut c, "p", "p", "t", None, &json!({ "title": "a", "status": "todo" })).unwrap();
     let bad = [
         json!({ "filter": [{ "field": "title') OR 1=1 --", "op": "eq", "value": "x" }] }),
         json!({ "filter": [{ "field": "ghost", "op": "eq", "value": "x" }] }),
@@ -496,7 +497,7 @@ fn export_carries_schemas_and_collection_metadata() {
     commit_app(&mut c, "planner", blank("planner"), &[]);
     schemas::register(&c, &assignment("1.0.0", json!({})), "user").unwrap();
     db::create_collection(&mut c, "planner", "assignments", "My assignments", "student.assignment@1.0.0").unwrap();
-    db::insert_record(&mut c, "planner", "assignments", None, &json!({ "title": "Essay", "subject": "History", "completed": false })).unwrap();
+    db::insert_record(&mut c, "planner", "planner", "assignments", None, &json!({ "title": "Essay", "subject": "History", "completed": false })).unwrap();
     let dest = tmp.path().join("out");
     let report = export::export_workspace(&c, &store, "planner", &dest).unwrap();
     assert_eq!(report.records, 1);

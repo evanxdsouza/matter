@@ -123,8 +123,8 @@ pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, sourc
     for doc in manifest["data"]["provides"].as_array().into_iter().flatten() {
         schemas::register(&tx, doc, &owner)?;
     }
-    for family in manifest["data"]["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        if schemas::newest(&tx, family)?.is_none() {
+    for family in required_families(manifest) {
+        if schemas::newest(&tx, &family)?.is_none() {
             return Err(HostError::Invalid(format!("{key} needs data of type {family}, which isn't installed")));
         }
     }
@@ -143,15 +143,46 @@ pub fn list(conn: &Connection) -> Result<Vec<Installed>> {
     .collect()
 }
 
-/// The schema family an installed package wants behind one of its config fields, if it says.
-/// Built-in blocks aren't in this table; they name their family on every write instead.
-pub fn required_family(conn: &Connection, package_key: &str, config_key: &str) -> Result<Option<String>> {
+/// Every schema family a manifest can't work without: `data.requires` plus the families its
+/// collection settings expect.
+pub fn required_families(m: &Value) -> Vec<String> {
+    let requires = m["data"]["requires"].as_array().into_iter().flatten();
+    let collections = m["data"]["collections"].as_object().into_iter().flat_map(|c| c.values());
+    let mut out: Vec<String> = requires.chain(collections).filter_map(Value::as_str).map(str::to_owned).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn manifest(conn: &Connection, package_key: &str) -> Result<Option<Value>> {
     let json: Option<String> = conn
         .query_row("SELECT manifest_json FROM packages WHERE workspace_id = ?1 AND key = ?2", params![WORKSPACE, package_key], |r| r.get(0))
         .optional()?;
-    let Some(json) = json else { return Ok(None) };
-    let m: Value = serde_json::from_str(&json).map_err(|e| HostError::Internal(format!("stored package {package_key} is corrupt: {e}")))?;
-    Ok(m["data"]["collections"][config_key].as_str().map(str::to_owned))
+    json.map(|j| serde_json::from_str(&j).map_err(|e| HostError::Internal(format!("stored package {package_key} is corrupt: {e}")))).transpose()
+}
+
+/// A block whose installed package expects a schema family behind one of its collection settings.
+/// Built-in blocks aren't installed packages; they name their family on every write instead.
+pub struct Requirement {
+    pub instance: String,
+    pub package: String,
+    pub collection: String,
+    pub family: String,
+}
+
+/// What every block in `graph` expects from the collections its settings name.
+pub fn collection_requirements(conn: &Connection, graph: &Value) -> Result<Vec<Requirement>> {
+    let mut out = vec![];
+    for (instance, inst) in graph["instances"].as_object().into_iter().flatten() {
+        let package = inst["package"].as_str().unwrap_or("");
+        let Some(m) = manifest(conn, package)? else { continue };
+        for (key, family) in m["data"]["collections"].as_object().into_iter().flatten() {
+            if let (Some(collection), Some(family)) = (inst["config"][key].as_str(), family.as_str()) {
+                out.push(Requirement { instance: instance.clone(), package: package.to_owned(), collection: collection.to_owned(), family: family.to_owned() });
+            }
+        }
+    }
+    Ok(out)
 }
 
 // Schemas a package brought stay registered after it goes: collections may pin them, and a

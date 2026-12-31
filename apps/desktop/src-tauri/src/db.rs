@@ -159,6 +159,28 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     } else {
         crate::schemas::seed_builtins(conn)?;
     }
+    if version < 4 {
+        scoped_grants(conn)?;
+    }
+    Ok(())
+}
+
+/// v4: every block grant gets its host-derived scope (package version and the collection it
+/// reaches), frozen to what the current layout uses today. Nothing is widened: a block that later
+/// points somewhere else, or runs another package version, is asked about again.
+fn scoped_grants(conn: &Connection) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for app in list_apps(&tx)? {
+        let Some(h) = head(&tx, &app.id)? else { continue };
+        for g in grants(&tx, &app.id)?.iter().filter(|g| !g.starts_with('@')) {
+            // A graph the host can't read gets no scope, so it ends up with less access, never more.
+            if let Ok(Some(scope)) = scope_grant(&h.graph, g) {
+                tx.execute("INSERT OR IGNORE INTO grants (app_id, grant_key) VALUES (?1, ?2)", [&app.id, &scope])?;
+            }
+        }
+    }
+    tx.execute_batch("PRAGMA user_version = 4;")?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -451,11 +473,12 @@ pub fn commit_revision(
         }
     }
 
-    // The host, not the page, decides what a binding grants: each target is its own grant, so
-    // pointing a binding somewhere new asks again and removing it revokes access.
-    let mut wanted = wanted.to_vec();
-    wanted.retain(|g| !g.starts_with('@'));
-    wanted.extend(binding_grants(&rev.graph)?);
+    check_families(conn, &rev.app_id, &rev.graph)?;
+
+    // The host, not the page, decides what a grant covers: each binding target and each block's
+    // package version and collection is its own grant, so changing any of them asks again and
+    // removing one revokes access.
+    let wanted = grants_needed(&rev.graph, wanted)?;
     let wanted = &wanted[..];
 
     let tx = conn.transaction()?;
@@ -536,11 +559,73 @@ pub fn binding_grants(graph: &Value) -> Result<Vec<String>> {
     Ok(bindings(graph)?.iter().map(|(local, b)| binding_grant(local, b)).collect())
 }
 
-/// What a commit of `graph` needs: the page's instance grants plus the host's binding grants.
+/// What a commit of `graph` needs: the page's instance grants, the host's scope for each of
+/// them, and the host's binding grants. Anything `@` the page sends is ignored and re-derived.
 pub fn grants_needed(graph: &Value, wanted: &[String]) -> Result<Vec<String>> {
     let mut all: Vec<String> = wanted.iter().filter(|g| !g.starts_with('@')).cloned().collect();
+    let scopes = all.iter().map(|g| scope_grant(graph, g)).collect::<Result<Vec<_>>>()?;
+    all.extend(scopes.into_iter().flatten());
     all.extend(binding_grants(graph)?);
     Ok(all)
+}
+
+/// Where a collection name used inside `graph` really lives, judged from the graph alone.
+fn target_in(graph: &Value, collection: &str) -> Result<(String, String)> {
+    let app = graph["appId"].as_str().unwrap_or("");
+    Ok(match bindings(graph)?.into_iter().find(|(local, _)| local == collection) {
+        Some((_, b)) => (b.app, b.collection),
+        None => (app.to_owned(), collection.to_owned()),
+    })
+}
+
+/// The host's scope for a block grant `instance:capability`: the exact package that instance
+/// runs and, for collection access, the owner/collection its configured name reaches. The key
+/// changes when either does, so a re-pointed or upgraded block can't keep an old yes.
+pub fn scope_grant(graph: &Value, grant: &str) -> Result<Option<String>> {
+    let Some((instance, capability)) = grant.split_once(':') else { return Ok(None) };
+    let inst = &graph["instances"][instance];
+    let package = inst["package"].as_str().unwrap_or("");
+    let resource = match inst["config"]["collectionId"].as_str() {
+        Some(local) if capability.starts_with("collection.") => {
+            let (owner, name) = target_in(graph, local)?;
+            format!("{owner}/{name}")
+        }
+        _ => "-".to_owned(),
+    };
+    Ok(Some(format!("@scope:{instance}:{capability}={package}>{resource}")))
+}
+
+/// Refuses a graph that points a block at an existing collection of a schema family its
+/// installed package doesn't work with. Missing collections are fine: the first write must match.
+fn check_families(conn: &Connection, app: &str, graph: &Value) -> Result<()> {
+    for req in crate::packages::collection_requirements(conn, graph)? {
+        let (owner, name) = target_in(graph, &req.collection)?;
+        if let Some(pin) = collection_schema(conn, &owner, &name)? {
+            if crate::schemas::family(&pin) != req.family {
+                let whose = if owner == app { String::new() } else { format!(" (from {owner})") };
+                return Err(HostError::Invalid(format!(
+                    "{} ({}) works with {} data, but {}{whose} holds {pin}; pick a {} collection or let the block create a new one",
+                    req.instance, req.package, req.family, req.collection, req.family
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Families installed packages require behind `owner/collection`, across every app's current
+/// layout: (app, instance, family). Used before anything moves that collection's schema.
+pub fn families_required(conn: &Connection, owner: &str, collection: &str) -> Result<Vec<(String, String, String)>> {
+    let mut out = vec![];
+    for app in list_apps(conn)? {
+        let Some(h) = head(conn, &app.id)? else { continue };
+        for req in crate::packages::collection_requirements(conn, &h.graph)? {
+            if target_in(&h.graph, &req.collection)? == (owner.to_owned(), collection.to_owned()) {
+                out.push((app.id.clone(), req.instance, req.family));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn app_exists(conn: &Connection, app_id: &str) -> Result<bool> {
@@ -608,11 +693,8 @@ pub fn authorize(conn: &Connection, app_id: &str, instance: &str, capability: &s
         .and_then(|i| i.get(instance))
         .ok_or_else(|| HostError::GrantMissing(format!("{instance} is not part of {app_id}")))?;
     let key = format!("{instance}:{capability}");
-    let held: bool = conn
-        .query_row("SELECT 1 FROM grants WHERE app_id = ?1 AND grant_key = ?2", [app_id, &key], |_| Ok(true))
-        .optional()?
-        .is_some();
-    if !held {
+    let held = grants(conn, app_id)?;
+    if !held.contains(&key) {
         return Err(HostError::GrantMissing(format!("{key} has not been granted")));
     }
     if let Some(c) = collection {
@@ -620,6 +702,11 @@ pub fn authorize(conn: &Connection, app_id: &str, instance: &str, capability: &s
         if bound != Some(c) {
             return Err(HostError::GrantMissing(format!("{instance} is not bound to collection {c}")));
         }
+    }
+    // The config is only what the block asks for; the scope is what the person said yes to.
+    let scope = scope_grant(&head.graph, &key)?.unwrap_or_default();
+    if !held.contains(&scope) {
+        return Err(HostError::GrantMissing(format!("{instance}'s access changed since it was allowed ({scope}); save the layout again to be asked")));
     }
     Ok(())
 }
@@ -641,9 +728,8 @@ pub struct Record {
 }
 
 /// Checks values against a registered schema. The host is the boundary; the page only previews this.
-pub fn validate_values(conn: &Connection, schema: &str, v: &Value) -> Result<()> {
-    let doc = crate::schemas::require(conn, schema)?;
-    let problems = crate::schemas::validate(&doc, v);
+fn validate_values(doc: &Value, schema: &str, v: &Value) -> Result<()> {
+    let problems = crate::schemas::validate(doc, v);
     if problems.is_empty() {
         Ok(())
     } else {
@@ -722,14 +808,28 @@ fn schema_for_write(conn: &Connection, owner: &str, collection: &str, requested:
     }
 }
 
+/// The host's own write, for records it makes itself (a PDF import pointing at the file it just
+/// stored). Defaults and validation as below; no file check, since the host vouches for the file.
 pub fn create_record(conn: &mut Connection, owner: &str, collection: &str, schema: &str, values: &Value) -> Result<Record> {
-    insert_record(conn, owner, collection, Some(schema), values)
+    write_new(conn, None, owner, collection, Some(schema), values)
 }
 
-pub fn insert_record(conn: &mut Connection, owner: &str, collection: &str, schema: Option<&str>, values: &Value) -> Result<Record> {
+/// Creates a record as `actor` (the app whose block or Data tab is writing) in `owner`'s
+/// collection. Missing fields get their schema defaults here, whoever the caller is; then the
+/// whole record is validated and any file it points at must be one `actor` can already open.
+pub fn insert_record(conn: &mut Connection, actor: &str, owner: &str, collection: &str, schema: Option<&str>, values: &Value) -> Result<Record> {
+    write_new(conn, Some(actor), owner, collection, schema, values)
+}
+
+fn write_new(conn: &mut Connection, actor: Option<&str>, owner: &str, collection: &str, schema: Option<&str>, values: &Value) -> Result<Record> {
     let tx = conn.transaction()?;
     let (pinned, is_new) = schema_for_write(&tx, owner, collection, schema)?;
-    validate_values(&tx, &pinned, values)?;
+    let doc = crate::schemas::require(&tx, &pinned)?;
+    let values = &crate::schemas::apply_defaults(&doc, values);
+    validate_values(&doc, &pinned, values)?;
+    if let Some(actor) = actor {
+        check_asset_refs(&tx, actor, &pinned, values)?;
+    }
     if is_new {
         insert_collection(&tx, owner, collection, collection, &pinned)?;
     }
@@ -751,10 +851,14 @@ fn touch_collection(conn: &Connection, owner: &str, collection: &str) -> Result<
     Ok(())
 }
 
-/// Optimistic write: succeeds only if the caller saw the current `version`.
-pub fn update_record(conn: &Connection, owner: &str, collection: &str, id: &str, values: &Value, version: i64) -> Result<Record> {
+/// Optimistic write: succeeds only if the caller saw the current `version`. Values replace the
+/// record as sent: defaults are not filled again, so clearing an optional field stays cleared.
+pub fn update_record(conn: &Connection, actor: &str, owner: &str, collection: &str, id: &str, values: &Value, version: i64) -> Result<Record> {
+    let tx = conn.unchecked_transaction()?;
+    let conn = &*tx;
     let schema = collection_schema(conn, owner, collection)?.ok_or_else(|| HostError::NotFound(format!("no collection {collection}")))?;
-    validate_values(conn, &schema, values)?;
+    validate_values(&crate::schemas::require(conn, &schema)?, &schema, values)?;
+    check_asset_refs(conn, actor, &schema, values)?;
     let changed = conn.execute(
         &format!(
             "UPDATE records SET values_json = ?1, version = version + 1, updated_at = {NOW}
@@ -767,10 +871,14 @@ pub fn update_record(conn: &Connection, owner: &str, collection: &str, id: &str,
     }
     conn.execute("DELETE FROM record_issues WHERE record_id = ?1", [id])?;
     touch_collection(conn, owner, collection)?;
-    get_record(conn, owner, collection, id)?.ok_or_else(|| HostError::Internal("record vanished after update".into()))
+    let rec = get_record(conn, owner, collection, id)?.ok_or_else(|| HostError::Internal("record vanished after update".into()))?;
+    tx.commit()?;
+    Ok(rec)
 }
 
 pub fn delete_record(conn: &Connection, owner: &str, collection: &str, id: &str, version: i64) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let conn = &*tx;
     let changed = conn.execute(
         "DELETE FROM records WHERE workspace_id = ?1 AND app_id = ?2 AND collection_id = ?3 AND id = ?4 AND version = ?5",
         params![WORKSPACE, owner, collection, id, version],
@@ -780,6 +888,7 @@ pub fn delete_record(conn: &Connection, owner: &str, collection: &str, id: &str,
     }
     conn.execute("DELETE FROM record_issues WHERE record_id = ?1", [id])?;
     touch_collection(conn, owner, collection)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -849,6 +958,12 @@ pub fn create_collection(conn: &mut Connection, app: &str, id: &str, name: &str,
     if let Some(h) = head(conn, app)? {
         if bindings(&h.graph)?.iter().any(|(local, _)| local == id) {
             return Err(HostError::Invalid(format!("{id} is already the name of a shared collection in this app")));
+        }
+        // A block already waiting for this name decides which kind of data it may hold.
+        if let Some(req) = crate::packages::collection_requirements(conn, &h.graph)?.into_iter().find(|r| r.collection == id) {
+            if crate::schemas::family(schema) != req.family {
+                return Err(HostError::Invalid(format!("{} in this app expects {id} to hold {} data, not {schema}", req.instance, req.family)));
+            }
         }
     }
     insert_collection(conn, app, id, name, schema)?;
@@ -1092,21 +1207,17 @@ pub fn check_asset_refs(conn: &Connection, app: &str, schema: &str, values: &Val
     Ok(())
 }
 
-/// The schema a write would use, so the caller can check its asset references first.
-pub fn write_schema(conn: &Connection, owner: &str, collection: &str, requested: Option<&str>) -> Result<String> {
-    schema_for_write(conn, owner, collection, requested).map(|(s, _)| s)
-}
 
 // ---------- schema migrations ----------
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Incompatible {
     pub id: String,
     pub problems: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MigrationPreview {
     pub from: String,
@@ -1117,7 +1228,9 @@ pub struct MigrationPreview {
     pub can_proceed: bool,
 }
 
-fn plan_migration(conn: &Connection, owner: &str, collection: &str, target: &str) -> Result<(MigrationPreview, Vec<(String, i64, Value)>)> {
+/// `actor` is the app whose Data tab asked; filled-in values must not hand it, or the owner,
+/// a file neither could open before.
+fn plan_migration(conn: &Connection, actor: &str, owner: &str, collection: &str, target: &str) -> Result<(MigrationPreview, Vec<(String, i64, Value)>)> {
     let from = pinned_schema(conn, owner, collection)?;
     let (from_id, _) = crate::schemas::split_ref(&from).ok_or_else(|| HostError::Internal(format!("bad pin {from}")))?;
     let (to_id, _) = crate::schemas::split_ref(target).ok_or_else(|| HostError::Invalid(format!("{target} isn't an exact id@x.y.z")))?;
@@ -1128,14 +1241,26 @@ fn plan_migration(conn: &Connection, owner: &str, collection: &str, target: &str
         return Err(HostError::Invalid(format!("{collection} already uses {target}")));
     }
     let doc = crate::schemas::require(conn, target)?;
+    let to_family = crate::schemas::family(target);
+    if let Some((app, instance, family)) = families_required(conn, owner, collection)?.into_iter().find(|(.., f)| *f != to_family) {
+        return Err(HostError::Invalid(format!("{instance} in {app} works with {family} data; moving {collection} to {target} would break it")));
+    }
     let (mut compatible, mut incompatible, mut rewrites) = (0, vec![], vec![]);
     let mut filled: std::collections::BTreeMap<String, usize> = Default::default();
     for rec in list_records(conn, owner, collection)? {
         // The only transformation: fill fields the target declares a default for. Nothing is dropped or renamed.
         let next = crate::schemas::apply_defaults(&doc, &rec.values);
-        let problems = crate::schemas::validate(&doc, &next);
+        let mut problems = crate::schemas::describe(&crate::schemas::validate(&doc, &next));
+        if problems.is_empty() {
+            for asset in crate::schemas::asset_refs(&doc, &next) {
+                if !asset_reachable(conn, owner, &asset)? || !asset_reachable(conn, actor, &asset)? {
+                    problems = format!("file {asset} isn't one this app can open");
+                    break;
+                }
+            }
+        }
         if !problems.is_empty() {
-            incompatible.push(Incompatible { id: rec.id, problems: crate::schemas::describe(&problems) });
+            incompatible.push(Incompatible { id: rec.id, problems });
             continue;
         }
         compatible += 1;
@@ -1151,26 +1276,33 @@ fn plan_migration(conn: &Connection, owner: &str, collection: &str, target: &str
     Ok((MigrationPreview { from, to: target.to_owned(), compatible, incompatible, changes, can_proceed }, rewrites))
 }
 
-pub fn preview_migration(conn: &Connection, owner: &str, collection: &str, target: &str) -> Result<MigrationPreview> {
-    plan_migration(conn, owner, collection, target).map(|(p, _)| p)
+pub fn preview_migration(conn: &Connection, actor: &str, owner: &str, collection: &str, target: &str) -> Result<MigrationPreview> {
+    plan_migration(conn, actor, owner, collection, target).map(|(p, _)| p)
 }
 
-/// Moves a collection to another version of its schema, all or nothing. `expected_from` is the
-/// pin the person saw in the preview, so a change in between can't sneak through.
-pub fn migrate_collection(conn: &mut Connection, owner: &str, collection: &str, target: &str, expected_from: &str) -> Result<MigrationPreview> {
+/// Moves a collection to another version of its schema, all or nothing. `seen` is the preview
+/// the person approved: if the plan worked out now differs at all (another pin, a record added
+/// or edited meanwhile), nothing happens and they're asked to preview again.
+pub fn migrate_collection(conn: &mut Connection, actor: &str, owner: &str, collection: &str, target: &str, seen: &MigrationPreview) -> Result<MigrationPreview> {
     let tx = conn.transaction()?;
-    let (preview, rewrites) = plan_migration(&tx, owner, collection, target)?;
-    if preview.from != expected_from {
-        return Err(HostError::VersionConflict(format!("{collection} now uses {}, not {expected_from}; preview again", preview.from)));
+    let (preview, rewrites) = plan_migration(&tx, actor, owner, collection, target)?;
+    if preview.from != seen.from {
+        return Err(HostError::VersionConflict(format!("{collection} now uses {}, not {}; preview again", preview.from, seen.from)));
+    }
+    if preview != *seen {
+        return Err(HostError::VersionConflict(format!("{collection} changed since the preview; preview again")));
     }
     if !preview.can_proceed {
         return Err(HostError::Invalid(format!("{} record(s) don't fit {target}; nothing was changed", preview.incompatible.len())));
     }
     for (id, version, values) in &rewrites {
-        tx.execute(
+        let n = tx.execute(
             &format!("UPDATE records SET values_json = ?1, version = version + 1, updated_at = {NOW} WHERE id = ?2 AND version = ?3"),
             params![values.to_string(), id, version],
         )?;
+        if n != 1 {
+            return Err(HostError::VersionConflict(format!("record {id} changed during the migration; nothing was changed")));
+        }
     }
     tx.execute(
         "DELETE FROM record_issues WHERE record_id IN (SELECT id FROM records WHERE workspace_id = ?1 AND app_id = ?2 AND collection_id = ?3)",
@@ -1237,7 +1369,7 @@ pub(crate) mod tests {
     }
 
     fn all_approved(g: &[String]) -> BTreeSet<String> {
-        g.iter().cloned().collect()
+        grants_needed(&graph(1), g).unwrap().into_iter().collect()
     }
 
     pub fn seeded() -> Connection {
@@ -1313,10 +1445,10 @@ pub(crate) mod tests {
         let mut c = mem();
         let r = create_record(&mut c, "research", "tasks", "matter.task@1", &json!({ "title": "Read ch. 3", "status": "todo" })).unwrap();
         assert_eq!(r.version, 1);
-        let r2 = update_record(&c, "research", "tasks", &r.id, &json!({ "title": "Read ch. 3", "status": "done" }), 1).unwrap();
+        let r2 = update_record(&c, "research", "research", "tasks", &r.id, &json!({ "title": "Read ch. 3", "status": "done" }), 1).unwrap();
         assert_eq!(r2.version, 2);
         // a second tab still holding version 1 loses
-        let stale = update_record(&c, "research", "tasks", &r.id, &json!({ "title": "x", "status": "todo" }), 1).unwrap_err();
+        let stale = update_record(&c, "research", "research", "tasks", &r.id, &json!({ "title": "x", "status": "todo" }), 1).unwrap_err();
         assert_eq!(stale.code(), "VERSION_CONFLICT");
         assert_eq!(delete_record(&c, "research", "tasks", &r.id, 1).unwrap_err().code(), "VERSION_CONFLICT");
         delete_record(&c, "research", "tasks", &r.id, 2).unwrap();
@@ -1488,7 +1620,7 @@ pub(crate) mod tests {
         let kept = list_records(&c, "research", "notes").unwrap();
         assert_eq!((kept.len(), kept[0].version, kept[0].values["content"].as_str()), (1, 3, Some("kept")));
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 3);
+        assert_eq!(v, 4);
         let fk_errors: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(fk_errors, 0);
         migrate(&c).unwrap(); // and running it again changes nothing

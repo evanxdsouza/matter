@@ -7,7 +7,6 @@ use crate::schemas;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -19,47 +18,13 @@ pub struct ExportReport {
     pub assets: usize,
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v.get(key).and_then(Value::as_str).unwrap_or("")
-}
+/// Records of one export, grouped by schema family ("acme.task@1").
+pub type ByFamily = std::collections::HashMap<String, Vec<db::Record>>;
 
-fn notes_markdown(sources: &[db::Record], notes: &[db::Record], tasks: &[db::Record]) -> String {
-    let mut md = String::from("# Notes\n");
-    let write_note = |md: &mut String, n: &db::Record| {
-        md.push('\n');
-        if let Some(q) = n.values.get("quote").and_then(Value::as_str).filter(|q| !q.is_empty()) {
-            let page = n.values.get("page").and_then(Value::as_u64).map(|p| format!(" (p. {p})")).unwrap_or_default();
-            let _ = writeln!(md, "> {q}{page}\n");
-        }
-        let _ = writeln!(md, "{}", text(&n.values, "content"));
-    };
-    for s in sources {
-        let authors: Vec<&str> = s.values.get("authors").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-        let byline = [authors.join(", "), text(&s.values, "date").to_string()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-        let _ = write!(md, "\n## {}", text(&s.values, "title"));
-        md.push_str(&if byline.is_empty() { "\n".to_string() } else { format!(" ({byline})\n") });
-        for n in notes.iter().filter(|n| text(&n.values, "sourceId") == s.id) {
-            write_note(&mut md, n);
-        }
-    }
-    let known: Vec<&str> = sources.iter().map(|s| s.id.as_str()).collect();
-    let loose: Vec<&db::Record> = notes.iter().filter(|n| !known.contains(&text(&n.values, "sourceId"))).collect();
-    if !loose.is_empty() {
-        md.push_str("\n## Other notes\n");
-        for n in loose {
-            write_note(&mut md, n);
-        }
-    }
-    if !tasks.is_empty() {
-        md.push_str("\n## Tasks\n\n");
-        for t in tasks {
-            let done = if text(&t.values, "status") == "done" { "x" } else { " " };
-            let due = Some(text(&t.values, "dueAt")).filter(|d| !d.is_empty()).map(|d| format!(" (due {d})")).unwrap_or_default();
-            let _ = writeln!(md, "- [{done}] {}{due}", text(&t.values, "title"));
-        }
-    }
-    md
-}
+/// Readable extras built into Matter. Each looks at the records by family and may add one file
+/// next to workspace.json, which is complete without them. Generic export knows none of their
+/// schema names: a new extra is a module and a line here, not a change to the code above.
+const EXTRAS: [fn(&ByFamily) -> Option<(&'static str, String)>; 1] = [crate::research_export::notes_md];
 
 pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest: &Path) -> Result<ExportReport> {
     if dest.exists() {
@@ -73,7 +38,7 @@ pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest
     named.extend(db::bindings(&head.graph)?.into_iter().map(|(local, _)| local));
     named.sort();
     named.dedup();
-    let mut by_family: std::collections::HashMap<String, Vec<db::Record>> = Default::default();
+    let mut by_family = ByFamily::default();
     let mut schema_docs = std::collections::BTreeMap::new();
     let mut out_collections = vec![];
     let mut total = 0;
@@ -133,11 +98,8 @@ pub fn export_workspace(conn: &Connection, assets_dir: &Path, app_id: &str, dest
         });
         let pretty = serde_json::to_vec_pretty(&bundle).map_err(|e| HostError::Internal(e.to_string()))?;
         fs::write(staging.join("workspace.json"), pretty)?;
-        // Extra for the built-in reading blocks only: their records as readable Markdown.
-        // Every other kind of data is fully described by workspace.json.
-        let get = |family: &str| by_family.get(family).map(Vec::as_slice).unwrap_or(&[]);
-        if ["matter.source@1", "matter.note@1", "matter.task@1"].iter().any(|s| !get(s).is_empty()) {
-            fs::write(staging.join("notes.md"), notes_markdown(get("matter.source@1"), get("matter.note@1"), get("matter.task@1")))?;
+        for (file, contents) in EXTRAS.iter().filter_map(|extra| extra(&by_family)) {
+            fs::write(staging.join(file), contents)?;
         }
         Ok(())
     })();
@@ -168,7 +130,7 @@ mod tests {
             "edges": [], "layout": { "panels": [] } });
         let wanted = vec!["sources:collection.read".to_string()];
         let rev = db::NewRevision { id: "r1".into(), app_id: "research".into(), parent_id: None, graph, author: "system".into(), reason: "t".into() };
-        db::commit_revision(&mut conn, &rev, None, &wanted, &wanted.iter().cloned().collect::<BTreeSet<_>>()).unwrap();
+        db::commit_revision(&mut conn, &rev, None, &wanted, &db::grants_needed(&rev.graph, &wanted).unwrap().into_iter().collect::<BTreeSet<_>>()).unwrap();
 
         let pdf = tmp.path().join("Smith 2024.pdf");
         fs::write(&pdf, b"%PDF-1.7 body").unwrap();

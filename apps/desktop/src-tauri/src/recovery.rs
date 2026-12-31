@@ -152,7 +152,7 @@ mod tests {
             author: if n == 1 { "system" } else { "user" }.into(),
             reason: format!("hammer {note}"),
         };
-        let approved: BTreeSet<_> = grants.iter().cloned().collect();
+        let approved: BTreeSet<_> = db::grants_needed(&rev.graph, &grants).unwrap().into_iter().collect();
         db::commit_revision(conn, &rev, head.as_ref().map(|h| h.id.as_str()), &grants, &approved).unwrap();
         db::create_record(conn, "research", "notes", "matter.note@1", &json!({ "content": format!("note {note}") })).unwrap();
     }

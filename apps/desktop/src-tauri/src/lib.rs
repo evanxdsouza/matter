@@ -4,11 +4,14 @@
 #[cfg(test)]
 mod acceptance;
 mod assistant;
+#[cfg(test)]
+mod hardening;
 mod assets;
 mod db;
 mod export;
 mod packages;
 mod recovery;
+mod research_export;
 mod schemas;
 
 use db::{HostError, NewRevision, Result};
@@ -33,22 +36,29 @@ impl Host {
     }
 }
 
-fn describe(conn: &Connection, grant: &str) -> String {
+/// One line of the native "Allow access?" dialog. Only host-derived grants are described:
+/// every block grant has a scope twin that says which package and which collection it covers.
+fn describe(conn: &Connection, app_id: &str, grant: &str) -> Option<String> {
+    let app_name = |app: &str| db::list_apps(conn).ok().and_then(|a| a.into_iter().find(|a| a.id == app)).map_or(app.to_owned(), |a| a.name);
     if let Some(rest) = grant.strip_prefix("@bind:") {
         let (local, target) = rest.split_once('=').unwrap_or((rest, ""));
         let (app, collection) = target.split_once('/').unwrap_or((target, ""));
-        let name = db::list_apps(conn).ok().and_then(|a| a.into_iter().find(|a| a.id == app)).map_or(app.to_owned(), |a| a.name);
-        return format!("• use \"{collection}\" from {name} (as {local}): read and change its records");
+        return Some(format!("• share \"{collection}\" from {} into this app as {local}", app_name(app)));
     }
-    let (instance, capability) = grant.split_once(':').unwrap_or((grant, ""));
+    let rest = grant.strip_prefix("@scope:")?;
+    let (who, target) = rest.split_once('=').unwrap_or((rest, ""));
+    let (instance, capability) = who.split_once(':').unwrap_or((who, ""));
+    let (package, resource) = target.split_once('>').unwrap_or((target, "-"));
+    let (owner, collection) = resource.split_once('/').unwrap_or((resource, ""));
+    let place = if owner == app_id { format!("\"{collection}\" in this app") } else { format!("\"{collection}\" from {}", app_name(owner)) };
     let what = match capability {
-        "collection.read" => "read its records",
-        "collection.write" => "add and change its records",
-        "asset.import" => "import files you pick",
-        "asset.read" => "open files you imported",
-        other => other,
+        "collection.read" => format!("read records in {place} (read-only)"),
+        "collection.write" => format!("add, change and delete records in {place}"),
+        "asset.import" => "import files you pick".to_owned(),
+        "asset.read" => "open files that its app's records point to".to_owned(),
+        other => other.to_owned(),
     };
-    format!("• {instance}: {what}")
+    Some(format!("• {instance} ({package}): {what}"))
 }
 
 #[tauri::command]
@@ -153,7 +163,7 @@ async fn revision_commit(
 ) -> Result<db::Revision> {
     let (pending, lines) = host.db(|c| {
         let pending = db::pending_grants(c, &revision.app_id, &db::grants_needed(&revision.graph, &grants)?)?;
-        let lines: Vec<String> = pending.iter().map(|g| describe(c, g)).collect();
+        let lines: Vec<String> = pending.iter().filter_map(|g| describe(c, &revision.app_id, g)).collect();
         Ok((pending, lines))
     })?;
     let mut approved = BTreeSet::new();
@@ -173,25 +183,35 @@ async fn revision_commit(
     host.db(|c| db::commit_revision(c, &revision, expected_head_id.as_deref(), &grants, &approved))
 }
 
-/// A block's door to one collection: its grant, its configured collection, the binding behind
-/// that name, and (for installed packages that say so) the schema family it expects there.
-fn scoped(c: &Connection, app_id: &str, instance: &str, capability: &str, collection: &str) -> Result<(String, String)> {
+/// A block's door to one collection: its scoped grant, its configured collection, the binding
+/// behind that name, and (for installed packages that say so) the schema family it expects there.
+/// Returns where the collection lives and that family, which a first write must also respect.
+fn scoped(c: &Connection, app_id: &str, instance: &str, capability: &str, collection: &str) -> Result<(String, String, Option<String>)> {
     db::authorize(c, app_id, instance, capability, Some(collection))?;
     let (owner, name) = db::resolve_collection(c, app_id, collection)?;
     let head = db::head(c, app_id)?.ok_or_else(|| HostError::NotFound(format!("no app {app_id}")))?;
-    let package = head.graph["instances"][instance]["package"].as_str().unwrap_or("");
-    if let (Some(family), Ok(pinned)) = (packages::required_family(c, package, "collectionId")?, db::pinned_schema(c, &owner, &name)) {
-        if schemas::family(&pinned) != family {
-            return Err(HostError::Invalid(format!("{package} works with {family}, but {collection} holds {pinned}")));
+    let family = packages::collection_requirements(c, &head.graph)?.into_iter().find(|r| r.instance == instance && r.collection == collection).map(|r| r.family);
+    if let (Some(family), Ok(pinned)) = (&family, db::pinned_schema(c, &owner, &name)) {
+        if schemas::family(&pinned) != *family {
+            return Err(HostError::Invalid(format!("this block works with {family} data, but {collection} holds {pinned}; point it at a {family} collection")));
         }
     }
-    Ok((owner, name))
+    Ok((owner, name, family))
+}
+
+/// The schema a block's first write may create a collection with: the package's family wins,
+/// and a block naming another one is refused rather than starting the wrong kind of collection.
+fn first_write_schema(schema: Option<String>, family: Option<String>) -> Result<Option<String>> {
+    match (schema, family) {
+        (Some(s), Some(f)) if schemas::family(&s) != f => Err(HostError::Invalid(format!("this block's package expects {f} data, not {s}"))),
+        (s, f) => Ok(s.or(f)),
+    }
 }
 
 #[tauri::command]
 async fn records_list(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String) -> Result<Vec<db::Record>> {
     host.db(|c| {
-        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
+        let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
         db::list_records(c, &owner, &name)
     })
 }
@@ -199,7 +219,7 @@ async fn records_list(host: State<'_, Host>, app_id: String, instance_id: String
 #[tauri::command]
 async fn records_query(host: State<'_, Host>, app_id: String, instance_id: String, collection_id: String, query: db::Query) -> Result<db::Page> {
     host.db(|c| {
-        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
+        let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.read", &collection_id)?;
         db::query_records(c, &owner, &name, &query)
     })
 }
@@ -213,11 +233,14 @@ async fn record_create(
     schema: Option<String>,
     values: serde_json::Value,
 ) -> Result<db::Record> {
-    host.db(|c| {
-        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
-        db::check_asset_refs(c, &app_id, &db::write_schema(c, &owner, &name, schema.as_deref())?, &values)?;
-        db::insert_record(c, &owner, &name, schema.as_deref(), &values)
-    })
+    host.db(|c| block_create(c, &app_id, &instance_id, &collection_id, schema, &values))
+}
+
+/// A block's write of a new record, all checks included. Split out so tests drive the same path.
+fn block_create(c: &mut Connection, app_id: &str, instance: &str, collection: &str, schema: Option<String>, values: &serde_json::Value) -> Result<db::Record> {
+    let (owner, name, family) = scoped(c, app_id, instance, "collection.write", collection)?;
+    let schema = first_write_schema(schema, family)?;
+    db::insert_record(c, app_id, &owner, &name, schema.as_deref(), values)
 }
 
 #[tauri::command]
@@ -231,9 +254,8 @@ async fn record_update(
     version: i64,
 ) -> Result<db::Record> {
     host.db(|c| {
-        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
-        db::check_asset_refs(c, &app_id, &db::pinned_schema(c, &owner, &name)?, &values)?;
-        db::update_record(c, &owner, &name, &id, &values, version)
+        let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
+        db::update_record(c, &app_id, &owner, &name, &id, &values, version)
     })
 }
 
@@ -247,7 +269,7 @@ async fn record_delete(
     version: i64,
 ) -> Result<()> {
     host.db(|c| {
-        let (owner, name) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
+        let (owner, name, _) = scoped(c, &app_id, &instance_id, "collection.write", &collection_id)?;
         db::delete_record(c, &owner, &name, &id, version)
     })
 }
@@ -320,8 +342,7 @@ async fn data_query(host: State<'_, Host>, app_id: String, collection_id: String
 async fn data_create(host: State<'_, Host>, app_id: String, collection_id: String, values: serde_json::Value) -> Result<db::Record> {
     host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::check_asset_refs(c, &app_id, &db::pinned_schema(c, &owner, &name)?, &values)?;
-        db::insert_record(c, &owner, &name, None, &values)
+        db::insert_record(c, &app_id, &owner, &name, None, &values)
     })
 }
 
@@ -329,8 +350,7 @@ async fn data_create(host: State<'_, Host>, app_id: String, collection_id: Strin
 async fn data_update(host: State<'_, Host>, app_id: String, collection_id: String, id: String, values: serde_json::Value, version: i64) -> Result<db::Record> {
     host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::check_asset_refs(c, &app_id, &db::pinned_schema(c, &owner, &name)?, &values)?;
-        db::update_record(c, &owner, &name, &id, &values, version)
+        db::update_record(c, &app_id, &owner, &name, &id, &values, version)
     })
 }
 
@@ -346,7 +366,7 @@ async fn data_delete(host: State<'_, Host>, app_id: String, collection_id: Strin
 async fn migration_preview(host: State<'_, Host>, app_id: String, collection_id: String, target: String) -> Result<db::MigrationPreview> {
     host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::preview_migration(c, &owner, &name, &target)
+        db::preview_migration(c, &app_id, &owner, &name, &target)
     })
 }
 
@@ -355,8 +375,11 @@ async fn migration_preview(host: State<'_, Host>, app_id: String, collection_id:
 async fn migration_apply(app: AppHandle, host: State<'_, Host>, app_id: String, collection_id: String, target: String, expected_from: String) -> Result<Option<db::MigrationPreview>> {
     let preview = host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::preview_migration(c, &owner, &name, &target)
+        db::preview_migration(c, &app_id, &owner, &name, &target)
     })?;
+    if preview.from != expected_from {
+        return Err(HostError::VersionConflict(format!("{collection_id} now uses {}, not {expected_from}; preview again", preview.from)));
+    }
     let yes = app
         .dialog()
         .message(format!("Move {collection_id} from {} to {target}? {} record(s) fit; {}", preview.from, preview.compatible, if preview.changes.is_empty() { "nothing else changes.".to_string() } else { preview.changes.join(", ") + "." }))
@@ -370,8 +393,9 @@ async fn migration_apply(app: AppHandle, host: State<'_, Host>, app_id: String, 
     let dest = host.backups.join(format!("{}-before-migrate", unix_now()?));
     host.db(|c| {
         assets::backup(c, &host.assets, &dest)?;
+        // Checked against what the dialog showed: anything that moved while it was open stops this.
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::migrate_collection(c, &owner, &name, &target, &expected_from)
+        db::migrate_collection(c, &app_id, &owner, &name, &target, &preview)
     })
     .map(Some)
 }
@@ -385,7 +409,7 @@ async fn sources_import(
     instance_id: String,
     collection_id: String,
 ) -> Result<assets::ImportReport> {
-    let (owner, name) = host.db(|c| {
+    let (owner, name, _) = host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "asset.import", None)?;
         scoped(c, &app_id, &instance_id, "collection.write", &collection_id)
     })?;
