@@ -108,7 +108,8 @@ function Mark() {
 
 function Nav() {
   return (
-    <header className="relative z-20 mx-auto flex max-w-[90rem] items-center justify-between px-5 py-4 md:px-10">
+    <header className="relative z-20 mx-auto max-w-[90rem] px-5 pt-5 md:px-10">
+      <div className="plate flex items-center justify-between px-4 py-1.5 md:px-6">
       <a href="#top" className="flex min-h-11 items-center gap-2.5 text-mint">
         <Mark />
         <span className="text-xl font-bold tracking-tight text-ink">Matter</span>
@@ -124,6 +125,7 @@ function Nav() {
           Install
         </a>
       </nav>
+      </div>
     </header>
   );
 }
@@ -131,6 +133,7 @@ function Nav() {
 function Hero() {
   return (
     <section id="top" data-scene aria-labelledby="hero-title" className="scene">
+      <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
       <h1
         id="hero-title"
         data-hero-title
@@ -151,6 +154,7 @@ function Hero() {
         </a>
       </div>
       <p className="mt-6 text-sm text-muted">Beta for macOS 12 or later on Apple Silicon.</p>
+      </div>
     </section>
   );
 }
@@ -158,11 +162,13 @@ function Hero() {
 function SceneText({ scene }: { scene: Scene }) {
   return (
     <section id={scene.id} data-scene aria-labelledby={`${scene.id}-title`} className="scene">
+      <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
       <h2 id={`${scene.id}-title`} className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
         {scene.title}
       </h2>
       <div className="mt-5 max-w-[34rem] space-y-4 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
         {scene.body}
+      </div>
       </div>
     </section>
   );
@@ -171,21 +177,22 @@ function SceneText({ scene }: { scene: Scene }) {
 function Install() {
   return (
     <section id="install" data-scene aria-labelledby="install-title" className="scene">
+      <div className="plate px-6 pt-7 pb-8 md:px-9 md:pt-9 md:pb-10">
       <h2 id="install-title" className="text-[clamp(1.9rem,3.2vw,3rem)] leading-[1.04] font-[720] tracking-[-0.03em]">
         Install the beta
       </h2>
       <ol className="mt-6 max-w-[34rem] space-y-5 text-[1.0625rem] leading-relaxed text-muted md:text-lg">
         <li className="flex gap-4">
-          <span aria-hidden="true" className="mt-0.5 grid size-8 flex-none place-items-center rounded-[4px] bg-mint text-base font-bold text-ground tabular-nums">
+          <span aria-hidden="true" data-tone="mint" className="plate mt-1.5 grid size-8 flex-none place-items-center text-base font-bold tabular-nums">
             1
           </span>
           <span>
-            Download <code className="font-mono text-[0.9em] text-ink">Matter_&lt;version&gt;_aarch64.dmg</code> and
+            Download <code className="font-mono text-[0.9em] break-all text-ink">Matter_&lt;version&gt;_aarch64.dmg</code> and
             drag Matter to Applications.
           </span>
         </li>
         <li className="flex gap-4">
-          <span aria-hidden="true" className="mt-0.5 grid size-8 flex-none place-items-center rounded-[4px] bg-mint text-base font-bold text-ground tabular-nums">
+          <span aria-hidden="true" data-tone="mint" className="plate mt-1.5 grid size-8 flex-none place-items-center text-base font-bold tabular-nums">
             2
           </span>
           <span>
@@ -200,8 +207,7 @@ function Install() {
       </p>
 
       <div className="mt-9 max-w-[34rem]">
-        <div className="studs-edge mx-3" aria-hidden="true" />
-        <div className="rounded-md bg-plate p-5 shadow-[inset_0_-4px_0_var(--color-plate-edge)]">
+        <div className="rounded-[3px] bg-ground/70 p-5 shadow-[inset_0_3px_0_rgb(0_0_0/0.35)]">
           <h3 className="font-semibold text-ink">Build it from source</h3>
           <p className="mt-1 text-sm text-muted">You need Node 22 or later and stable Rust.</p>
           <pre className="mt-4 overflow-x-auto font-mono text-sm leading-7 text-mint">
@@ -210,6 +216,7 @@ function Install() {
             </code>
           </pre>
         </div>
+      </div>
       </div>
     </section>
   );
@@ -229,10 +236,10 @@ export function App() {
       </a>
       <Nav />
       <main id="content" tabIndex={-1} className="mx-auto outline-none grid max-w-[90rem] px-5 md:grid-cols-12 md:gap-10 md:px-10">
-        <div className="sticky top-0 z-10 -mx-5 flex h-[42svh] items-center bg-ground px-6 pt-4 pb-2 md:order-2 md:col-span-7 md:mx-0 md:h-svh md:bg-transparent md:p-0">
+        <div className="sticky top-0 z-10 -mx-5 flex h-[42svh] items-center wall px-6 pt-4 pb-2 md:order-2 md:col-span-7 md:mx-0 md:h-svh md:bg-none md:p-0">
           <Stage />
         </div>
-        <div className="md:order-1 md:col-span-5">
+        <div className="min-w-0 md:order-1 md:col-span-5">
           <Hero />
           {SCENES.map((s) => (
             <SceneText key={s.id} scene={s} />
@@ -240,11 +247,13 @@ export function App() {
           <Install />
         </div>
       </main>
-      <footer className="mx-auto mt-16 flex max-w-[90rem] flex-col gap-3 border-t border-plate-edge px-5 py-8 text-sm text-muted md:flex-row md:items-center md:justify-between md:px-10">
+      <footer className="mx-auto mt-16 max-w-[90rem] px-5 pb-8 md:px-10">
+        <div className="plate flex flex-col gap-3 px-6 py-5 text-sm text-muted md:flex-row md:items-center md:justify-between">
         <p>Matter is a local-first platform for building desktop apps from blocks.</p>
         <a href="#top" className="text-link flex min-h-11 items-center">
           Back to top
         </a>
+        </div>
       </footer>
     </div>
   );
