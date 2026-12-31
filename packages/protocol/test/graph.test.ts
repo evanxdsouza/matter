@@ -89,3 +89,15 @@ describe("digest", () => {
     expect(await digest({ a: 1 })).not.toBe(await digest({ a: 2 }));
   });
 });
+
+describe("bindings", () => {
+  const base = { schemaVersion: 1, appId: "writing", revision: 1, instances: {}, edges: [], layout: { panels: [] } } as const;
+  it("accept a named link to another app's collection", () => {
+    const v = validateGraph({ ...base, bindings: { readingNotes: { app: "reading", collection: "notes" } } }, new Map());
+    expect(v.diagnostics).toEqual([]);
+  });
+  it("reject a binding without an app or with extra fields", () => {
+    expect(validateGraph({ ...base, bindings: { x: { collection: "notes" } } }, new Map()).ok).toBe(false);
+    expect(validateGraph({ ...base, bindings: { x: { app: "a", collection: "n", owner: "me" } } }, new Map()).ok).toBe(false);
+  });
+});
