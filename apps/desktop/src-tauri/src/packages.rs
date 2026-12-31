@@ -132,6 +132,13 @@ mod tests {
     }
 
     #[test]
+    fn the_example_package_file_installs() {
+        let conn = db::tests::seeded();
+        let doc: Value = serde_json::from_str(include_str!("../../../../docs/packages/task-table.json")).unwrap();
+        install(&conn, &doc["manifest"], doc["digest"].as_str().unwrap(), "file").unwrap();
+    }
+
+    #[test]
     fn a_tampered_manifest_is_rejected() {
         let conn = db::tests::seeded();
         let (digest, mut manifest) = catalogue().remove(0);

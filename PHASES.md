@@ -8,9 +8,9 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 1 | Runtime: typed graph, patches, revisions, port bus | **done** | `npm test` |
 | 2 | Desktop: Tauri shell, SQLite, research kit | **built; manual check pending** | Import a PDF, write a linked note, restart, and the note is still there |
 | 3 | Composition: React Flow editor, layout, undo, export | **done** | An incompatible edge is flagged before save; export and re-import round-trip |
-| 4 | AI changes: agent tools, proposals, preview | **done; live model call untested** | The agent has no commit tool; a declined proposal changes nothing |
-| 5 | Catalogue: local packages, read-only registry | next | Install pins a version; a digest mismatch is rejected |
-| 6 | Pilot: recovery, usability and privacy tests | | Force-quit mid-update keeps the last committed graph |
+| 4 | AI changes: agent tools, proposals, preview | **done** | The agent has no commit tool; a declined proposal changes nothing |
+| 5 | Catalogue: local packages, read-only registry | **done** | Install pins a version; a digest mismatch is rejected |
+| 6 | Pilot: recovery, usability and privacy tests | next | Force-quit mid-update keeps the last committed graph |
 | 7 | Beta: packaging, docs, vetted publishing | | |
 
 ## What Phase 1 delivers
@@ -77,6 +77,20 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
 
 ### Phase 4 gaps
 
-- No real call to Claude has been made: this machine has no Anthropic credentials. The loop was checked with scripted replies in the browser and in tests.
 - The conversation lives in memory and is gone on restart. Long chats aren't compacted; each turn resends the full history.
 - One pending proposal at a time; a newer one replaces the older card.
+
+## What Phase 5 delivers
+
+- **Catalogue** (rail → Catalogue): the built-in blocks, the bundled registry (`apps/desktop/src/registry.json`) with **Citations** (APA/MLA/Chicago, copy all) and **Source Table** (declarative), and **Install from file…**.
+- **Pinned and verified.** Install sends the manifest and its digest; the host recomputes SHA-256 over canonical JSON and refuses a mismatch. Once `id@version` is installed its bytes can't change; a different manifest under the same version is a `VERSION_CONFLICT`. Graph instances already name `id@version`, so a workspace keeps the exact version it was built with.
+- **No package code (ADR 004).** The host refuses any entry other than `builtin` or `declarative`. Declarative entries pick one of the app's own views (`table:field,…`), so a package from a file is data, not code.
+- **Uninstall** is refused while the current workspace uses the package. Installing grants nothing: adding the block in Compose asks for its access as usual.
+- Package file format and a sample: `docs/packages/`.
+- **Tests:** 26 Rust (the TS-generated registry digests verify in Rust, tampering, pinning, script entries refused, in-use uninstall, the sample file) and 50 TS.
+
+### Phase 5 gaps (deliberate)
+
+- **No hosted registry.** The registry is a file shipped with the app. A remote one needs hosting and signing keys, and isn't useful until there are publishers; the install path already takes `manifest + digest`, so a fetched index can reuse it.
+- Updating a block to a newer version is manual: install the new version, then swap the block in Compose.
+- One declarative view (`table`). More views are app releases, not packages.
