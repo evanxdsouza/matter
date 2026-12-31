@@ -7,7 +7,7 @@
     "instances": {
       "sources": { "package": "matter.sources@1.1.0", "config": { "collectionId": "sources" } },
       "reader": { "package": "matter.pdf-viewer@1.0.0" },
-      "notes": { "package": "matter.notes@1.1.0", "config": { "collectionId": "notes" } },
+      "notes": { "package": "matter.notes@1.2.0", "config": { "collectionId": "notes" } },
       "tasks": { "package": "matter.tasks@1.1.0", "config": { "collectionId": "tasks" } }
     },
     "edges": [

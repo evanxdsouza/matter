@@ -1,17 +1,17 @@
 import { useState } from "react";
-import { errorText, type StoredRecord } from "../host";
+import { errorText } from "../host";
 import type { FileRef, Selection, Source } from "../builtins";
-import { collectionOf, ErrorLine, Panel, useRecords, useWrite, type BlockProps } from "./shared";
+import { collectionOf, ErrorLine, Panel, useShownRecords, useWrite, type BlockProps, type ShownRecord } from "./shared";
 
 export const Sources = ({ instanceId, title, config, session, host }: BlockProps) => {
   const collectionId = collectionOf(config);
-  const { records, error, setError, reload } = useRecords<Source>(host, collectionId);
+  const { records, error, setError, reload } = useShownRecords<Source>(session, instanceId);
   const write = useWrite(reload, setError);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [refused, setRefused] = useState<{ name: string; reason: string }[]>([]);
 
-  const select = (r: StoredRecord<Source>) => {
+  const select = (r: ShownRecord<Source>) => {
     setSelectedId(r.id);
     void session.dispatch(instanceId, "selected", { collectionId, recordIds: [r.id] } satisfies Selection);
     if (r.values.assetId) {
@@ -88,7 +88,7 @@ export const Sources = ({ instanceId, title, config, session, host }: BlockProps
   );
 };
 
-const SourceDetails = ({ record, onSave }: { record: StoredRecord<Source>; onSave: (v: Source) => void }) => {
+const SourceDetails = ({ record, onSave }: { record: ShownRecord<Source>; onSave: (v: Source) => void }) => {
   const [draft, setDraft] = useState({
     title: record.values.title,
     authors: record.values.authors.join("; "),

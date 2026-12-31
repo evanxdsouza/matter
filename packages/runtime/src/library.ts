@@ -19,7 +19,7 @@ const needField = (ctx: BlockContext, ds: Dataset, field: string) => {
 /** A failure that says what kind it is, so diagnostics show the code rather than COMPUTE_FAILED. */
 export const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
 const partial = (what: string, ds: Dataset) =>
-  coded("PARTIAL_RESULT", `${what} would cover only the ${ds.records.length} records loaded, not every match; filter in Collection Query (1.1.0) so the host counts them all`);
+  coded("PARTIAL_RESULT", `${what} would cover only the ${ds.records.length} of ${ds.total} records that were loaded; narrow the Collection Query (1.1.0) instead, where the host sees every match`);
 
 const firstQuery = (ctx: BlockContext): Query => ({ limit: typeof ctx.config.limit === "number" ? ctx.config.limit : 500 });
 
@@ -32,7 +32,8 @@ export const collectionSource = (port?: string, shape: (ctx: BlockContext) => Qu
   const load = (ctx: BlockContext, first: boolean) => {
     const data = ctx.data;
     const put = (s: PortState) => {
-      if (port) ctx.publish(port, s);
+      // A declarative package may or may not declare the output; it always shows what it read.
+      if (port && ctx.manifest.ports.outputs?.[port]) ctx.publish(port, s);
       ctx.show(s);
     };
     if (!data) return ctx.log("error", "NO_COLLECTION", "set which collection this block reads");
@@ -178,6 +179,68 @@ const byField = (field: string, desc: boolean) => (a: Dataset["records"][number]
   const c = comparable(x, y) ?? (typeof x === "boolean" && typeof y === "boolean" ? Number(x) - Number(y) : 0);
   return (desc ? -c : c) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 };
+
+// ---------- logic ----------
+// Fixed operations on plain values: no expressions, no scripts, nothing a block's config can run.
+
+const LETTERS = ["a", "b", "c", "d"] as const;
+const present = (inputs: Record<string, unknown>) => LETTERS.filter((k) => k in inputs).map((k) => inputs[k]);
+const asText = (v: unknown) => (v === null || v === undefined ? null : String(v));
+
+const logic: [string, BlockImplementation][] = [
+  ["builtin:compare", { optional: ["b"], compute: ({ a, b }, ctx) => ({ result: matches(a ?? null, ctx.config.op as Op, b === undefined ? (ctx.config.value ?? null) : b) }) }],
+  // Nothing connected yet is "no answer" (null), which an enabled input reads as off.
+  ["builtin:allOf", { optional: [...LETTERS], compute: (inputs) => { const v = present(inputs); return { result: v.length ? v.every((x) => x === true) : null }; } }],
+  ["builtin:anyOf", { optional: [...LETTERS], compute: (inputs) => { const v = present(inputs); return { result: v.length ? v.some((x) => x === true) : null }; } }],
+  ["builtin:not", { compute: ({ a }) => ({ result: typeof a === "boolean" ? !a : null }) }],
+  ["builtin:condition", {
+    optional: ["when", "then", "otherwise"],
+    compute: (inputs, ctx) =>
+      inputs.when === true
+        ? { value: "then" in inputs ? inputs.then : (ctx.config.thenValue ?? null) }
+        : { value: "otherwise" in inputs ? inputs.otherwise : (ctx.config.otherwiseValue ?? null) },
+  }],
+  ["builtin:coalesce", { optional: [...LETTERS], compute: (inputs, ctx) => ({ value: present(inputs).find((v) => !isEmpty(v)) ?? ctx.config.fallback ?? null }) }],
+  ["builtin:textTransform", {
+    optional: ["other"],
+    compute: ({ text: t, other }, ctx) => {
+      const v = asText(t);
+      const extra = text(ctx.config.text, "");
+      if (v === null) return { value: null };
+      switch (ctx.config.op) {
+        case "lowercase": return { value: v.toLowerCase() };
+        case "uppercase": return { value: v.toUpperCase() };
+        case "prefix": return { value: extra + v };
+        case "suffix": return { value: v + extra };
+        case "join": return { value: other === undefined || other === null ? v : v + extra + String(other) };
+        default: return { value: v.trim() };
+      }
+    },
+  }],
+  ["builtin:collectionLookup", {
+    compute: ({ records, key }, ctx) => {
+      const ds = records as Dataset;
+      const field = text(ctx.config.field, "");
+      needField(ctx, ds, field);
+      if (key === null || key === undefined) return { record: null };
+      const hit = ds.records.find((r) => r.values[field] === key);
+      // Not on the page that loaded isn't "no such record".
+      if (!hit && !isComplete(ds)) throw partial("A lookup", ds);
+      return { record: hit ? ({ ...hit, collection: ds.collection, ...(ds.fields ? { fields: ds.fields } : {}) } satisfies RecordValue) : null };
+    },
+  }],
+  ["builtin:recordField", {
+    compute: ({ record }, ctx) => {
+      const rec = record as RecordValue | null;
+      const field = text(ctx.config.field, "");
+      if (!rec) return { value: null };
+      if (rec.fields && !rec.fields.includes(field)) throw coded("FIELD_UNKNOWN", `${field} was left out of these records by a projection`);
+      const v = rec.values[field] ?? null;
+      if (typeof v === "object" && v !== null) throw coded("NOT_A_VALUE", `${field} holds ${Array.isArray(v) ? "a list" : "several values"}, not one value`);
+      return { value: v };
+    },
+  }],
+];
 
 // ---------- inputs ----------
 
@@ -484,8 +547,23 @@ export const libraryImplementations = new Map<string, BlockImplementation>([
       return { result: pick({ count: nums.length, sum: nums.reduce((a, b) => a + b, 0), min: nums.reduce((a, b) => Math.min(a, b), Infinity), max: nums.reduce((a, b) => Math.max(a, b), -Infinity) }) };
     },
   }],
-  ["builtin:table", { viewOutputs: ["selected"] }],
+  // Collection Table and Record List: `current` follows the picked row like a selector does. An
+  // edit always carries the version the person saw, so Update Record can refuse a stale one.
+  ["builtin:table", {
+    viewOutputs: ["selected", "current", "page", "edit"],
+    update: (ctx) => follow(ctx, "current"),
+    view: (ctx, port, payload) => {
+      if (port === "current") return void choose(ctx, payload, "current");
+      if (port !== "edit") return;
+      if (!(payload as { base?: unknown } | null)?.base) return Promise.resolve(fail("NO_BASE", "an edit from a table names the row and version it changes"));
+      return ctx.request("edit", payload);
+    },
+  }],
   ["builtin:recordDetail", {}],
+  ["builtin:metric", {}],
+  ["builtin:progress", {}],
+  ["builtin:message", {}],
+  ...logic,
   ["builtin:display", {}],
   ["builtin:button", { viewOutputs: ["press"] }],
   ["builtin:recordSelector", { viewOutputs: ["selected"], view: (ctx, _port, payload) => choose(ctx, payload, "selected"), update: (ctx) => follow(ctx, "selected") }],

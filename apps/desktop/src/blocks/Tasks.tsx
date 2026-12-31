@@ -1,12 +1,12 @@
 import { useState } from "react";
 import type { Task } from "../builtins";
-import { collectionOf, ErrorLine, Panel, useRecords, useWrite, type BlockProps } from "./shared";
+import { collectionOf, ErrorLine, Panel, useShownRecords, useWrite, type BlockProps } from "./shared";
 
 const isOverdue = (t: Task) => t.status !== "done" && !!t.dueAt && t.dueAt < new Date().toISOString().slice(0, 10);
 
-export const Tasks = ({ title, config, host }: BlockProps) => {
+export const Tasks = ({ instanceId, title, config, session, host }: BlockProps) => {
   const collectionId = collectionOf(config);
-  const { records, error, setError, reload } = useRecords<Task>(host, collectionId);
+  const { records, error, setError, reload } = useShownRecords<Task>(session, instanceId);
   const write = useWrite(reload, setError);
   const [draft, setDraft] = useState("");
   const [due, setDue] = useState("");

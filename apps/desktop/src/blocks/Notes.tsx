@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Note, Passage, Selection } from "../builtins";
-import { collectionOf, ErrorLine, Panel, useInput, useRecords, useWrite, type BlockProps } from "./shared";
+import { collectionOf, ErrorLine, Panel, useInput, useShownRecords, useWrite, type BlockProps } from "./shared";
 
-export const Notes = ({ instanceId, title, config, session, host }: BlockProps) => {
+export const Notes = ({ instanceId, title, config, session, host, manifest }: BlockProps) => {
   const collectionId = collectionOf(config);
-  const { records, error, setError, reload } = useRecords<Note>(host, collectionId);
+  const { records, error, setError, reload } = useShownRecords<Note>(session, instanceId);
+  // 1.2.0 asks the host for the selected source's notes, newest first; older versions load all.
+  const bySource = manifest?.entry.type === "builtin" && manifest.entry.handler === "notesBySource";
   const write = useWrite(reload, setError);
   const source = useInput<Selection>(session, instanceId, "source");
   const passage = useInput<Passage>(session, instanceId, "passage");
@@ -26,7 +28,7 @@ export const Notes = ({ instanceId, title, config, session, host }: BlockProps) 
     setQuote(null);
   };
 
-  const shown = records?.filter((n) => !sourceId || n.values.sourceId === sourceId);
+  const shown = bySource ? records ?? undefined : records?.filter((n) => !sourceId || n.values.sourceId === sourceId).reverse();
 
   return (
     <Panel title={title}>
@@ -62,13 +64,12 @@ export const Notes = ({ instanceId, title, config, session, host }: BlockProps) 
         <p className="empty muted">{sourceId ? "No notes on this source yet." : "No notes yet."}</p>
       ) : (
         <ul className="notes">
-          {[...shown].reverse().map((n) => (
+          {shown.map((n) => (
             <li key={n.id}>
               {n.values.quote && <blockquote>{n.values.quote}</blockquote>}
               <p>{n.values.content}</p>
               <footer className="muted small">
                 {n.values.page ? `p. ${n.values.page} · ` : ""}
-                {new Date(n.createdAt).toLocaleString()}
                 <button className="link" onClick={() => write(() => host.remove(collectionId, n))}>Delete</button>
               </footer>
             </li>

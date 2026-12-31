@@ -1,12 +1,13 @@
 import { Component, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Manifest } from "@matter/protocol";
 import type { PortState, Session } from "@matter/runtime";
 import { errorText, type ScopedHost, type StoredRecord } from "../host";
 
 export type BlockProps = {
   instanceId: string;
   title: string;
-  /** The block's package id, for views drawing several packages (the inputs). */
-  manifestId?: string;
+  /** The block's package, for views that draw several packages or versions. */
+  manifest?: Manifest;
   config: Record<string, unknown>;
   session: Session;
   host: ScopedHost;
@@ -46,6 +47,20 @@ export const useWrite = (reload: () => Promise<void>, setError: (e: string | nul
     },
     [reload, setError],
   );
+
+export type ShownRecord<T> = { id: string; version: number; values: T };
+
+/**
+ * The records the session loaded for this block (what it shows and what its outputs carry), so a
+ * view never reads on its own. Writes announce a change, and the session reloads.
+ */
+export const useShownRecords = <T,>(session: Session, instanceId: string) => {
+  useBlock(session, instanceId);
+  const [error, setError] = useState<string | null>(null);
+  const s = session.shown(instanceId);
+  const records = s.status === "ready" ? ((s.value as { records: ShownRecord<T>[] }).records) : s.status === "unset" ? [] : null;
+  return { records, error: error ?? (s.status === "failed" ? s.error : null), setError, reload: async () => undefined };
+};
 
 /** Re-renders when anything about this block changes in the session; returns how often it has. */
 export const useBlock = (session: Session, instanceId: string) => {

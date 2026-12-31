@@ -1,13 +1,12 @@
 // Declarative views: a fixed set of renderers the app ships, configured by a package's manifest.
 // A package can choose a view and its fields, never supply code (ADR 004).
 import { useState } from "react";
-import { collectionOf, ErrorLine, Panel, useRecords, type BlockProps } from "./shared";
+import { ErrorLine, Panel, useShownRecords, type BlockProps } from "./shared";
 
 const cell = (v: unknown) => (Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v));
 
-const Table = ({ title, config, host, fields }: BlockProps & { fields: string[] }) => {
-  const collectionId = collectionOf(config);
-  const { records, error, setError } = useRecords<Record<string, unknown>>(host, collectionId);
+const Table = ({ instanceId, title, session, fields }: BlockProps & { fields: string[] }) => {
+  const { records, error, setError } = useShownRecords<Record<string, unknown>>(session, instanceId);
   const [sort, setSort] = useState(fields[0] ?? "");
   const rows = [...(records ?? [])].sort((a, b) => cell(a.values[sort]).localeCompare(cell(b.values[sort])));
   return (

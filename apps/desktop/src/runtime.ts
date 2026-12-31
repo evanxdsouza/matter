@@ -7,16 +7,28 @@ import { collectionSource, createSession, libraryImplementations, type BlockImpl
 import { packages } from "./builtins";
 import type { CollectionInfo, RegisteredSchema, StoredRecord } from "./host";
 
-// The reading kit's blocks: their views do the reading and writing a person sees; the session
-// keeps their declared outputs true, so anything connected to them gets real data.
+// Notes 1.2.0: the host returns only the selected source's notes, newest first, so the `notes`
+// output means what the view shows.
+const notesBySource = (): BlockImplementation => {
+  const source = collectionSource("notes", (ctx) => {
+    const s = ctx.input("source");
+    const id = s.status === "ready" ? (s.value as { recordIds: string[] }).recordIds[0] : undefined;
+    return { ...(id ? { filter: [{ field: "sourceId", op: "eq" as const, value: id }] } : {}), sort: [{ field: "createdAt", desc: true }], limit: 500 };
+  });
+  return { ...source, optional: ["source", "passage"], update: (ctx, changed) => void (changed.includes("source") && source.invalidate!(ctx)) };
+};
+
+// The reading kit's blocks: the session reads for them (their views show what it loaded) and
+// keeps their declared outputs true; their views write through the host as the person acts.
 const kit: [string, BlockImplementation][] = [
   ["builtin:sources", { ...collectionSource("records"), viewOutputs: ["selected", "file"] }],
   ["builtin:notes", collectionSource("notes")],
+  ["builtin:notesBySource", notesBySource()],
   ["builtin:tasks", collectionSource("tasks")],
   ["builtin:pdfViewer", { viewOutputs: ["passage"] }],
   ["builtin:citations", {}],
-  // shortcut: declarative table views read through their own view, not the session; give them a query output once a manifest can declare one.
-  ["declarative:table", {}],
+  // A declarative table reads its collection in the session; a package declaring a `records` output gets it published.
+  ["declarative:table", collectionSource("records")],
 ];
 
 export const implementations: ReadonlyMap<string, BlockImplementation> = new Map([...libraryImplementations, ...kit]);

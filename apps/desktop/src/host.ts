@@ -77,9 +77,9 @@ export const scopedHost = (appId: string, instanceId: string) => ({
   list: <T>(collectionId: string) => invoke<StoredRecord<T>[]>("records_list", { appId, instanceId, collectionId }),
   create: <T>(collectionId: string, schema: string, values: T) =>
     invoke<StoredRecord<T>>("record_create", { appId, instanceId, collectionId, schema, values }),
-  update: <T>(collectionId: string, record: StoredRecord<T>, values: T) =>
+  update: <T>(collectionId: string, record: Pick<StoredRecord<T>, "id" | "version">, values: T) =>
     invoke<StoredRecord<T>>("record_update", { appId, instanceId, collectionId, id: record.id, values, version: record.version }),
-  remove: (collectionId: string, record: StoredRecord<unknown>) =>
+  remove: (collectionId: string, record: Pick<StoredRecord<unknown>, "id" | "version">) =>
     invoke<void>("record_delete", { appId, instanceId, collectionId, id: record.id, version: record.version }),
   importSources: <T>(collectionId: string) => invoke<ImportReport<T>>("sources_import", { appId, instanceId, collectionId }),
   readAsset: (assetId: string) => invoke<ArrayBuffer>("asset_read", { appId, instanceId, assetId }),

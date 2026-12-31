@@ -230,6 +230,59 @@
   },
   {
     "apiVersion": "matter/v1",
+    "id": "matter.notes",
+    "version": "1.2.0",
+    "kind": "view",
+    "title": "Notes",
+    "description": "Notes linked to a source and page; its notes output holds the selected source's notes.",
+    "ports": {
+      "inputs": {
+        "source": {
+          "type": "value",
+          "schema": "matter.selection@1"
+        },
+        "passage": {
+          "type": "value",
+          "schema": "matter.passage@1"
+        }
+      },
+      "outputs": {
+        "notes": {
+          "type": "query",
+          "schema": "matter.note@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "required": [
+        "collectionId"
+      ],
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "default": "notes"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": [
+      "collection.read",
+      "collection.write"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "notesBySource"
+    },
+    "data": {
+      "collections": {
+        "collectionId": "matter.note@1"
+      }
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
     "id": "matter.tasks",
     "version": "1.0.0",
     "kind": "view",

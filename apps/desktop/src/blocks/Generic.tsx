@@ -28,31 +28,201 @@ const Status = ({ session, instanceId, empty }: { session: Session; instanceId: 
 const Result = ({ result }: { result: ActionResult | null }) =>
   result === null ? null : result.ok ? <p className="muted small" role="status">Done.</p> : <p className="error" role="alert">{result.message}</p>;
 
-const Table = ({ instanceId, title, config, session }: BlockProps) => {
+const has = (manifest: BlockProps["manifest"], port: string) => Boolean(manifest?.ports.outputs?.[port]);
+
+/** Which slice of the matches is showing, with Back/Next when the block can ask for another page. */
+const Pager = ({ ds, onPage }: { ds: Dataset; onPage?: (page: number) => void }) => {
+  const [size] = useState(() => ({ n: 0 }));
+  const offset = ds.offset ?? 0;
+  if (offset === 0) size.n = Math.max(size.n, ds.records.length);
+  if (ds.records.length >= ds.total && offset === 0) return null;
+  const page = size.n ? Math.round(offset / size.n) : 0;
+  return (
+    <div className="row small pager">
+      <span className="muted" role="status">
+        {ds.incomplete ? `${ds.records.length} records (only part of the collection was looked at)` : `${offset + 1}–${offset + ds.records.length} of ${ds.total}`}
+      </span>
+      {onPage && !ds.incomplete && (
+        <>
+          <button disabled={offset === 0} onClick={() => onPage(page - 1)}>Back</button>
+          <button disabled={offset + ds.records.length >= ds.total} onClick={() => onPage(page + 1)}>Next</button>
+        </>
+      )}
+    </div>
+  );
+};
+
+const coerceLike = (was: unknown, typed: string) => (typeof was === "number" && typed.trim() !== "" && Number.isFinite(Number(typed)) ? Number(typed) : typed);
+
+const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => {
   const ds = useInput<Dataset>(session, instanceId, "records");
   const [picked, setPicked] = useState<string | null>(null);
+  const [order, setOrder] = useState<{ field: string; desc: boolean } | null>(null);
+  const [edits, setEdits] = useState<Record<string, unknown>>({});
+  const [result, setResult] = useState<ActionResult | null>(null);
   if (!ds) return <Panel title={title}><Status session={session} instanceId={instanceId} empty="Connect records to show them here." /></Panel>;
   const cols = columnsOf(config, ds);
+  const whole = !ds.incomplete && (ds.offset ?? 0) === 0 && ds.records.length === ds.total;
+  const editable = config.editable === true && has(manifest, "edit");
+  const rows = order && whole
+    ? [...ds.records].sort((a, b) => {
+        const x = a.values[order.field], y = b.values[order.field];
+        const blank = (v: unknown) => v === null || v === undefined || v === "";
+        if (blank(x) || blank(y)) return blank(x) === blank(y) ? 0 : blank(x) ? 1 : -1;
+        const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+        return order.desc ? -c : c;
+      })
+    : ds.records;
+  const pick = (r: Dataset["records"][number]) => {
+    setPicked(r.id);
+    setEdits({});
+    setResult(null);
+    const rec = { ...r, collection: ds.collection, ...(ds.fields ? { fields: ds.fields } : {}) } satisfies RecordValue;
+    void session.dispatch(instanceId, "selected", rec);
+    if (has(manifest, "current")) void session.dispatch(instanceId, "current", { id: r.id });
+  };
+  const save = async (r: Dataset["records"][number]) => {
+    const res = (await session.dispatch(instanceId, "edit", { values: edits, base: { id: r.id, version: r.version } })) ?? null;
+    setResult(res);
+    if (res?.ok) setEdits({});
+  };
+  const sortBy = (field: string) => setOrder((o) => (o?.field === field ? (o.desc ? null : { field, desc: true }) : { field, desc: false }));
+  return (
+    <Panel title={title}>
+      {ds.records.length === 0 ? (
+        <p className="empty muted">{ds.total === 0 ? "No records yet." : "No records on this page."}</p>
+      ) : (
+        <table className="dtable">
+          <thead>
+            <tr>
+              {cols.map((c) => (
+                <th key={c} aria-sort={order?.field === c ? (order.desc ? "descending" : "ascending") : undefined}>
+                  {whole ? <button className="link" onClick={() => sortBy(c)}>{c}{order?.field === c ? (order.desc ? " ↓" : " ↑") : ""}</button> : <span title="Only part of the records are here; sort in the Collection Query block">{c}</span>}
+                </th>
+              ))}
+              {editable && <th><span className="sr-only">Save</span></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const editing = editable && picked === r.id;
+              return (
+                <tr key={r.id} aria-selected={picked === r.id} onClick={() => picked !== r.id && pick(r)}>
+                  {cols.map((c) => {
+                    const was = r.values[c];
+                    const now = c in edits ? edits[c] : was;
+                    if (!editing || (typeof was === "object" && was !== null)) return <td key={c}>{cell(was)}</td>;
+                    return (
+                      <td key={c}>
+                        {typeof was === "boolean" ? (
+                          <input type="checkbox" aria-label={c} checked={now === true} onChange={(e) => setEdits({ ...edits, [c]: e.target.checked })} />
+                        ) : (
+                          <input aria-label={c} value={now == null ? "" : String(now)} onChange={(e) => setEdits({ ...edits, [c]: coerceLike(was, e.target.value) })} />
+                        )}
+                      </td>
+                    );
+                  })}
+                  {editable && <td>{editing && <button className="primary" disabled={!Object.keys(edits).length || session.mode === "preview"} onClick={() => void save(r)}>Save</button>}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <Pager ds={ds} onPage={has(manifest, "page") ? (p) => void session.dispatch(instanceId, "page", p) : undefined} />
+      <Result result={result} />
+    </Panel>
+  );
+};
+
+const RecordList = ({ instanceId, title, config, session, manifest }: BlockProps) => {
+  const ds = useInput<Dataset>(session, instanceId, "records");
+  const [picked, setPicked] = useState<string | null>(null);
+  if (!ds) return <Panel title={title}><Status session={session} instanceId={instanceId} empty="Connect records to list them here." /></Panel>;
+  const f = (r: Dataset["records"][number], key: string) => (typeof config[key] === "string" ? cell(r.values[config[key] as string]) : "");
   const pick = (r: Dataset["records"][number]) => {
     setPicked(r.id);
     void session.dispatch(instanceId, "selected", { ...r, collection: ds.collection, ...(ds.fields ? { fields: ds.fields } : {}) } satisfies RecordValue);
+    void session.dispatch(instanceId, "current", { id: r.id });
   };
   return (
     <Panel title={title}>
       {ds.records.length === 0 ? (
-        <p className="empty muted">No records.</p>
+        <p className="empty muted">No records yet.</p>
       ) : (
-        <table className="dtable">
-          <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-          <tbody>
-            {ds.records.map((r) => (
-              <tr key={r.id} aria-selected={picked === r.id} onClick={() => pick(r)}>
-                {cols.map((c) => <td key={c}>{cell(r.values[c])}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="record-list">
+          {ds.records.map((r) => (
+            <li key={r.id}>
+              <button className="row" aria-pressed={picked === r.id} onClick={() => pick(r)}>
+                <span className="title">{f(r, "titleField") || r.id}</span>
+                {f(r, "subtitleField") && <span className="muted small">{f(r, "subtitleField")}</span>}
+                {f(r, "badgeField") && <span className="badge">{f(r, "badgeField")}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
+      <Pager ds={ds} onPage={has(manifest, "page") ? (p) => void session.dispatch(instanceId, "page", p) : undefined} />
+    </Panel>
+  );
+};
+
+const formatted = (v: unknown, config: Record<string, unknown>) => {
+  if (typeof v !== "number") return v === null || v === undefined ? "—" : cell(v);
+  const digits = typeof config.decimals === "number" ? { minimumFractionDigits: config.decimals, maximumFractionDigits: config.decimals } : {};
+  if (config.format === "currency") return new Intl.NumberFormat(undefined, { style: "currency", currency: typeof config.currency === "string" ? config.currency : "USD", ...digits }).format(v);
+  if (config.format === "percent") return new Intl.NumberFormat(undefined, { style: "percent", ...digits }).format(v);
+  if (config.format === "number") return new Intl.NumberFormat(undefined, digits).format(v);
+  return String(v);
+};
+
+const Metric = ({ instanceId, title, config, session }: BlockProps) => {
+  useBlock(session, instanceId);
+  const s = session.input(instanceId, "value");
+  const total = session.input(instanceId, "total");
+  const name = typeof config.label === "string" && config.label ? config.label : title;
+  return (
+    <Panel title={name}>
+      {s.status === "ready" ? (
+        <p className="big metric">
+          {formatted(s.value, config)}
+          {total.status === "ready" && typeof total.value === "number" && <span className="muted small"> of {formatted(total.value, config)}</span>}
+        </p>
+      ) : (
+        <Status session={session} instanceId={instanceId} empty="Connect a value to show it." />
+      )}
+    </Panel>
+  );
+};
+
+const Progress = ({ instanceId, title, config, session }: BlockProps) => {
+  useBlock(session, instanceId);
+  const s = session.input(instanceId, "value");
+  const m = session.input(instanceId, "max");
+  const max = m.status === "ready" && typeof m.value === "number" && m.value > 0 ? m.value : typeof config.max === "number" ? config.max : 100;
+  const name = typeof config.label === "string" && config.label ? config.label : title;
+  if (s.status !== "ready" || typeof s.value !== "number") return <Panel title={name}><Status session={session} instanceId={instanceId} empty="Connect a number to show progress." /></Panel>;
+  const shown = Math.min(Math.max(s.value, 0), max);
+  return (
+    <Panel title={name}>
+      <progress aria-label={name} value={shown} max={max} />
+      <p className="small muted">{s.value} of {max} ({Math.round((shown / max) * 100)}%)</p>
+    </Panel>
+  );
+};
+
+/** Conditional content: shows only while its yes/no matches. Unconnected, it always shows. */
+const Message = ({ instanceId, title, config, session }: BlockProps) => {
+  useBlock(session, instanceId);
+  const when = session.input(instanceId, "when");
+  const t = session.input(instanceId, "text");
+  const wanted = config.showWhen !== false;
+  if (when.status !== "unset" && !(when.status === "ready" && when.value === wanted)) return null;
+  const body = t.status === "ready" && t.value !== null ? cell(t.value) : typeof config.text === "string" ? config.text : "";
+  const tone = typeof config.tone === "string" ? config.tone : "info";
+  return (
+    <Panel title={title}>
+      <p className={`message ${tone}`} role={tone === "error" || tone === "warning" ? "alert" : "status"}>{body}</p>
     </Panel>
   );
 };
@@ -152,7 +322,7 @@ type Entry = { raw: unknown; error: string | null };
 type Option = { value: string | number; label?: string };
 
 /** The eight inputs. What's typed goes to the session, which checks it and sends on a typed value. */
-const Input = ({ instanceId, title, manifestId, config, session }: BlockProps) => {
+const Input = ({ instanceId, title, manifest, config, session }: BlockProps) => {
   useBlock(session, instanceId);
   const shown = session.shown(instanceId);
   const entry = shown.status === "ready" ? (shown.value as Entry) : { raw: null, error: null };
@@ -173,7 +343,7 @@ const Input = ({ instanceId, title, manifestId, config, session }: BlockProps) =
   const common = { "aria-label": name, "aria-invalid": entry.error ? true : undefined, "aria-describedby": describedBy, "aria-required": config.required === true || undefined };
   const str = typeof local === "string" ? local : local == null ? "" : String(local);
   const field: ReactNode = (() => {
-    switch (manifestId) {
+    switch (manifest?.id) {
       case "matter.text-area":
         return <textarea {...common} rows={typeof config.rows === "number" ? config.rows : 4} placeholder={config.placeholder as string | undefined} value={str} onChange={(e) => send(e.target.value)} />;
       case "matter.number-input":
@@ -301,7 +471,10 @@ const Inspect = ({ instanceId, title, session }: BlockProps) => {
 };
 
 export const genericViews = new Map<string, ComponentType<BlockProps>>([
-  ["table", Table],
+  ["table", (p: BlockProps) => (p.manifest?.id === "matter.record-list" ? <RecordList {...p} /> : <Table {...p} />)],
+  ["metric", Metric],
+  ["progress", Progress],
+  ["message", Message],
   ["recordSelector", RecordSelector],
   ["recordDetail", RecordDetail],
   ["display", Display],

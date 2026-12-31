@@ -1731,5 +1731,682 @@
       "type": "builtin",
       "handler": "button"
     }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.compare",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Compare",
+    "description": "Yes or no: how one value compares with another, or with a fixed value.",
+    "ports": {
+      "inputs": {
+        "a": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "b": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      },
+      "outputs": {
+        "result": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "contains",
+            "empty",
+            "notEmpty"
+          ],
+          "default": "eq"
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "compare"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.all-of",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "All Of",
+    "description": "Yes when every connected yes/no is yes.",
+    "ports": {
+      "inputs": {
+        "a": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "b": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "c": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "d": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      },
+      "outputs": {
+        "result": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "allOf"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.any-of",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Any Of",
+    "description": "Yes when at least one connected yes/no is yes.",
+    "ports": {
+      "inputs": {
+        "a": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "b": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "c": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "d": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      },
+      "outputs": {
+        "result": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "anyOf"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.not",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Not",
+    "description": "Turns yes into no and no into yes.",
+    "ports": {
+      "inputs": {
+        "a": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      },
+      "outputs": {
+        "result": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "not"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.condition",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Condition",
+    "description": "One value when a yes/no is yes, another when it isn't.",
+    "ports": {
+      "inputs": {
+        "when": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "then": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "otherwise": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      },
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "thenValue": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "otherwiseValue": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "condition"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.coalesce",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "First Filled",
+    "description": "The first connected value that isn't empty.",
+    "ports": {
+      "inputs": {
+        "a": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "b": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "c": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "d": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      },
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fallback": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "coalesce"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.text-transform",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Text Transform",
+    "description": "Trims, changes case, or adds text around a value.",
+    "ports": {
+      "inputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "other": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      },
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "trim",
+            "lowercase",
+            "uppercase",
+            "prefix",
+            "suffix",
+            "join"
+          ],
+          "default": "trim"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200,
+          "default": ""
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "textTransform"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.collection-lookup",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Collection Lookup",
+    "description": "The first record whose field equals a value.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        },
+        "key": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      },
+      "outputs": {
+        "record": {
+          "type": "value",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        }
+      },
+      "required": [
+        "field"
+      ]
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "collectionLookup"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.record-field",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Record Field",
+    "description": "One field of a record, as a value.",
+    "ports": {
+      "inputs": {
+        "record": {
+          "type": "value",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        }
+      },
+      "required": [
+        "field"
+      ]
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "recordField"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.table",
+    "version": "1.1.0",
+    "kind": "view",
+    "title": "Collection Table",
+    "description": "Records as a table: sort, page, pick a row, and edit it if allowed.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "selected": {
+          "type": "event",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        },
+        "current": {
+          "type": "value",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        },
+        "page": {
+          "type": "event",
+          "schema": "matter.number@1"
+        },
+        "edit": {
+          "type": "action",
+          "schema": "matter.submission@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          }
+        },
+        "editable": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "table"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.record-list",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Record List",
+    "description": "Records as a list of titled rows; pick one.",
+    "ports": {
+      "inputs": {
+        "records": {
+          "type": "query",
+          "schema": "matter.record@1"
+        }
+      },
+      "outputs": {
+        "selected": {
+          "type": "event",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        },
+        "current": {
+          "type": "value",
+          "schema": "matter.record@1",
+          "from": "input:records"
+        },
+        "page": {
+          "type": "event",
+          "schema": "matter.number@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "titleField": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "subtitleField": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "badgeField": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "table"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.metric-card",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Metric Card",
+    "description": "One number or value, large, with a label.",
+    "ports": {
+      "inputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.value@1"
+        },
+        "total": {
+          "type": "value",
+          "schema": "matter.number@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "default": ""
+        },
+        "format": {
+          "enum": [
+            "plain",
+            "number",
+            "currency",
+            "percent"
+          ],
+          "default": "plain"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "default": "USD"
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "metric"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.progress",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Progress",
+    "description": "How far a number is towards a target.",
+    "ports": {
+      "inputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.number@1"
+        },
+        "max": {
+          "type": "value",
+          "schema": "matter.number@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "default": ""
+        },
+        "max": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 100
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "progress"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.message",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Message",
+    "description": "A note that shows only when a yes/no says so.",
+    "ports": {
+      "inputs": {
+        "when": {
+          "type": "value",
+          "schema": "matter.boolean@1"
+        },
+        "text": {
+          "type": "value",
+          "schema": "matter.value@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 500,
+          "default": ""
+        },
+        "tone": {
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error"
+          ],
+          "default": "info"
+        },
+        "showWhen": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "message"
+    }
   }
 ]
