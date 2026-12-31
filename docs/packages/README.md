@@ -26,8 +26,8 @@ A package can define the records it works with, so a new kind of app needs no Ma
 ```
 
 - **`provides`**: up to 16 schema documents ([format](../data/SCHEMAS.md)). Their ids must be your package id or start with it (`example.habits.*`). Install registers them as owned by your package; installing a different document under a version that already exists fails the whole install.
-- **`requires`**: schema families (`id@major`) that must already be registered, by Matter, the person, or another package. Install fails with the missing ones named.
-- **`collections`**: for each config setting that names a collection, the family it must hold. The host refuses reads and writes from your block when the person points it at a collection of anything else.
+- **`requires`**: schema families (`id@major`) that must already be registered, by Matter, the person, or another package. Install fails with the missing ones named. While your package is installed, the last registered version of each family can't be deleted.
+- **`collections`**: for each config setting that names a collection, the family it must hold. Install needs that family registered too. The host then holds it on every path: saving a layout that points your block at a collection of another family (own or shared) is refused, so is creating that collection with another schema, your block's first write creates the collection in your family, a migration that would move the collection to another major version is refused, and reads and writes check it again.
 - Install is one transaction: the package and its schemas go in together or not at all. Uninstalling leaves the schemas (records may use them); they can be deleted from the Data tab once nothing does.
 - Still no code. A schema is checked data, never run.
 

@@ -4,7 +4,7 @@ Tauri commands in `apps/desktop/src-tauri/src/lib.rs`. The renderer calls them t
 
 ## Block-scoped (what blocks and packages use)
 
-Each one checks that `instanceId` is in the app's graph and holds the capability, resolves the collection through the app's own collections or an approved binding, and checks the block's `data.collections` family if its package declared one.
+Each one checks that `instanceId` is in the app's graph and holds the capability **and its scope** (`@scope:instance:capability=package@version>owner/collection`, derived by the host from the graph and approved natively), resolves the collection through the app's own collections or an approved binding, and checks the block's `data.collections` family if its installed package declared one. A family mismatch is `INVALID` with what to point the block at instead.
 
 | Command | Args | Capability |
 |---|---|---|
@@ -15,7 +15,7 @@ Each one checks that `instanceId` is in the app's graph and holds the capability
 | `record_delete` | appId, instanceId, collectionId, id, version | `collection.write` |
 | `asset_read` | appId, instanceId, assetId | `asset.read`, and the asset must be held by a record the app can reach |
 
-`record_create` with no schema uses the collection's pin; a family (`matter.note@1`) is accepted if the pin is in it. A collection that doesn't exist yet is created on the first valid write, pinned to the newest version of that family.
+`record_create` with no schema uses the collection's pin; a family (`matter.note@1`) is accepted if the pin is in it. A collection that doesn't exist yet is created on the first valid write, pinned to the newest version of that family. If the block's package declares a family for that setting, the first write uses it, and naming another one is refused. Every create fills schema defaults before validating; `record_create`, `record_update`, `data_create` and `data_update` refuse values pointing at files the app can't already open.
 
 ## Data Manager (person-driven, per app)
 
@@ -35,12 +35,12 @@ These skip instance grants (the person is acting, not a block) but still resolve
 | `data_update` | appId, collectionId, id, values, version | the record; `VERSION_CONFLICT` if it changed |
 | `data_delete` | appId, collectionId, id, version | |
 | `migration_preview` | appId, collectionId, target | the preview |
-| `migration_apply` | appId, collectionId, target, expectedFrom | the preview, or `null` if declined; backs up first |
+| `migration_apply` | appId, collectionId, target, expectedFrom | the preview, or `null` if declined; backs up first; `VERSION_CONFLICT` if anything changed after the dialog's preview |
 
 ## Sharing
 
-There's no command for it. Bindings are part of the graph, changed with the `bind` and `unbind` patch ops through the normal preview → approve → `revision_commit` path. `revision_commit` adds the `@bind:` grants the graph needs and asks natively for any that are new. The assistant's `propose_change` schema doesn't include these ops.
+There's no command for it. Bindings are part of the graph, changed with the `bind` and `unbind` patch ops through the normal preview → approve → `revision_commit` path. `revision_commit` adds the `@bind:` and `@scope:` grants the graph needs (ignoring any `@` grant the page sends) and asks natively for any that are new; each line says which block and package, which collection in which app, and whether it's read-only. It also refuses a graph that points a block at an existing collection outside its package's family. The assistant's `propose_change` schema doesn't include these ops.
 
 ## Updating records in Rust
 
-`db::create_record`, `update_record`, `delete_record` and `query_records` take an owner app and a collection name that `resolve_collection` already checked. Don't call them with ids from the renderer directly.
+`db::insert_record`, `update_record`, `delete_record` and `query_records` take an owner app and a collection name that `resolve_collection` already checked, and the first two also the acting app, whose file access is checked. Don't call them with ids from the renderer directly. `db::create_record` is the host's own write (PDF import): defaults and validation, but no file check.

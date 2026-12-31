@@ -19,6 +19,12 @@ A v1 database goes through the Phase 8 step first, then this one.
 - A note whose `sourceId` or `assetId` is `""`. An empty link was allowed before; it isn't a valid record id.
 - Anything that was written by hand outside Matter and never matched the old checks.
 
+## v3 → v4 (Phase 9.1): scoped grants
+
+Also automatic, also one transaction. For every app, each block grant it holds (`n:collection.read`) gets its scope (`@scope:n:collection.read=matter.notes@1.0.0>app/notes`), worked out from the app's current layout: the package version each block runs and the collection its setting reaches today. Nothing else changes, and no access is added: a block that is later pointed elsewhere or upgraded is asked about again. An app whose stored layout can't be read gets no scopes, so its blocks lose access until it's saved again (less access, never more). Records, collections and schemas are untouched.
+
+After it, `PRAGMA user_version` is 4, and a backup from any earlier phase still restores: it's opened and taken through each step in turn.
+
 ## Checking it worked
 
 Matter keeps the last seven daily backups. The one taken on the first Phase 9 launch is already v3, because the automatic backup runs after the database opens; the ones from earlier days are untouched v2 copies, and restoring one of them upgrades it again. To look yourself:
@@ -27,7 +33,7 @@ Matter keeps the last seven daily backups. The one taken on the first Phase 9 la
 sqlite3 ~/Library/Application\ Support/dev.matter.desktop/matter.sqlite "PRAGMA user_version; PRAGMA integrity_check; SELECT count(*) FROM records; SELECT count(*) FROM record_issues;"
 ```
 
-Expect `3`, `ok`, the same record count as before, and usually `0` issues.
+Expect `4`, `ok`, the same record count as before, and usually `0` issues.
 
 ## Restoring an old backup
 

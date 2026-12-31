@@ -1,0 +1,57 @@
+# Checks every push and pull request the same way they're checked locally. Builds nothing it
+# publishes: no release, no signing, no deploy.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install (lockfile only)
+        run: npm ci
+
+      - name: Type check (workspace)
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Type check (desktop)
+        working-directory: apps/desktop
+        run: npx tsc -p tsconfig.json --noEmit
+
+      # Includes the shared schema/record fixtures and the manifest checks the packer uses.
+      - name: TypeScript tests
+        run: npx vitest run
+
+      # The Rust build embeds apps/desktop/dist, so the frontend goes first.
+      - name: Frontend build
+        run: npm run build --workspace apps/desktop
+
+      - name: System libraries for Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      # Includes the same fixtures, the bundled schemas, the shipped catalogue and the example
+      # package files, each installed through the host's own integrity and data checks.
+      - name: Rust tests
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked

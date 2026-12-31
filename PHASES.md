@@ -14,6 +14,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 7 | Beta: packaging, docs, vetted publishing | **built; unsigned** | `npm run tauri build` gives a `.dmg` that opens and renders |
 | 8 | Platform generalisation: app library, templates, app-owned data | **done; general app creation not yet** | Boot into a blank app without the research kit; two apps keep separate graphs and data |
 | 9 | Dynamic data model: schema registry, explicit collections, generic records, Data Manager | **done; real Tauri window not driven** | A Student Planner needs only a schema; a Phase 8 research store upgrades with every record intact |
+| 9.1 | Data hardening: host defaults, schema dependencies, scoped grants, families everywhere | **done; real Tauri window still not driven** | `cargo test` H–M in `src/hardening.rs`; each check, switched off, fails one of them |
 
 ## What Phase 1 delivers
 
@@ -187,3 +188,40 @@ The core no longer knows any kind of record. Apps and packages declare theirs. A
 6. **The assistant can't define schemas or share data.** It still only rearranges blocks.
 7. **Sorting puts missing values first** (SQLite's order for NULL), which is right for "no deadline yet" only half the time.
 
+
+## What Phase 9.1 delivers
+
+A hardening pass after an outside review of Phase 9. No new features. Architecture: the 9.1 section of [ADR 012](docs/adr/012-data-is-declared.md).
+
+Each finding was reproduced against `c73aa38` with a throwaway test before it was fixed:
+
+| Finding | On Phase 9 | Now |
+|---|---|---|
+| Defaults | Creating `{title}` where `completed` has `default: false` failed with "completed is required" unless the form had filled it | The host fills defaults on every create, then validates the whole record |
+| Schema dependencies | The last `student.assignment@1` could be deleted while an installed package required it | Refused, naming the packages; another version in the family lets one go |
+| Grant scope | Re-pointing a block from `notes` to `secrets` needed no approval and `authorize` allowed `secrets` | A new `@scope:` grant, asked for natively |
+| Families | A block expecting `example.habits.habit@1` created its collection as `matter.task@1.0.0` on the first write | Refused; the first write uses the package's family |
+
+- **Defaults on the host.** `db::insert_record` applies defaults, validates, checks file references for the writing app and inserts, all in one transaction. Sent values (false, 0, null, "") are kept. Nested defaults fill inside objects that are present; a missing object isn't invented. Updates take the record as sent and don't re-fill. `update_record` and `delete_record` are transactions now too.
+- **Schema dependencies.** `schemas::delete` also refuses the last registered version of a family that an installed package needs through `data.requires` or `data.collections`, and says which. `usedBy` lists those packages. Install checks `data.collections` families exist, not just `requires`. Schemas still outlive the package that brought them.
+- **Scoped grants.** Every block grant `instance:capability` gets a host-derived twin `@scope:instance:capability=package@version>owner/collection` (`-` for file capabilities). The renderer can't send or keep these: the host derives them from the graph on every commit and `authorize` checks them on every call. Re-pointing a block, re-pointing its binding, or changing its package version is a new grant. The native dialog now says which block, which package, which collection in which app, and whether it's read-only. DB v4 adds the scope for every existing grant from the layout each app uses today (`MIGRATION.md`).
+- **Families on every path.** Commit (own and shared collections), collection create, a block's first write, migration preview and apply, and every scoped read and write.
+- **References.** File references a default or a migration introduces must be openable by the writing app (and, for a migration, by the owner). `record-ref` is documented as an id, not a relationship ([SCHEMAS.md](docs/data/SCHEMAS.md#references)).
+- **Migrations.** Apply re-plans inside its transaction and refuses unless the result equals the preview the dialog showed, so a record added or edited while the dialog was open stops it. Each rewrite must hit exactly one row.
+- **Export.** `export.rs` knows no schema names. Research Markdown is a built-in extra in `research_export.rs`, registered in one list. Format 2 is unchanged.
+- **CI.** `.github/workflows/ci.yml`: `npm ci`, both type checks, Vitest, the frontend build, then `cargo test --locked` on Ubuntu 24.04. Nothing is published. It hasn't run yet.
+
+### Phase 9.1 tests
+
+- Rust: 73 (`cd apps/desktop/src-tauri && cargo test`), 13 of them new in `src/hardening.rs`: H defaults (including asset-ref defaults on create and in a migration), I schema dependencies (multiple versions, two dependent packages, missing dependencies, uninstalling a provider, collections that outlive packages), J scopes (re-point, upgrade, new block, removal, a graph changed outside the commit path, binding target, v3 → v4 grants), K families (first write, existing, shared, new, migration, legacy mismatch at read time), L a record added after the preview, M export of a custom model.
+- Each fix was switched off once to confirm a test catches it: no defaults (5 fail), no scope check (2), no family check at commit (1), no preview comparison (1).
+- TypeScript: unchanged (the renderer's grant and preview code didn't need to change).
+
+### Phase 9.1 limitations
+
+1. **The real window still wasn't driven.** No native smoke test was run in this phase; [docs/data/SMOKE_TEST.md](docs/data/SMOKE_TEST.md) is the checklist to run by hand.
+2. **The renderer's preview doesn't show scope changes.** The assistant's "needs new access" line lists block capabilities only. The native dialog is where collection-level scope shows, and it's the one that decides.
+3. **Removing a block and adding one with the same id, package and collection in one save keeps the grant.** Inside one graph those are the same block.
+4. **Renderer code isn't sandboxed from itself.** Built-in blocks run in the same page as the shell. The host checks every call, but a compromised renderer could call any command the window allows, including the Data Manager commands, which act as the person and skip block grants. Scoped grants limit blocks, not the page. Declarative packages run no code.
+5. **`record-ref` is not checked.** It's a well-formed id; the target may be in another collection, another app, or gone.
+6. Everything in the Phase 9 list above except 1 still stands.

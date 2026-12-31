@@ -46,7 +46,7 @@ Reference for `matter/schema/v1`. The source of truth is `packages/protocol/src/
   - `date-time`: `YYYY-MM-DDTHH:MM[:SS[.fraction]]`, optionally followed by `Z` or `±HH:MM`. A date-time without a zone is allowed and means local time; Matter doesn't convert it.
   - `record-ref`, `asset-ref`: an id of 1–128 characters from `A-Z a-z 0-9 . _ : -`.
 - Field names start with a letter and use letters, digits and `_`.
-- A `default` must itself be valid for its field. Missing fields get their defaults when a record is created and when a collection migrates.
+- A `default` must itself be valid for its field. The host fills missing fields with their defaults when a record is created (by any caller: form, block, package or import) and when a collection migrates, then validates the result. A value that was sent is kept even when it's `false`, `0`, `""` or `null`. Defaults fill inside objects that are present; a missing object without its own default stays missing. Updates are not re-filled: an update replaces the record as sent.
 - Anything else (`$ref`, `pattern`, `oneOf`, `allOf`, `if`, unknown formats, `min > max`) is refused with the path that caused it.
 
 `additionalProperties` left out means extra fields are kept. The built-in `matter.*` schemas do that so old records stay valid.
@@ -91,6 +91,23 @@ Deleting a collection asks natively, makes a backup first, and is refused while 
 
 Fields must exist in the collection's schema; `createdAt` and `updatedAt` can be sorted on too. Unknown keys in a query are refused. The answer is `{ records, total }`, where `total` ignores paging.
 
+## References
+
+A reference field holds an **identifier**, not a validated relationship.
+
+| Format | What the host checks | Dangling (target gone or never existed) |
+|---|---|---|
+| `asset-ref` | Well-formed id, and on every create, update and migration the writing app must already be able to open that file: a record it can reach (its own, or through an approved binding) holds it in an `asset-ref` field. Defaults and migration-filled values get the same check. Host imports are the one exception, since the host just stored that file. | Stays in the record. Opening it fails with `NOT_FOUND`. |
+| `record-ref` | Well-formed id only. It says nothing about which collection or app it points to, and grants no access to anything. | Allowed. Readers must treat it as possibly stale. |
+
+Knowing an id is never permission: `asset_read` checks reachability, and nothing reads through a `record-ref`.
+
+**Not built yet**, and the planned shape:
+- *Target-aware references*: `{ "format": "record-ref", "target": "acme.task@1" }` naming a schema family, checked at write time against a collection the app can reach.
+- *Referential integrity*: on write, the target record must exist in a reachable collection; on read, missing targets reported, not hidden.
+- *Deletion policy* per field: `restrict` (refuse deleting a referenced record), `nullify`, or `keep` (today's behaviour). Cascading deletes are out of scope.
+- These would be new schema keywords, so both validators and the shared fixture file change together.
+
 ## Migrations
 
-`preview` compares a collection's records with a target version of the same id: `{ from, to, compatible, incompatible: [{id, problems}], changes, canProceed }`. Applying needs `canProceed`, the `from` you previewed (so a change in between is caught), a native confirmation, and makes a backup. It fills the target's defaults and re-pins the collection in one transaction. Moving to a different schema id isn't a migration and is refused.
+`preview` compares a collection's records with a target version of the same id: `{ from, to, compatible, incompatible: [{id, problems}], changes, canProceed }`. A record counts as incompatible if it doesn't validate after defaults, or if a filled-in file reference isn't one the app can open. Applying needs `canProceed`, the `from` you previewed, a native confirmation, and makes a backup. It re-plans inside its transaction and goes ahead only if the plan equals the preview the dialog showed; otherwise `VERSION_CONFLICT`, nothing changed. It fills the target's defaults and re-pins the collection in one transaction. Moving to a different schema id isn't a migration and is refused, and so is a move to another major version while an installed package's block expects the current family.
