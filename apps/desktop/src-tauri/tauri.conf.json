@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "Matter", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600 }
+      { "label": "main", "title": "Matter", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600 }
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"

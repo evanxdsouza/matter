@@ -10,6 +10,7 @@ import { Notes } from "./blocks/Notes";
 import { Tasks } from "./blocks/Tasks";
 import { Compose } from "./Compose";
 import { History } from "./History";
+import { Assistant } from "./Assistant";
 import { gridFor, panelsByRegion, REGIONS } from "./layout";
 
 const handlers = new Map<string, ComponentType<BlockProps>>([
@@ -95,6 +96,7 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
   );
   const regions = useMemo(() => panelsByRegion(graph), [graph]);
   const [mode, setMode] = useState<Mode>("app");
+  const [helping, setHelping] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -128,7 +130,7 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
   );
 
   return (
-    <div className="shell">
+    <div className={`shell${helping ? " with-assistant" : ""}`}>
       <nav className="rail" aria-label="Workspace">
         <p className="brand">matter.</p>
         <p className="app-name">Research Workspace</p>
@@ -137,6 +139,7 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
           {tab("app", "Workspace")}
           {tab("compose", "Compose")}
           {tab("history", "History")}
+          <button className={`tab${helping ? " on" : ""}`} aria-pressed={helping} onClick={() => setHelping((h) => !h)}>Assistant</button>
         </div>
         <div className="rail-foot">
           <button onClick={exportAll} disabled={busy !== null}>{busy === "Export" ? "Exporting…" : "Export"}</button>
@@ -182,6 +185,7 @@ const Workspace = ({ revision, onChanged }: { revision: Revision; onChanged: (r:
           ))}
         </div>
       )}
+      {helping && <Assistant head={revision} onSaved={saved} onClose={() => setHelping(false)} />}
     </div>
   );
 };

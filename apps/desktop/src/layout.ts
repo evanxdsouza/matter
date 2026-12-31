@@ -15,9 +15,9 @@ export const gridFor = (used: ReadonlySet<Region>) => {
   const centerRows = used.has("main") && used.has("bottom") ? ["main", "bottom"] : used.has("main") ? ["main"] : ["bottom"];
   const rows = center ? centerRows.length : 1;
   const columns: { area: string[]; size: string }[] = [];
-  if (used.has("left")) columns.push({ area: Array(rows).fill("left"), size: center ? "minmax(220px, 260px)" : "1fr" });
-  if (center) columns.push({ area: centerRows, size: "minmax(0, 1fr)" });
-  if (used.has("right")) columns.push({ area: Array(rows).fill("right"), size: center ? "minmax(260px, 340px)" : "1fr" });
+  if (used.has("left")) columns.push({ area: Array(rows).fill("left"), size: center ? "minmax(180px, 240px)" : "1fr" });
+  if (center) columns.push({ area: centerRows, size: "minmax(300px, 1fr)" });
+  if (used.has("right")) columns.push({ area: Array(rows).fill("right"), size: center ? "minmax(220px, 320px)" : "1fr" });
   return {
     gridTemplateColumns: columns.map((c) => c.size).join(" "),
     gridTemplateRows: rows === 2 ? "minmax(0, 1fr) minmax(150px, 30%)" : "minmax(0, 1fr)",

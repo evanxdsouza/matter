@@ -1,4 +1,5 @@
 // Typed wrappers over the host's commands. This file is the renderer's only door to data.
+import type { Reply, Turn } from "./agent";
 import { invoke } from "@tauri-apps/api/core";
 import { RevisionConflict, type Revision, type RevisionStore } from "@matter/runtime";
 
@@ -38,6 +39,12 @@ export const revisionStore: RevisionStore = {
 export const createBackup = () => invoke<BackupReport>("backup_create");
 export const revisionHistory = (appId: string) => invoke<Revision[]>("revision_history", { appId });
 export type ExportReport = { path: string; records: number; assets: number };
+export const assistant = {
+  status: () => invoke<boolean>("assistant_status"),
+  connect: (key: string) => invoke<void>("assistant_connect", { key }),
+  forget: () => invoke<void>("assistant_forget"),
+  step: (messages: Turn[]) => invoke<Reply>("assistant_step", { messages }),
+};
 // null when the user cancels the folder picker.
 export const exportWorkspace = (appId: string) => invoke<ExportReport | null>("workspace_export", { appId });
 
