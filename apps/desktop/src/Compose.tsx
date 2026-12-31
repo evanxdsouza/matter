@@ -210,7 +210,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
         </div>
         <aside className="inspector">
           {access.length > 0 && (
-            <div className="problems">
+            <div className="access">
               <strong>Saving will ask you to allow</strong>
               <ul>{access.map((a) => <li key={a}>{a}</li>)}</ul>
             </div>

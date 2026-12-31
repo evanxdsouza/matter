@@ -43,3 +43,13 @@ A backup from Phase 8 (or earlier) restores normally: it's opened, upgraded the 
 
 - A hand-built v2 store with sources, notes and tasks, including a note with an empty `sourceId`: same bytes for every record afterwards, pins exact, timestamps filled, that note flagged, history intact, running the migration again changes nothing (`acceptance::a_phase8_research_store_upgrades_without_losing_anything`).
 - A copy of a real v1 database from this machine, opened with the debug build: it reached v3 with the built-ins seeded. That copy held no records, so it checks the schema steps, not the data path.
+
+## Phase 10: graphs and block versions
+
+No database change; `user_version` stays 4. Nothing about existing apps is rewritten.
+
+- Apps that use `matter.sources@1.0.0`, `matter.notes@1.0.0` or `matter.tasks@1.0.0` keep them. Those contracts are unchanged, and their query outputs now actually emit records.
+- New apps from the template start on 1.1.0, which adds a collection family (`matter.source@1`, `matter.note@1`, `matter.task@1`). Compose offers the upgrade on any older block; it keeps the block's id, settings, panel and links, and saving it goes through the normal approval, so the native prompt asks for the new package's scope.
+- `records_query` returns the dataset envelope instead of `{ records, total }`; only the runtime calls it.
+- `migration_apply` takes an optional `expectedFingerprint`; callers without it get the Phase 9.1 behaviour.
+- Fixtures: `tests/fixtures/apps.json` (two apps from the generic library) and `packages/protocol/fixtures/grant-cases.json` (graph → host grant keys) run through both the TypeScript and Rust tests.

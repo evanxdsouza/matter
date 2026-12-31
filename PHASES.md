@@ -15,6 +15,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 8 | Platform generalisation: app library, templates, app-owned data | **done; general app creation not yet** | Boot into a blank app without the research kit; two apps keep separate graphs and data |
 | 9 | Dynamic data model: schema registry, explicit collections, generic records, Data Manager | **done; real Tauri window not driven** | A Student Planner needs only a schema; a Phase 8 research store upgrades with every record intact |
 | 9.1 | Data hardening: host defaults, schema dependencies, scoped grants, families everywhere | **done; real Tauri window still not driven** | `cargo test` H–M in `src/hardening.rs`; each check, switched off, fails one of them |
+| 10 | Functional runtime: execution sessions, one contract registry, generic block library | **done; real Tauri window not driven, CI not run** | `tests/acceptance.test.ts` and `src-tauri/src/phase10.rs`: a planner and a CRM from the same blocks; `packages/runtime/test/headless.test.ts` with no React or Tauri |
 
 ## What Phase 1 delivers
 
@@ -225,3 +226,50 @@ Each finding was reproduced against `c73aa38` with a throwaway test before it wa
 4. **Renderer code isn't sandboxed from itself.** Built-in blocks run in the same page as the shell. The host checks every call, but a compromised renderer could call any command the window allows, including the Data Manager commands, which act as the person and skip block grants. Scoped grants limit blocks, not the page. Declarative packages run no code.
 5. **`record-ref` is not checked.** It's a well-formed id; the target may be in another collection, another app, or gone.
 6. Everything in the Phase 9 list above except 1 still stands.
+
+## What Phase 10 delivers
+
+Graphs now run. Plan and audit: [docs/runtime/PLAN.md](docs/runtime/PLAN.md). Architecture: [ADR 013](docs/adr/013-functional-runtime.md). Writing a block: [docs/runtime/BLOCKS.md](docs/runtime/BLOCKS.md).
+
+- **Execution sessions** (`packages/runtime/src/session.ts`). One per revision, no React or Tauri inside. Topological, deterministic recompute on a microtask; a FIFO event queue; async work keyed so stale replies, disposal and revision swaps drop late results; per-block lifecycle and bounded diagnostics; limits on queued events, event and action chains, steps, concurrent work and action rate. The old port bus is deleted.
+- **Port semantics and runtime validation.** `value`, `query`, `event` and `action` behave as ADR 013 says. Every delivery is checked against the receiving port's effective contract (`packages/protocol/src/contracts.ts`), down to each record against its pinned schema. Generic `matter.record@1` ports narrow through `from: "config:…"` / `from: "input:…"`.
+- **One contract registry.** Built-in manifests are JSON read by the renderer and the host alike; built-in blocks get the host's family and scope checks; built-in keys can't be installed over; a manifest with no trusted implementation fails alone with `ENTRY_UNSUPPORTED`.
+- **Generic library** (`packages/runtime/src/library.json`, `library.ts`): Collection Query, Selected Record, Constant Value; Filter, Sort, Count, Field Projection, Number Summary; Collection Table, Record Detail, Value Display; Button, Record Selector; Create, Update and Delete Record. Views in `apps/desktop/src/blocks/Generic.tsx`.
+- **Reactive data.** The host emits `matter:changed` (owner and collection only) after each committed write; sessions reload affected blocks, including other apps sharing the collection. No polling.
+- **Authority.** A connection carries data, never access: write blocks only write their configured collection (`WRONG_COLLECTION`, `PROJECTED`), every call is checked against the instance's grant and scope, failed actions aren't retried, Delete Record runs only on a person's confirm in its own view, previews refuse actions and writes.
+- **Research blocks.** Sources, Notes and Tasks publish the query outputs they always declared; Reader's passage and Sources' selection go through the session and are validated. New apps start on 1.1.0 (adds the collection family); existing apps keep 1.0.0 until someone upgrades in Compose.
+- **Permission previews and migration identity.** The renderer derives the host's `@scope:`/`@bind:` keys (`runtime/src/access.ts`, checked against the host by `grant-cases.json`), so Compose and the assistant list new access in the native prompt's words. This closes Phase 9.1 limitation 2. A migration approval carries a fingerprint of the exact collection and record versions previewed. Two blocks wanting different families in one collection are refused even before it exists.
+- **Compose.** Port kind badges, effective contracts on hover, connections refused at drag time with the reason, settings forms from each block's config schema, the selected block's live state (labelled "saved version, not your draft" while editing), explicit upgrade to a newer block version, new access listed before saving. Undo and revisions unchanged.
+- **Assistant.** `read_workspace` adds capabilities, data requirements, what each connection carries and the graph's problems. Collection names and fields only while the person ticks the box; never records. Still two tools, BYOK, no actions.
+
+### Phase 10 tests
+
+Run on 2026-12-31 against the working tree that became the last Phase 10 commit:
+
+| Command | Result |
+|---|---|
+| `npx tsc --noEmit -p tsconfig.json` | clean |
+| `cd apps/desktop && npx tsc -p tsconfig.json --noEmit` | clean |
+| `npx vitest run` | 17 files, 158 passed (118 before) |
+| `npm run build --workspace apps/desktop` | built; only the existing chunk-size warning |
+| `cd apps/desktop/src-tauri && cargo test` | 82 passed (73 before) |
+
+- **A** student planner and **B** CRM: `tests/acceptance.test.ts` (blank app → patch ops → session; filter change as new revisions; denied write changes nothing; selector → update; restart from the stored head) and `phase10.rs` (same fixture on the real SQLite store, reopened from a file).
+- **C** headless: `packages/runtime/test/headless.test.ts`.
+- **D** async and reactive: `packages/runtime/test/session.test.ts`, 24 cases including stale replies, cancellation, revision replacement, cycles, ping-pong loops, malformed payloads, wrong families through generic blocks, shared-collection refresh, cross-app isolation and previews.
+- **E** contracts and permissions: `contracts.test.ts`, `access.test.ts`, and `phase10.rs` (built-in resolution and install refusal, built-in family checks, conflicts on a collection that doesn't exist yet, first-write family, grant keys equal to the renderer's, fingerprint invalidated by one edited record).
+- Switched off once each to see a test fail: the family-conflict check, `WRONG_COLLECTION`, the delete confirmation, the action chain limit, the busy guard, the stale-reply guard.
+- UI: checked in the browser pane with a temporary stub of the Tauri bridge serving the planner fixture (deleted afterwards): the planner renders filtered, sorted and counted; picking a record and pressing the button writes, the change notice reloads it, the count drops and the selector says the pick left the list; Compose shows kinds, settings and live state, labels the draft, and refuses Count → Sort with the reason. No console errors.
+
+### Phase 10 limitations
+
+1. **The real Tauri window wasn't driven,** and the Phase 9.1 smoke test is still unrun. Host behaviour is covered by `cargo test`; the UI by the stubbed browser check above, which doesn't exercise native dialogs, file import or the real event bridge.
+2. **CI hasn't run.** Nothing was pushed.
+3. **A query over a collection that doesn't exist yet fails** (`NOT_FOUND`) until its first write. Sources' `records` output reads as failed before the first import; its own view is fine.
+4. **Notes' `notes` output is every note in its collection,** not filtered by the selected source the way its view is.
+5. **Kit views still do their own reads** for what they draw, so a change reloads twice (view and session). Declarative tables run in the session but publish nothing.
+6. **Drafts don't run.** Compose shows the saved revision's live state; a draft executes only once saved. Preview sessions exist in the runtime and are tested, but Compose doesn't start one.
+7. **View state isn't saved.** A table or selector pick resets on restart; the records don't.
+8. **Settings forms** handle text, numbers, yes/no and choices; lists and maps are JSON text.
+9. Every change notice refreshes the whole schema list once per open session.
+10. Phase 9.1 limitations 1, 3, 4 and 5 still stand. Built-in views share the page with the shell; the session limits what an implementation reaches through its context, it doesn't sandbox renderer code.

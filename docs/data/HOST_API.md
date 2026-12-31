@@ -4,12 +4,12 @@ Tauri commands in `apps/desktop/src-tauri/src/lib.rs`. The renderer calls them t
 
 ## Block-scoped (what blocks and packages use)
 
-Each one checks that `instanceId` is in the app's graph and holds the capability **and its scope** (`@scope:instance:capability=package@version>owner/collection`, derived by the host from the graph and approved natively), resolves the collection through the app's own collections or an approved binding, and checks the block's `data.collections` family if its installed package declared one. A family mismatch is `INVALID` with what to point the block at instead.
+Each one checks that `instanceId` is in the app's graph and holds the capability **and its scope** (`@scope:instance:capability=package@version>owner/collection`, derived by the host from the graph and approved natively), resolves the collection through the app's own collections or an approved binding, and checks the block's `data.collections` family if its package declared one. Built-in packages (`packages::manifest` reads `library.json` and `kit.json`) are checked the same way as installed ones. A family mismatch is `INVALID` with what to point the block at instead.
 
 | Command | Args | Capability |
 |---|---|---|
 | `records_list` | appId, instanceId, collectionId | `collection.read` |
-| `records_query` | appId, instanceId, collectionId, query | `collection.read` |
+| `records_query` | appId, instanceId, collectionId, query | `collection.read`; returns `{ collection: { owner, id, schema }, records, total }`, with `schema` the exact pin |
 | `record_create` | appId, instanceId, collectionId, schema?, values | `collection.write` |
 | `record_update` | appId, instanceId, collectionId, id, values, version | `collection.write` |
 | `record_delete` | appId, instanceId, collectionId, id, version | `collection.write` |
@@ -35,7 +35,7 @@ These skip instance grants (the person is acting, not a block) but still resolve
 | `data_update` | appId, collectionId, id, values, version | the record; `VERSION_CONFLICT` if it changed |
 | `data_delete` | appId, collectionId, id, version | |
 | `migration_preview` | appId, collectionId, target | the preview |
-| `migration_apply` | appId, collectionId, target, expectedFrom | the preview, or `null` if declined; backs up first; `VERSION_CONFLICT` if anything changed after the dialog's preview |
+| `migration_apply` | appId, collectionId, target, expectedFrom, expectedFingerprint? | the preview, or `null` if declined; backs up first; `VERSION_CONFLICT` if the fingerprint differs or anything changed after the dialog's preview |
 
 ## Sharing
 
@@ -44,3 +44,15 @@ There's no command for it. Bindings are part of the graph, changed with the `bin
 ## Updating records in Rust
 
 `db::insert_record`, `update_record`, `delete_record` and `query_records` take an owner app and a collection name that `resolve_collection` already checked, and the first two also the acting app, whose file access is checked. Don't call them with ids from the renderer directly. `db::create_record` is the host's own write (PDF import): defaults and validation, but no file check.
+
+## Change notices
+
+After a write commits, the host emits the Tauri event `matter:changed` with `{ owner, collection }`: `record_create`, `record_update`, `record_delete`, `data_create`, `data_update`, `data_delete`, `collection_create`, `collection_delete`, `migration_apply` and `sources_import`. `backup_restore` and `app_delete` send `{ all: true }`. A failed write sends nothing. The payload never names a record. The desktop's session reloads every block whose collection resolves to that target (`apps/desktop/src/runtime.ts`).
+
+## Migration fingerprints
+
+`migration_preview` returns `fingerprint`: a digest of the owner, collection, from and to versions, and every record's `(id, version)` at preview time. `migration_apply` refuses with `VERSION_CONFLICT` if the fingerprint it's given doesn't match a fresh preview, so an approval covers exactly the collection and records the person saw. Editing one record without changing any count is enough to invalidate it.
+
+## Package contracts
+
+`package_install` refuses a key that's built into Matter (`VERSION_CONFLICT`). Saving a layout where two blocks need different families in the same collection is refused, even before that collection exists.

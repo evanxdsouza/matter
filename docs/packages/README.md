@@ -9,7 +9,8 @@ A package file is JSON with two fields:
 - `digest` is SHA-256 over the manifest as canonical JSON (keys sorted, no whitespace). Matter recomputes it and refuses the file if it doesn't match.
 - `entry` is either `builtin` (a block that ships inside Matter) or `declarative` (one of Matter's fixed views). There is no way to ship code.
 - The only declarative view so far is `table:<field>,<field>,…`, which shows records of the block's collection as a sortable table.
-- Once `id@version` is installed, its contents can't change. Publish a new version instead.
+- Once `id@version` is installed, its contents can't change. Publish a new version instead. Keys built into Matter can't be installed over.
+- Ports have a kind and a schema. `value` is current state (may be `null`), `query` a set of records, `event` something that happened (never replayed), `action` a request that returns `{ ok, … }`, one performer per caller. Records use `matter.record@1`, narrowed by `"from": "config:<setting>"` or `"from": "input:<port>"`; other built-in contracts are `matter.trigger@1`, `matter.number@1`, `matter.value@1`, `matter.selection@1`, `matter.fileRef@1`, `matter.passage@1` and `matter.result@1` (`packages/protocol/src/contracts.ts`). Every payload is checked against its port's contract at runtime. Semantics: [ADR 013](../adr/013-functional-runtime.md).
 
 Try it: Catalogue → Install from file… → `task-table.json`, then add Task Table in Compose and set its collection to `tasks`.
 
