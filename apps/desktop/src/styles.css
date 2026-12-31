@@ -210,7 +210,7 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .rail .app-switch:hover { color: #fff; }
 
 /* Data Manager */
-.data-manager { display: grid; grid-template-columns: 220px 1fr; min-height: 0; height: 100%; overflow: hidden; }
+.data-manager { display: grid; grid-template-columns: 190px 1fr; min-height: 0; height: 100%; overflow: hidden; }
 .data-side { border-right: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; overflow: auto; background: var(--wash); }
 .data-side h2 { margin: 0 0 4px; }
 .data-side hr { width: 100%; border: 0; border-top: 1px solid var(--line); }
@@ -240,3 +240,9 @@ textarea.json { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 .actions { display: flex; gap: 10px; align-items: center; margin: 0; }
 .pager { display: flex; gap: 8px; align-items: center; }
 .link.danger { color: var(--danger); }
+.record-form .form-row label { display: block; }
+.record-form .form-row input[type=checkbox] { justify-self: start; width: auto; }
+.data-tools input { width: auto; flex: 0 1 160px; }
+.data-card { grid-template-columns: minmax(0, 1fr); }
+.dtable.fields { display: block; overflow-x: auto; }
+.dtable.fields td:first-child, .dtable.fields td:nth-child(2) { min-width: 110px; }

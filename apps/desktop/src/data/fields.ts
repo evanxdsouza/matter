@@ -141,7 +141,7 @@ export const inputText = (node: FieldSchema, v: unknown): string => {
   return String(v);
 };
 
-export const cellText = (v: unknown) => (v === undefined || v === null ? "" : Array.isArray(v) ? v.map(String).join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v));
+export const cellText = (v: unknown) => (v === undefined || v === null ? "" : typeof v === "boolean" ? (v ? "Yes" : "No") : Array.isArray(v) ? v.map(String).join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v));
 
 /** "1.4.2" → "1.5.0": the next version an edit in the simple editor proposes. */
 export const nextMinor = (version: string) => {

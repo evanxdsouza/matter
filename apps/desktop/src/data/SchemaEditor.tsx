@@ -7,6 +7,11 @@ import { buildSchema, draftsOf, emptyField, KINDS, nextMinor, type FieldDraft, t
 
 type Props = { base?: SchemaDefinition; onDone: (ref: string) => void; onCancel: () => void };
 
+// Checker paths in the words the editor uses: "/title" is the Name box, "/definition/properties/due" is "due".
+const where = (path: string) =>
+  ({ "/title": "Name", "/id": "Identifier", "/version": "Version", "/definition/properties/": "A field" })[path] ??
+  (path.replace(/^\/definition\/properties\//, "").replaceAll("/properties/", ".").replace(/^\//, "") || "Schema");
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "thing";
 
 export const SchemaEditor = ({ base, onDone, onCancel }: Props) => {
@@ -94,7 +99,7 @@ export const SchemaEditor = ({ base, onDone, onCancel }: Props) => {
       {(problems.length > 0 || dupes) && (
         <ul className="problems" aria-live="polite">
           {dupes && <li>Two fields have the same name.</li>}
-          {problems.slice(0, 8).map((p, i) => <li key={i}>{p.path.replace(/^\/definition\/properties\//, "").replaceAll("/properties/", ".") || "schema"}: {p.message}</li>)}
+          {problems.slice(0, 8).map((p, i) => <li key={i}>{where(p.path)}: {p.message}</li>)}
         </ul>
       )}
       {error && <p className="error" role="alert">{error}</p>}

@@ -48,7 +48,8 @@ export const DataManager = ({ head, onSaved }: Props) => {
     }
   }, [data]);
   useEffect(() => {
-    void reload().then((cols) => cols[0] && setView({ kind: "collection", id: cols[0].id }));
+    // Only the first visit picks a collection; a save (new head) keeps you where you were.
+    void reload().then((cols) => setView((v) => (v.kind === "types" && cols[0] ? { kind: "collection", id: cols[0].id } : v)));
   }, [reload, head]);
 
   const docOf = (ref: string) => schemas.find((s) => s.ref === ref)?.doc;
