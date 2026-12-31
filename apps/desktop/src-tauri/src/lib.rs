@@ -343,3 +343,36 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Matter");
 }
+
+#[cfg(test)]
+mod privacy {
+    use serde_json::Value;
+
+    // The renderer holds record text and PDFs; if it could reach the network, a bug or a
+    // malicious PDF could send them out. Only the host talks to the internet, and only to Anthropic.
+    #[test]
+    fn the_page_cannot_reach_the_network() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().expect("a CSP is set");
+        for directive in csp.split(';').map(str::trim) {
+            let mut parts = directive.split_whitespace();
+            let name = parts.next().unwrap_or("");
+            for src in parts {
+                assert!(src != "*" && !src.starts_with("https:") && src != "http:", "{name} allows {src}");
+                if name == "connect-src" {
+                    assert!(src == "ipc:" || src == "http://ipc.localhost", "connect-src allows {src}");
+                }
+                if src.starts_with("http://") {
+                    assert_eq!(src, "http://ipc.localhost", "{name} allows {src}");
+                }
+            }
+        }
+        assert!(csp.contains("connect-src"), "connect-src must be explicit");
+    }
+
+    #[test]
+    fn the_window_gets_no_plugin_powers() {
+        let cap: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        assert_eq!(cap["permissions"], serde_json::json!(["core:default"]));
+    }
+}
