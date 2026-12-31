@@ -69,6 +69,8 @@ export type BlockContext = {
   readonly revision: number;
   readonly data: ScopedData | undefined;
   readonly schema: SchemaLookup;
+  /** The exact schema the collection named by `config.collectionId` is pinned to, if the host said. */
+  pinnedSchema(): string | undefined;
   input(port: string): PortState;
   publish(port: string, state: PortState): boolean;
   emit(port: string, payload: unknown, cause?: Meta): void;
@@ -90,8 +92,11 @@ export type BlockImplementation = {
   compute?(inputs: Record<string, unknown>, ctx: BlockContext): Record<string, unknown>;
   update?(ctx: BlockContext, changed: string[]): void;
   event?(ctx: BlockContext, port: string, payload: unknown, meta: Meta): void;
-  /** A view's input on one of `viewOutputs`; without it the payload is published as is. */
-  view?(ctx: BlockContext, port: string, payload: unknown): void;
+  /**
+   * A view's input on one of `viewOutputs`; without it the payload is published as is. For an
+   * action output the handler makes the request itself (checking first) and returns its result.
+   */
+  view?(ctx: BlockContext, port: string, payload: unknown): void | Promise<ActionResult>;
   perform?(ctx: BlockContext, port: string, payload: unknown, meta: Meta, signal: AbortSignal): Promise<ActionResult>;
   invalidate?(ctx: BlockContext): void;
   dispose?(ctx: BlockContext): void;
@@ -290,11 +295,17 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
     schedule();
   };
 
+  // A connected `enabled` input switches a block off unless it says yes; unconnected means on.
+  const switchedOff = (n: Node) =>
+    graph.edges.some((e) => e.to.instance === n.id && e.to.port === "enabled") &&
+    !(n.inputs.get("enabled")?.status === "ready" && (n.inputs.get("enabled") as { value: unknown }).value === true);
+
   const perform = async (n: Node, port: string, payload: unknown, meta: Meta): Promise<ActionResult> => {
     const result = await (async (): Promise<ActionResult> => {
       if (disposed) return fail("CANCELLED", "the app was closed or changed");
       if (mode === "preview") return fail("PREVIEW", "previews never run actions");
       if (kindOf(n, "inputs", port) !== "action" || !n.impl.perform) return fail("PORT_UNKNOWN", `${port} isn't an action of ${n.manifest.id}`);
+      if (switchedOff(n)) return fail("DISABLED", `${n.id} is switched off by its enabled input`);
       if (meta.chain > RUNTIME_LIMITS.actionChain) return fail("ACTION_CHAIN_LIMIT", `more than ${RUNTIME_LIMITS.actionChain} actions set off one another; stopped`);
       const now = Date.now();
       while (actionTimes.length && now - actionTimes[0]! > 1000) actionTimes.shift();
@@ -340,6 +351,7 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
 
   const request = (n: Node, port: string, payload: unknown, meta: Meta): Promise<ActionResult> => {
     if (kindOf(n, "outputs", port) !== "action") return Promise.resolve(fail("PORT_UNKNOWN", `${port} isn't an action output of ${n.manifest.id}`));
+    if (switchedOff(n)) return Promise.resolve(fail("DISABLED", `${n.id} is switched off by its enabled input`));
     const problems = validatePayload("action", contracts.output(n.id, port)!, payload, host.schema);
     if (problems.length) return Promise.resolve(fail("INVALID_PAYLOAD", `${port}: ${problems[0]!.path || "/"} ${problems[0]!.message}`));
     const to = wires.get(`${n.id}.${port}`)?.[0];
@@ -379,6 +391,7 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
         return scoped(self());
       },
       schema: host.schema,
+      pinnedSchema: () => (typeof n.config.collectionId === "string" ? context.pins?.get(n.config.collectionId) : undefined),
       input: (port) => self().inputs.get(port) ?? unset,
       publish: (port, state) => publish(self(), port, state),
       emit: (port, payload, cause) => emit(self(), port, payload, newMeta(n.id, cause ?? current)),
@@ -663,7 +676,20 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
       }
       const kind = kindOf(n, "outputs", port);
       // The person acted on this block; whatever it sets off downstream was set off by this block.
-      if (kind === "action") return request(n, port, payload, newMeta(instance));
+      if (kind === "action") {
+        const meta = newMeta(instance);
+        if (!n.impl.view) return request(n, port, payload, meta);
+        const before = current;
+        current = meta;
+        try {
+          return Promise.resolve(n.impl.view(n.ctx, port, payload) ?? fail("NOTHING_SENT", `${instance} didn't send ${port}`));
+        } catch (e) {
+          const err = asHostError(e);
+          return Promise.resolve(fail(err.code, err.message));
+        } finally {
+          current = before;
+        }
+      }
       if (kind === "event") emit(n, port, payload, newMeta(instance));
       else if (n.impl.view) guarded(n, "view", () => n.impl.view!(n.ctx, port, payload));
       else publish(n, port, { status: "ready", value: payload });

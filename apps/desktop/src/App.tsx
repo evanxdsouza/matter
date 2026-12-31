@@ -255,7 +255,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
                   <div key={id} className="slot">
                     {manifest && Block && host && session!.has(id) ? (
                       <BlockBoundary title={manifest.title}>
-                        <Block instanceId={id} title={manifest.title} config={instance.config ?? {}} session={session!} host={host} />
+                        <Block instanceId={id} title={manifest.title} manifestId={manifest.id} config={instance.config ?? {}} session={session!} host={host} />
                       </BlockBoundary>
                     ) : (
                       <Panel title={id}>

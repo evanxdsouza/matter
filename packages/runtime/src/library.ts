@@ -1,6 +1,6 @@
 // Matter's generic functional blocks: trusted handlers for the manifests in library.json. They
 // know records, fields and comparisons; they know nothing about what any collection is for.
-import { isComplete, validateRecord, type ActionResult, type Dataset, type Manifest, type RecordValue } from "@matter/protocol";
+import { applyDefaults, isComplete, validateRecord, type ActionResult, type Dataset, type Manifest, type RecordValue, type SchemaDefinition } from "@matter/protocol";
 import type { BlockContext, BlockImplementation, Meta, PortState, ScopedData } from "./session.js";
 import { QUERY_LIMITS, type Query, type QueryOp } from "./query.js";
 import manifests from "./library.json" with { type: "json" };
@@ -179,6 +179,218 @@ const byField = (field: string, desc: boolean) => (a: Dataset["records"][number]
   return (desc ? -c : c) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 };
 
+// ---------- inputs ----------
+
+type InputKind = "text" | "number" | "checkbox" | "select" | "multi" | "date" | "search";
+const KIND_OF: Record<string, InputKind> = {
+  "matter.text-input": "text", "matter.text-area": "text", "matter.number-input": "number", "matter.checkbox": "checkbox",
+  "matter.select": "select", "matter.multi-select": "multi", "matter.date-input": "date", "matter.search-input": "search",
+};
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const realDate = (s: string) => DATE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
+
+/** What a person's entry means for this input: the typed value it sends on, or why it can't. */
+export const checkEntry = (manifestId: string, config: Record<string, unknown>, raw: unknown): { value: unknown; error: string | null } => {
+  const c = config as { required?: boolean; minLength?: number; maxLength?: number; min?: number | string; max?: number | string; integer?: boolean; options?: { value: unknown }[]; maxItems?: number };
+  const kind = KIND_OF[manifestId];
+  const allowed = (v: unknown) => !c.options || c.options.some((o) => o.value === v);
+  const empty = raw === null || raw === undefined || raw === "" || (Array.isArray(raw) && raw.length === 0) || (kind === "checkbox" && raw === false);
+  if (empty) {
+    const none = kind === "multi" ? [] : kind === "checkbox" ? false : null;
+    return { value: none, error: c.required ? (kind === "checkbox" ? "must be ticked" : "is required") : null };
+  }
+  switch (kind) {
+    case "text":
+    case "search": {
+      if (typeof raw !== "string") return { value: null, error: "must be text" };
+      const term = kind === "search" ? raw.trim() : raw;
+      if (kind === "search" && !term) return { value: null, error: null };
+      const len = [...term].length;
+      if (c.minLength !== undefined && len < c.minLength) return { value: null, error: `needs at least ${c.minLength} characters` };
+      if (c.maxLength !== undefined && len > c.maxLength) return { value: null, error: `must be at most ${c.maxLength} characters` };
+      return { value: term, error: null };
+    }
+    case "number": {
+      const n = typeof raw === "string" ? Number(raw.trim()) : raw;
+      if (typeof n !== "number" || !Number.isFinite(n)) return { value: null, error: "must be a number" };
+      if (c.integer && !Number.isInteger(n)) return { value: null, error: "must be a whole number" };
+      if (typeof c.min === "number" && n < c.min) return { value: null, error: `must be at least ${c.min}` };
+      if (typeof c.max === "number" && n > c.max) return { value: null, error: `must be at most ${c.max}` };
+      return { value: n, error: null };
+    }
+    case "checkbox":
+      return raw === true ? { value: true, error: null } : { value: null, error: "must be ticked or not" };
+    case "select":
+      return (typeof raw === "string" || typeof raw === "number") && allowed(raw) ? { value: raw, error: null } : { value: null, error: "isn't one of the choices" };
+    case "multi": {
+      if (!Array.isArray(raw) || !raw.every((v) => (typeof v === "string" || typeof v === "number") && allowed(v))) return { value: [], error: "has something that isn't one of the choices" };
+      const picked = [...new Set(raw)];
+      if (c.maxItems !== undefined && picked.length > c.maxItems) return { value: [], error: `pick at most ${c.maxItems}` };
+      return { value: picked, error: null };
+    }
+    case "date": {
+      if (typeof raw !== "string" || !realDate(raw)) return { value: null, error: "must be a date like 2027-01-31" };
+      if (typeof c.min === "string" && raw < c.min) return { value: null, error: `must be on or after ${c.min}` };
+      if (typeof c.max === "string" && raw > c.max) return { value: null, error: `must be on or before ${c.max}` };
+      return { value: raw, error: null };
+    }
+    default:
+      return { value: null, error: `${manifestId} isn't an input` };
+  }
+};
+
+// Interaction state lives in the session only: never saved, gone when the app or revision changes.
+const entered = (ctx: BlockContext, raw: unknown) => {
+  const { value, error } = checkEntry(ctx.manifest.id, ctx.config, raw);
+  ctx.publish("value", ready(value));
+  ctx.publish("valid", ready(error === null));
+  ctx.show(ready({ raw: raw ?? null, error }));
+};
+const initialOf = (ctx: BlockContext) => ctx.config.initial ?? (KIND_OF[ctx.manifest.id] === "multi" ? [] : null);
+
+// ---------- forms ----------
+
+type FormState = {
+  draft: Record<string, unknown>;
+  base: { id: string; version: number } | null;
+  dirty: boolean;
+  /** The record changed after editing began; saving will be refused, not merged. */
+  stale: boolean;
+  result: ActionResult | null;
+};
+const forms = new WeakMap<BlockContext, FormState>();
+
+const formSchema = (ctx: BlockContext): SchemaDefinition | undefined => {
+  const rec = ctx.input("record");
+  const ref = rec.status === "ready" && rec.value ? (rec.value as RecordValue).collection.schema : ctx.pinnedSchema();
+  return ref ? ctx.schema(ref) : undefined;
+};
+const formFields = (ctx: BlockContext, doc: SchemaDefinition) => {
+  const all = Object.keys(doc.definition.properties ?? {});
+  const wanted = ctx.config.fields as string[] | undefined;
+  return wanted ? wanted.filter((f) => all.includes(f)) : all;
+};
+const isEdit = (ctx: BlockContext) => ctx.config.mode === "edit";
+
+// A blank entry means "no value". Creating, it's left out so the schema's default or required rule
+// decides; editing, it clears the field (null, or "" for text that can't be null). Typed digits
+// become numbers; anything else is left for the schema check to name.
+const cleaned = (doc: SchemaDefinition, draft: Record<string, unknown>, fields: string[], edit: boolean) => {
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    if (!(f in draft)) continue;
+    const node = doc.definition.properties?.[f];
+    const types = ([] as string[]).concat(node?.type ?? []);
+    const v = draft[f];
+    if (v === "" || v === undefined || v === null) {
+      if (edit) out[f] = types.includes("null") || !types.includes("string") ? null : "";
+      continue;
+    }
+    const numeric = (types.includes("number") || types.includes("integer")) && typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v));
+    out[f] = numeric ? Number(v) : v;
+  }
+  return out;
+};
+
+/** The values a submit would write, and each field's problem. */
+const formCheck = (ctx: BlockContext, st: FormState) => {
+  const doc = formSchema(ctx);
+  if (!doc) return { doc, values: {}, errors: { "": "this form's collection has no schema yet" } };
+  const fields = formFields(ctx, doc);
+  const values = cleaned(doc, st.draft, fields, isEdit(ctx));
+  const rec = ctx.input("record");
+  const record = rec.status === "ready" ? (rec.value as RecordValue | null) : null;
+  const errors: Record<string, string> = {};
+  if (isEdit(ctx) && !record) errors[""] = "pick a record to edit";
+  const whole = isEdit(ctx) && record ? { ...record.values, ...values } : applyDefaults(doc, values);
+  for (const p of validateRecord(doc, whole)) {
+    const field = p.path.split("/")[1] ?? "";
+    errors[fields.includes(field) ? field : ""] ??= fields.includes(field) || !field ? p.message : `${field} ${p.message}`;
+  }
+  return { doc, values, errors };
+};
+const formShow = (ctx: BlockContext, st: FormState) => {
+  const { doc, values, errors } = formCheck(ctx, st);
+  const valid = Object.keys(errors).length === 0;
+  ctx.publish("values", ready(values));
+  ctx.publish("valid", ready(valid));
+  const required = new Set(doc?.definition.required ?? []);
+  const fields = doc ? formFields(ctx, doc).map((name) => ({ name, required: required.has(name), ...doc.definition.properties![name] })) : [];
+  ctx.show(ready({ schema: doc ? `${doc.id}@${doc.version}` : null, fields, draft: st.draft, errors, dirty: st.dirty, stale: st.stale, result: st.result, mode: isEdit(ctx) ? "edit" : "create" }));
+  return { values, errors, valid };
+};
+const formLoad = (ctx: BlockContext, st: FormState) => {
+  const rec = ctx.input("record");
+  const record = rec.status === "ready" ? (rec.value as RecordValue | null) : null;
+  if (!isEdit(ctx)) return;
+  if (!record) return void Object.assign(st, { draft: {}, base: null, dirty: false, stale: false });
+  const doc = formSchema(ctx);
+  if (st.base?.id === record.id && st.dirty) {
+    // Someone else's change mid-edit: keep the person's words, and say the save will be refused.
+    if (record.version !== st.base.version) st.stale = true;
+    return;
+  }
+  const fields = doc ? formFields(ctx, doc) : [];
+  Object.assign(st, { draft: Object.fromEntries(fields.filter((f) => f in record.values).map((f) => [f, record.values[f]])), base: { id: record.id, version: record.version }, dirty: false, stale: false, result: null });
+};
+const formFresh = (): FormState => ({ draft: {}, base: null, dirty: false, stale: false, result: null });
+
+const formImpl: BlockImplementation = {
+  viewOutputs: ["values", "submit"],
+  optional: ["record"],
+  start: (ctx) => {
+    const st = formFresh();
+    forms.set(ctx, st);
+    formLoad(ctx, st);
+    formShow(ctx, st);
+  },
+  update: (ctx) => {
+    const st = forms.get(ctx)!;
+    formLoad(ctx, st);
+    formShow(ctx, st);
+  },
+  event: (ctx, port) => {
+    if (port !== "reset") return;
+    const st = formFresh();
+    forms.set(ctx, st);
+    formLoad(ctx, st);
+    formShow(ctx, st);
+  },
+  view: (ctx, port, payload) => {
+    const st = forms.get(ctx)!;
+    if (port === "values" && payload === null) {
+      // The person discarding their edits: back to the record as it is now, or an empty form.
+      const fresh = formFresh();
+      forms.set(ctx, fresh);
+      formLoad(ctx, fresh);
+      formShow(ctx, fresh);
+      return;
+    }
+    if (port === "values") {
+      const edits = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+      Object.assign(st, { draft: { ...st.draft, ...edits }, dirty: true, result: null });
+      formShow(ctx, st);
+      return;
+    }
+    const { values, errors, valid } = formShow(ctx, st);
+    if (!valid) {
+      const [field, message] = Object.entries(errors)[0]!;
+      st.result = fail("INVALID", field ? `${field} ${message}` : message);
+      formShow(ctx, st);
+      return Promise.resolve(st.result);
+    }
+    return ctx.request("submit", isEdit(ctx) && st.base ? { values, base: st.base } : { values }).then((r) => {
+      ctx.emit("submitted", r);
+      if (forms.get(ctx) !== st) return r; // reset while it ran
+      if (r.ok && isEdit(ctx)) Object.assign(st, { base: { id: st.base!.id, version: r.version ?? st.base!.version }, dirty: false, stale: false, result: r });
+      else if (r.ok) Object.assign(st, { ...formFresh(), result: r });
+      else st.result = r; // the person's entries stay, to fix and try again
+      formShow(ctx, st);
+      return r;
+    });
+  },
+};
+
 // ---------- actions ----------
 
 const done = async (ctx: BlockContext, meta: Meta, work: (data: ScopedData) => Promise<ActionResult>): Promise<ActionResult> => {
@@ -188,6 +400,8 @@ const done = async (ctx: BlockContext, meta: Meta, work: (data: ScopedData) => P
     return fail(String(err.code), String(err.message ?? err.code));
   }) : fail("NO_COLLECTION", "set which collection this block writes to");
   ctx.emit("done", result, meta);
+  const outcome = result.ok ? "succeeded" : "failed";
+  if (ctx.manifest.ports.outputs?.[outcome]) ctx.emit(outcome, result, meta);
   return result;
 };
 
@@ -205,6 +419,14 @@ const target = (ctx: BlockContext, data: ScopedData): RecordValue | ActionResult
   return rec;
 };
 const isResult = (v: RecordValue | ActionResult): v is ActionResult => "ok" in v;
+type Submission = { values: Record<string, unknown>; base?: { id: string; version: number } };
+const connectedValues = (ctx: BlockContext) => {
+  const s = ctx.input("values");
+  // Half-loaded values would write a record missing fields the person thinks they filled.
+  if (s.status === "loading" || s.status === "failed") throw coded("VALUES_NOT_READY", s.status === "failed" ? `the connected values failed: ${s.error}` : "the connected values are still loading");
+  return s.status === "ready" && s.value ? (s.value as Record<string, unknown>) : {};
+};
+const misfit = (schema: string, p: { path: string; message: string }) => fail("INVALID", `the values don't fit ${schema}: ${p.path.replace(/^\//, "") || "the record"} ${p.message}`);
 
 export const libraryImplementations = new Map<string, BlockImplementation>([
   ["builtin:query", collectionSource("records")],
@@ -267,21 +489,44 @@ export const libraryImplementations = new Map<string, BlockImplementation>([
   ["builtin:display", {}],
   ["builtin:button", { viewOutputs: ["press"] }],
   ["builtin:recordSelector", { viewOutputs: ["selected"], view: (ctx, _port, payload) => choose(ctx, payload, "selected"), update: (ctx) => follow(ctx, "selected") }],
+  ["builtin:input", {
+    viewOutputs: ["value"],
+    start: (ctx) => entered(ctx, initialOf(ctx)),
+    view: (ctx, _port, payload) => entered(ctx, payload),
+    event: (ctx, port) => void (port === "reset" && entered(ctx, initialOf(ctx))),
+  }],
+  ["builtin:form", formImpl],
+  ["builtin:recordValues", {
+    optional: ["a", "b", "c", "d", "e", "f"],
+    compute: (inputs, ctx) => {
+      const map = (ctx.config.fields ?? {}) as Record<string, string>;
+      return { values: Object.fromEntries(Object.entries(map).filter(([k]) => k in inputs).map(([k, field]) => [field, inputs[k]])) };
+    },
+  }],
   ["builtin:createRecord", {
-    perform: (ctx, _port, _payload, meta) => done(ctx, meta, async (data) => {
-      const rec = await data.create({ ...(ctx.config.values as Record<string, unknown>) });
+    perform: (ctx, port, payload, meta) => done(ctx, meta, async (data) => {
+      const values = { ...(ctx.config.values as Record<string, unknown>), ...connectedValues(ctx), ...(port === "submit" ? (payload as Submission).values : {}) };
+      const ref = ctx.pinnedSchema();
+      const doc = ref ? ctx.schema(ref) : undefined;
+      const problems = doc ? validateRecord(doc, applyDefaults(doc, values)) : [];
+      if (problems.length) return misfit(ref!, problems[0]!);
+      const rec = await data.create(values);
       return { ok: true, recordId: rec.id, version: rec.version };
     }),
   }],
   ["builtin:updateRecord", {
-    perform: (ctx, _port, _payload, meta) => done(ctx, meta, async (data) => {
+    perform: (ctx, port, payload, meta) => done(ctx, meta, async (data) => {
       const rec = target(ctx, data);
       if (isResult(rec)) return rec;
-      const next = { ...rec.values, ...(ctx.config.set as Record<string, unknown>) };
+      const sub = port === "save" ? (payload as Submission) : undefined;
+      // The form's record and the selected one must agree; a submission never picks its own target.
+      if (sub?.base && sub.base.id !== rec.id) return fail("STALE_RECORD", "the form was editing a different record than the one now selected");
+      const next = { ...rec.values, ...((ctx.config.set ?? {}) as Record<string, unknown>), ...connectedValues(ctx), ...(sub?.values ?? {}) };
       const doc = ctx.schema(rec.collection.schema);
-      const problems = doc ? validateRecord(doc, next) : [{ path: "", message: `${rec.collection.schema} isn't registered` }];
-      if (problems.length) return fail("INVALID", `the change doesn't fit ${rec.collection.schema}: ${problems[0]!.path || "/"} ${problems[0]!.message}`);
-      const saved = await data.update(rec.id, next, rec.version);
+      if (!doc) return fail("INVALID", `${rec.collection.schema} isn't registered`);
+      const problems = validateRecord(doc, next);
+      if (problems.length) return misfit(rec.collection.schema, problems[0]!);
+      const saved = await data.update(rec.id, next, sub?.base?.version ?? rec.version);
       return { ok: true, recordId: saved.id, version: saved.version };
     }),
   }],

@@ -264,3 +264,17 @@ button.danger { color: var(--danger); }
 .live h4 { margin: 0 0 4px; font-size: 0.85rem; }
 .access { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font-size: 13px; }
 .access ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* Phase 11: inputs and forms */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.field { display: block; }
+.field input:not([type=checkbox]), .field select, .field textarea { width: 100%; }
+.choices { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; }
+.choices label { display: flex; gap: 6px; align-items: center; }
+.form { display: grid; gap: 10px; }
+.form-field { display: grid; gap: 4px; }
+.form-field label { font-size: 13px; font-weight: 600; }
+.form-field input:not([type=checkbox]), .form-field select { width: 100%; }
+.form-field .error, .field + .error { padding: 0; }
+.warn { color: var(--warn, #9a6700); }
+[aria-invalid="true"] { outline: 1px solid var(--danger); }

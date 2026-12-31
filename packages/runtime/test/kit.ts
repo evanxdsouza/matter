@@ -25,6 +25,7 @@ export const contact = schema("crm.contact", "1.0.0", {
 
 export const library = new Map<string, Manifest>(libraryManifests.map((m) => [`${m.id}@${m.version}`, m]));
 export const lib = (name: string) => `matter.${name}@1.0.0`;
+export const lib11 = (name: string) => `matter.${name}@1.1.0`;
 
 export const graph = (appId: string, instances: Graph["instances"], edges: string[] = [], bindings?: Graph["bindings"], revision = 1): Graph => ({
   schemaVersion: 1, appId, revision, instances, layout: { panels: [] }, ...(bindings ? { bindings } : {}),
@@ -48,12 +49,12 @@ export const testBlock = (id: string, ports: Manifest["ports"], extra: Partial<M
 export const start = (
   world: ReturnType<typeof createWorld>,
   g: Graph,
-  opts: { packages?: Map<string, Manifest>; impls?: [string, BlockImplementation][]; grants?: Set<string>; mode?: SessionOptions["mode"]; delay?: (op: string) => Promise<void> } = {},
+  opts: { packages?: Map<string, Manifest>; impls?: [string, BlockImplementation][]; grants?: Set<string>; mode?: SessionOptions["mode"]; context?: SessionOptions["context"]; delay?: (op: string) => Promise<void> } = {},
 ) => {
   const packages = opts.packages ?? library;
   let current = g;
   const host = world.hostFor(() => current, opts.grants ?? approved(g, packages), { delay: opts.delay });
-  const session = createSession({ graph: g, packages, implementations: new Map([...libraryImplementations, ...(opts.impls ?? [])]), host, mode: opts.mode });
+  const session = createSession({ graph: g, packages, implementations: new Map([...libraryImplementations, ...(opts.impls ?? [])]), host, mode: opts.mode, context: opts.context });
   const unwatch = world.watch((c) => session.invalidate(c));
   return { session, host, stop: () => (unwatch(), session.dispose()), swap: (next: Graph) => (current = next) };
 };

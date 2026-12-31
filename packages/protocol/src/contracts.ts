@@ -39,6 +39,22 @@ const BUILT_IN: Record<string, object> = {
   "matter.trigger@1": { type: "object", maxProperties: 0 },
   "matter.number@1": { type: ["number", "null"] },
   "matter.value@1": scalar,
+  // Phase 11: yes/no (null while undecided), a list of plain values, and a record's field values
+  // before it exists (a form or Record Values feeding Create Record).
+  "matter.boolean@1": { type: ["boolean", "null"] },
+  "matter.list@1": { type: "array", maxItems: 500, items: scalar },
+  "matter.values@1": { type: "object", maxProperties: 64, propertyNames: { pattern: "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" } },
+  // A form handing its values to Create or Update Record; `base` is the version the person started
+  // editing, so a record changed meanwhile is refused rather than overwritten.
+  "matter.submission@1": {
+    type: "object",
+    required: ["values"],
+    additionalProperties: false,
+    properties: {
+      values: { type: "object", maxProperties: 64, propertyNames: { pattern: "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" } },
+      base: { type: "object", required: ["id", "version"], additionalProperties: false, properties: { id, version: { type: "integer", minimum: 1 } } },
+    },
+  },
   "matter.selection@1": {
     type: "object",
     required: ["collectionId", "recordIds"],
@@ -159,14 +175,14 @@ export type Compatibility = { ok: true } | { ok: false; code: string; message: s
 
 /**
  * Can an output with effective contract `outRef` feed an input with effective contract `inRef`?
- * Kinds never convert. Contracts match by name@major, with two documented widenings: any number
- * fits `matter.value@1`, and any record family fits RECORD. RECORD into a specific family is
+ * Kinds never convert. Contracts match by name@major, with documented widenings: any number or
+ * yes/no fits `matter.value@1`, and any record family fits RECORD. RECORD into a specific family is
  * allowed but unproven until the collection behind it is known; the runtime checks every payload.
  */
 export const compatible = (out: Port, outRef: string, inp: Port, inRef: string): Compatibility => {
   if (out.type !== inp.type) return { ok: false, code: "PORT_KIND_MISMATCH", message: `${out.type} output cannot feed ${inp.type} input` };
   if (outRef === inRef) return { ok: true };
-  if (inRef === "matter.value@1" && outRef === "matter.number@1") return { ok: true };
+  if (inRef === "matter.value@1" && (outRef === "matter.number@1" || outRef === "matter.boolean@1")) return { ok: true };
   const records = isRecordContract(outRef) && isRecordContract(inRef);
   if (records && inRef === RECORD) return { ok: true };
   if (records && outRef === RECORD) return { ok: "unproven", message: `${inRef} expected; what arrives is checked when data flows` };

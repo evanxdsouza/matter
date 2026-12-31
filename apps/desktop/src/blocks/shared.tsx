@@ -5,6 +5,8 @@ import { errorText, type ScopedHost, type StoredRecord } from "../host";
 export type BlockProps = {
   instanceId: string;
   title: string;
+  /** The block's package id, for views drawing several packages (the inputs). */
+  manifestId?: string;
   config: Record<string, unknown>;
   session: Session;
   host: ScopedHost;
