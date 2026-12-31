@@ -6,12 +6,12 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 |---|-------|--------|------------|
 | 0 | Design: ADRs, contracts, fixture | **done** | `docs/adr/README.md`, `tests/fixtures/research.ts` |
 | 1 | Runtime: typed graph, patches, revisions, port bus | **done** | `npm test` |
-| 2 | Desktop: Tauri shell, SQLite, research kit | **built; manual check pending** | Import a PDF, write a linked note, restart, and the note is still there |
+| 2 | Desktop: Tauri shell, SQLite, research kit | **done** | Import a PDF, write a linked note, restart, and the note is still there |
 | 3 | Composition: React Flow editor, layout, undo, export | **done** | An incompatible edge is flagged before save; export and re-import round-trip |
 | 4 | AI changes: agent tools, proposals, preview | **done** | The agent has no commit tool; a declined proposal changes nothing |
 | 5 | Catalogue: local packages, read-only registry | **done** | Install pins a version; a digest mismatch is rejected |
-| 6 | Pilot: recovery, usability and privacy tests | next | Force-quit mid-update keeps the last committed graph |
-| 7 | Beta: packaging, docs, vetted publishing | | |
+| 6 | Pilot: recovery, usability and privacy tests | **built; pilot sessions not run** | Force-quit mid-update keeps the last committed graph |
+| 7 | Beta: packaging, docs, vetted publishing | next, after the pilot | |
 
 ## What Phase 1 delivers
 
@@ -94,3 +94,19 @@ Run it with `cd apps/desktop && npm run tauri dev`. Data lives in `~/Library/App
 - **No hosted registry.** The registry is a file shipped with the app. A remote one needs hosting and signing keys, and isn't useful until there are publishers; the install path already takes `manifest + digest`, so a fetched index can reuse it.
 - Updating a block to a newer version is manual: install the new version, then swap the block in Compose.
 - One declarative view (`table`). More views are app releases, not packages.
+
+## What Phase 6 delivers
+
+- **Force-quit safety, tested.** `recovery::tests::force_quit_mid_commit_keeps_the_last_committed_graph` re-runs the test binary as a child that commits as fast as it can, SIGKILLs it five times mid-write, and checks each time that the store passes its integrity check and the head is the last full commit.
+- **Startup health check.** SQLite's `quick_check`, then every app's head must match its digest and its history must reach revision 1. If not, Matter opens a repair screen instead of the workspace.
+- **Daily automatic backups.** Taken in the background at launch when the newest backup is a day old. The last seven automatic ones are kept; manual ones are never pruned.
+- **Restore you can undo.** History → Backups. The host asks with a native dialog, refuses a backup that fails its own health check or whose PDFs are missing, and saves the current store first (as a raw copy if the store is too damaged to back up normally).
+- **Privacy.** Tests fail if the window's CSP lets the page reach any network or the window gains plugin permissions. `docs/PRIVACY.md` lists what's stored where and what the assistant sends (the layout, never record contents).
+- **Pilot script.** `docs/PILOT.md`: nine tasks, a recovery drill, five questions, and a pass bar.
+- **Tests:** 34 Rust, 50 TS.
+
+### Phase 6 gaps
+
+- **The pilot itself hasn't run.** That needs five people; the bar is in `docs/PILOT.md`.
+- **Backups sit on the same disk.** Fine for a broken store or a bad change, useless if the disk dies. Time Machine covers that; pointing backups at another folder is a small change if pilots ask.
+- **PDFs are never deleted**, so restoring an old backup always finds its files, and the assets folder only grows.
