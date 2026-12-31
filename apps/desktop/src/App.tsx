@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { validateGraph } from "@matter/protocol";
 import { createApp, createBus, type Revision } from "@matter/runtime";
-import { createBackup, errorText, exportWorkspace, isHostError, packageHost, revisionStore, scopedHost } from "./host";
+import { createBackup, errorText, exportWorkspace, isHostError, packageHost, recovery, revisionStore, scopedHost } from "./host";
+import { Backups } from "./Backups";
 import { applyInstalled, packages, RESEARCH_APP, researchGrants, researchKit } from "./kit";
 import type { Manifest } from "@matter/protocol";
 import { BlockBoundary, Panel, type BlockProps } from "./blocks/shared";
@@ -33,6 +34,7 @@ type Boot =
   | { state: "loading" }
   | { state: "declined" }
   | { state: "broken"; error: string }
+  | { state: "damaged"; problems: string[] }
   | { state: "ready"; revision: Revision };
 
 export const App = () => {
@@ -41,6 +43,8 @@ export const App = () => {
   const start = useCallback(async () => {
     setBoot({ state: "loading" });
     try {
+      const health = await recovery.health();
+      if (!health.ok) return setBoot({ state: "damaged", problems: health.problems });
       const skipped = applyInstalled(await packageHost.list());
       if (skipped.length) console.warn("skipped invalid installed packages:", skipped);
       let head = await revisionStore.head(RESEARCH_APP);
@@ -80,6 +84,16 @@ export const App = () => {
         <h1>Research Workspace</h1>
         <p>The workspace needs to read and save your sources, notes and tasks, and open the PDFs you import. Nothing leaves this computer.</p>
         <button onClick={start}>Set up again</button>
+      </main>
+    );
+  }
+  if (boot.state === "damaged") {
+    return (
+      <main className="splash wide">
+        <h1>Your workspace needs repair</h1>
+        <ul className="error" role="alert">{boot.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+        <p>Pick a backup to restore. Matter keeps the damaged copy as a backup too, so nothing is thrown away.</p>
+        <Backups intro="Newest first." />
       </main>
     );
   }

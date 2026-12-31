@@ -187,3 +187,6 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .dtable th, .dtable td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .dtable th button { padding: 0; font-weight: 650; text-transform: capitalize; }
 .panel-head select { padding: 3px 4px; }
+
+.splash.wide { max-width: 640px; }
+.backups { display: grid; gap: 8px; margin-top: 12px; }

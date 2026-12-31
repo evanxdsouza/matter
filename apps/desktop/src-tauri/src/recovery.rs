@@ -105,10 +105,27 @@ pub fn restore(conn: &mut Connection, assets_dir: &Path, dir: &Path, name: &str,
     }
     drop(copy);
     let safety = format!("{now}-before-restore");
-    assets::backup(conn, assets_dir, &dir.join(&safety))?;
+    if let Err(e) = assets::backup(conn, assets_dir, &dir.join(&safety)) {
+        // A damaged store may not back up cleanly; keep its raw bytes rather than refuse to repair.
+        eprintln!("safety backup failed ({e}); keeping a raw copy instead");
+        raw_copy(conn, &dir.join(&safety))?;
+    }
     conn.restore(MAIN_DB, &db_path, None::<fn(rusqlite::backup::Progress)>)?;
     db::migrate(conn)?;
     Ok(safety)
+}
+
+fn raw_copy(conn: &Connection, dest: &Path) -> Result<()> {
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"); // best effort on a damaged file
+    let live = conn.path().ok_or_else(|| HostError::Internal("the live store has no file".into()))?;
+    fs::create_dir_all(dest)?;
+    let target = dest.join("matter.sqlite");
+    if target.exists() {
+        fs::remove_file(&target)?; // a half-written VACUUM INTO from the failed attempt
+    }
+    fs::copy(live, target)?;
+    fs::write(dest.join("assets.json"), br#"{"format":1,"assets":[]}"#)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -232,6 +249,22 @@ mod tests {
         // And the restore itself can be undone.
         restore(&mut conn, &assets_dir, &dir, &safety, 300).unwrap();
         assert_eq!(db::count_records(&conn).unwrap(), 3);
+    }
+
+    #[test]
+    fn restore_still_works_when_the_live_store_cannot_back_up() {
+        let (mut conn, tmp) = live();
+        let (assets_dir, dir) = (tmp.path().join("assets"), tmp.path().join("backups"));
+        assets::backup(&conn, &assets_dir, &dir.join("100")).unwrap();
+        // The live store now lists a file that isn't on disk, so a normal backup of it fails.
+        conn.execute(
+            &format!("INSERT INTO assets (id, workspace_id, sha256, mime, size, name, created_at) VALUES ('a1', 'default', '{}', 'application/pdf', 1, 'gone.pdf', 'x')", "a".repeat(64)),
+            [],
+        )
+        .unwrap();
+        let safety = restore(&mut conn, &assets_dir, &dir, "100", 200).unwrap();
+        assert!(dir.join(&safety).join("matter.sqlite").exists(), "the damaged store is kept");
+        assert!(check(&conn).unwrap().ok);
     }
 
     #[test]

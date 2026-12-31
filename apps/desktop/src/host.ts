@@ -53,6 +53,13 @@ export const packageHost = {
   installFile: () => invoke<InstalledPackage | null>("package_install_file"),
   uninstall: (key: string) => invoke<void>("package_uninstall", { key }),
 };
+export type BackupInfo = { name: string; createdAt: number; automatic: boolean; records: number | null };
+export const recovery = {
+  health: () => invoke<{ ok: boolean; problems: string[] }>("health_check"),
+  backups: () => invoke<BackupInfo[]>("backups_list"),
+  // null when the person cancels the native confirmation; otherwise the safety backup's name.
+  restore: (name: string) => invoke<string | null>("backup_restore", { name }),
+};
 // null when the user cancels the folder picker.
 export const exportWorkspace = (appId: string) => invoke<ExportReport | null>("workspace_export", { appId });
 

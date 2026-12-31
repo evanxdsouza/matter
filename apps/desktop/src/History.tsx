@@ -3,6 +3,7 @@ import type { Revision } from "@matter/runtime";
 import { errorText, revisionHistory, revisionStore } from "./host";
 import { packages } from "./kit";
 import { restoreRevision } from "./draft";
+import { Backups } from "./Backups";
 
 export const History = ({ head, onRestored }: { head: Revision; onRestored: (r: Revision) => void }) => {
   const [revisions, setRevisions] = useState<Revision[] | null>(null);
@@ -53,6 +54,7 @@ export const History = ({ head, onRestored }: { head: Revision; onRestored: (r: 
           ))}
         </ol>
       )}
+      <Backups />
     </div>
   );
 };
