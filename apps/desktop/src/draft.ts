@@ -1,7 +1,7 @@
 // The editor's model: a draft is the live head plus a list of patch ops. Saving goes through
 // the same preview → approve → commit path an AI proposal will (blueprint sections 19–20).
 import { validateGraph, type Diagnostic, type Graph, type PackageIndex } from "@matter/protocol";
-import { applyPatch, commitProposal, previewProposal, rollback, type PatchOp, type Revision, type RevisionStore } from "@matter/runtime";
+import { applyPatch, commitProposal, previewProposal, rollback, type PatchOp, type Preview, type Proposal, type Revision, type RevisionStore } from "@matter/runtime";
 
 export const draftOf = (head: Graph, ops: readonly PatchOp[], packages: PackageIndex) => {
   const patched = applyPatch(head, ops);
@@ -44,19 +44,27 @@ export const freshId = (graph: Graph, base: string) => {
   return `${base}${n}`;
 };
 
-const plain = (ds: Diagnostic[]) => ds.filter((d) => d.severity === "error").map((d) => d.message).join("; ");
+export const plain = (ds: Diagnostic[]) => ds.filter((d) => d.severity === "error").map((d) => d.message).join("; ");
 
 export type SaveResult = { ok: true; revision: Revision } | { ok: false; error: string };
 
 // Asks only for grants the new graph needs and doesn't hold; the host's native dialog does the asking.
-export const saveDraft = async (store: RevisionStore, packages: PackageIndex, head: Revision, ops: PatchOp[], reason: string): Promise<SaveResult> => {
+export const prepareProposal = async (store: RevisionStore, packages: PackageIndex, head: Revision, ops: PatchOp[], reason: string) => {
   const base = { proposalId: crypto.randomUUID(), appId: head.appId, baseRevision: head.graph.revision, reason, ops };
   const first = await previewProposal(store, packages, { ...base, requestedGrants: [] });
-  const proposal = { ...base, requestedGrants: first.newGrants };
-  const preview = await previewProposal(store, packages, proposal);
-  if (!preview.ok) return { ok: false, error: plain(preview.diagnostics) };
+  const proposal: Proposal = { ...base, requestedGrants: first.newGrants };
+  return { proposal, preview: await previewProposal(store, packages, proposal) };
+};
+
+export const approve = async (store: RevisionStore, packages: PackageIndex, proposal: Proposal, preview: Preview): Promise<SaveResult> => {
   const done = await commitProposal(store, packages, proposal, { proposalDigest: preview.proposalDigest });
   return done.ok ? done : { ok: false, error: plain(done.diagnostics) };
+};
+
+export const saveDraft = async (store: RevisionStore, packages: PackageIndex, head: Revision, ops: PatchOp[], reason: string): Promise<SaveResult> => {
+  const { proposal, preview } = await prepareProposal(store, packages, head, ops, reason);
+  if (!preview.ok) return { ok: false, error: plain(preview.diagnostics) };
+  return approve(store, packages, proposal, preview);
 };
 
 export const restoreRevision = async (store: RevisionStore, packages: PackageIndex, appId: string, target: Revision): Promise<SaveResult> => {
