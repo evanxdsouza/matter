@@ -16,8 +16,22 @@ type Scene = {
 // One scene per board picture, in FORMATIONS order after the hero.
 const SCENES: Scene[] = [
   {
-    id: "research",
+    id: "make",
     align: "right",
+    title: "Say what you want to keep track of",
+    body: (
+      <>
+        <p>
+          Stories, expenses, assignments: name it, then list what to write down about each one. Matter makes the app,
+          with the list, the form and the search already connected.
+        </p>
+        <p>Change it later in plain words. If you'd rather wire the blocks yourself, Compose is there for that.</p>
+      </>
+    ),
+  },
+  {
+    id: "research",
+    align: "left",
     chips: [["Sources", "B"], ["Reader", "M"], ["Notes", "Y"], ["Tasks", "R"]],
     title: "The Research Workspace template",
     body: (
@@ -33,7 +47,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "apps",
-    align: "left",
+    align: "right",
     chips: [["Text", "R"], ["Numbers", "Y"], ["Dates", "B"], ["Yes/no", "G"], ["Choices", "M"], ["Lists", "R"], ["Links", "Y"]],
     title: "Same blocks, different apps",
     body: (
@@ -69,7 +83,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "assistant",
-    align: "right",
+    align: "left",
     title: "An assistant that can only propose",
     body: (
       <>
@@ -83,7 +97,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "history",
-    align: "left",
+    align: "right",
     figure: ["7", "daily backups kept on disk"],
     title: "History and daily backups",
     body: (
@@ -128,7 +142,9 @@ function Mark() {
   );
 }
 
-function Nav() {
+type DemoSwitch = { playing: boolean; onToggle: () => void };
+
+function Nav({ playing, onToggle }: DemoSwitch) {
   return (
     <header className="fixed inset-x-0 top-0 z-30 px-[clamp(1.25rem,3vw,3rem)] pt-3">
       <div className="tile mx-auto flex max-w-[90rem] items-center justify-between rounded-[12px] px-4 py-1 md:px-6">
@@ -137,7 +153,17 @@ function Nav() {
           <span className="text-xl font-bold tracking-tight">Matter</span>
         </a>
         <nav aria-label="Sections" className="flex items-center gap-1 text-[0.9375rem] font-medium md:gap-6">
-          <a href="#research" className="text-link hidden min-h-11 items-center text-muted md:flex">
+          <button
+            type="button"
+            onClick={onToggle}
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 text-muted"
+          >
+            <svg viewBox="0 0 12 12" className="size-3" fill="currentColor" aria-hidden="true">
+              <path d={playing ? "M1 0h3.5v12H1zM7.5 0H11v12H7.5z" : "M1.5 0 11.5 6 1.5 12z"} />
+            </svg>
+            <span className="text-link max-md:sr-only">{playing ? "Pause demos" : "Play demos"}</span>
+          </button>
+          <a href="#make" className="text-link hidden min-h-11 items-center text-muted md:flex">
             How it works
           </a>
           <a href="#local" className="text-link hidden min-h-11 items-center text-muted md:flex">
@@ -174,7 +200,7 @@ function Hero() {
           <a href="#waitlist" className="brick-button">
             Join the waitlist
           </a>
-          <a href="#research" className="brick-button" data-quiet>
+          <a href="#make" className="brick-button" data-quiet>
             See how it works
           </a>
         </div>
@@ -331,7 +357,8 @@ function Waitlist() {
 
 export function App() {
   const root = useRef<HTMLDivElement>(null);
-  useStoryMotion(root);
+  const [playing, setPlaying] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useStoryMotion(root, playing);
 
   return (
     <div ref={root} className="overflow-x-clip">
@@ -341,7 +368,7 @@ export function App() {
       >
         Skip to content
       </a>
-      <Nav />
+      <Nav playing={playing} onToggle={() => setPlaying((on) => !on)} />
       <Stage />
       <main
         id="content"

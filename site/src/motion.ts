@@ -2,7 +2,8 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SplitText } from "gsap/SplitText";
 import { useGSAP } from "@gsap/react";
-import type { RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
+import { buildDemo } from "./demos";
 import { COLS, LOOKS, POSES, ROWS, type Pose } from "./formations";
 import { brickVars } from "./Stage";
 
@@ -12,6 +13,7 @@ const HOP = 0.5; // each half of a brick's flight, in timeline seconds
 const SCATTER = 0.35; // how far apart bricks leave
 const SEG = SCATTER + 2 * HOP; // one scene change
 const LABEL_FADE = 0.2;
+const REWIND = 0.35; // seconds a demo gets to put its bricks back when the page moves on
 const CATCH_UP = 0.9; // seconds the picture takes to catch up with the scroll
 
 // Seeded so the bricks take the same flight on every visit and every resize.
@@ -75,7 +77,14 @@ function drift(home: ReturnType<typeof looseSpot>, rand: () => number) {
  * One paused timeline holds every scene change, and the scroll position picks a time on it.
  * A single playhead can't render scenes out of order, however fast the page is flung.
  */
-export function useStoryMotion(root: RefObject<HTMLElement | null>) {
+export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boolean) {
+  const wanted = useRef(playing);
+  const sync = useRef(() => {});
+  useEffect(() => {
+    wanted.current = playing;
+    sync.current();
+  }, [playing]);
+
   useGSAP(
     () => {
       const bricks = gsap.utils.toArray<HTMLElement>("[data-brick]");
@@ -127,12 +136,32 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>) {
         return t;
       };
 
+      const demos = LOOKS.map((_, i) => buildDemo(gsap.timeline({ id: `demo-${i}`, paused: true, repeat: -1 }), i, board));
+      const casts = gsap.utils.toArray<HTMLElement>("[data-demo]");
+      let live = -1;
       let entrance: gsap.core.Tween | undefined;
+      // A demo runs only while its picture stands still, and rewinds the moment the page moves on.
+      const cue = (t: number) => {
+        const i = Math.round(t / SEG);
+        const next = Math.abs(t - i * SEG) < 0.001 ? i : -1;
+        if (next !== live && live >= 0) {
+          casts[live].hidden = true; // only the picture's own bricks are seen going back
+          gsap.to(demos[live].pause(), { time: 0, duration: REWIND, ease: "none", overwrite: true });
+        }
+        live = next;
+        if (live < 0 || tl.time() !== t || entrance?.isActive()) return;
+        gsap.killTweensOf(demos[live]);
+        casts[live].hidden = false;
+        demos[live].paused(!wanted.current);
+      };
+      sync.current = () => cue(tl.time());
+
       const follow = (instant: boolean) => {
         const t = timeAt(window.scrollY);
         if (t > 0) entrance?.progress(1);
         if (instant || reduce) tl.time(t);
-        else gsap.to(tl, { time: t, duration: CATCH_UP, ease: "power2.out", overwrite: true });
+        else gsap.to(tl, { time: t, duration: CATCH_UP, ease: "power2.out", overwrite: true, onComplete: () => sync.current() });
+        cue(t);
       };
       measure();
       follow(true);
@@ -163,6 +192,7 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>) {
           ease: "power3.out",
           stagger: 0.035,
           delay: 0.15,
+          onComplete: () => sync.current(),
         },
       );
       gsap.from(loose, { opacity: 0, duration: 0.5, ease: "power2.out", stagger: 0.03, delay: 0.5 });

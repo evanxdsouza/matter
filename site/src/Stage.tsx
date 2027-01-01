@@ -1,11 +1,12 @@
-import { BRICKS, COLORS, FORMATIONS, POSES, type Pose, type Wire } from "./formations";
+import { DEMOS, POINTER, type Actor } from "./demos";
+import { BRICKS, COLORS, FORMATIONS, POSES, stackOrder, type Pose, type Wire } from "./formations";
 
 const ROW = 1.2; // a brick is 1.2 studs tall
 
 export const brickVars = (p: Pose) => ({
   "--x": p.x,
   "--y": p.y,
-  zIndex: 20 - Math.round(p.y),
+  zIndex: stackOrder(p.y),
   opacity: p.hidden ? 0 : p.ghost ? 0.38 : 1,
 });
 
@@ -44,6 +45,27 @@ function Studs({ len }: { len: number }) {
   );
 }
 
+function ActorView({ id, x, y, len, color, text, chip, on }: Actor) {
+  const at = { "--x": x, "--y": y } as React.CSSProperties;
+  if (id === POINTER)
+    return (
+      <svg data-actor={id} className="actor pointer" viewBox="0 0 20 24" style={at}>
+        <path d="M2 2v17l4.6-4 3 6.6 3.4-1.5-3-6.4h6.3z" fill="#15171f" stroke="#ffffff" strokeWidth={1.6} strokeLinejoin="round" />
+      </svg>
+    );
+  if (text)
+    return (
+      <span data-actor={id} className="actor stage-label" data-chip={chip || undefined} data-on={on || undefined} style={at}>
+        {text}
+      </span>
+    );
+  return (
+    <div data-actor={id} className="actor brick" style={{ ...at, "--len": len, "--c": COLORS[color!] } as React.CSSProperties}>
+      <Studs len={len!} />
+    </div>
+  );
+}
+
 /** Decorative: every scene is described in its text. The whole screen behind the content. */
 export function Stage() {
   return (
@@ -61,7 +83,7 @@ export function Stage() {
       <div className="board" data-board>
       <div className="stage-grid">
         {FORMATIONS.map((f, i) => (
-          <div key={f.id} data-layer={i} className="absolute inset-0" style={{ opacity: i === 0 ? 1 : 0 }}>
+          <div key={f.id} data-layer={i} className="picture-layer" style={{ opacity: i === 0 ? 1 : 0 }}>
             {f.wires && (
               <svg className="absolute inset-0 size-full overflow-visible" viewBox={`0 0 20 ${11 * ROW}`}>
                 {f.wires.map((w, k) => (
@@ -84,8 +106,10 @@ export function Stage() {
             )}
             {f.labels?.map((l) => (
               <span
-                key={l.text + l.x}
+                key={`${l.x}:${l.y}`}
                 className="stage-label"
+                data-at={`${l.x}:${l.y}`}
+                data-on={l.on || undefined}
                 data-chip={l.chip || undefined}
                 style={{ "--x": l.x, "--y": l.y } as React.CSSProperties}
               >
@@ -102,6 +126,11 @@ export function Stage() {
             style={{ "--len": b.len, "--c": COLORS[b.color], ...brickVars(POSES[0][b.id]) } as React.CSSProperties}
           >
             <Studs len={b.len} />
+          </div>
+        ))}
+        {FORMATIONS.map((f, i) => (
+          <div key={f.id} data-demo={i}>
+            {DEMOS[f.id].actors?.map((a) => <ActorView key={a.id} {...a} />)}
           </div>
         ))}
       </div>

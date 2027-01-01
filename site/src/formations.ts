@@ -17,7 +17,8 @@ export const COLORS = {
 export type Color = keyof typeof COLORS;
 
 export type Placement = { x: number; y: number; len: number; color: Color; ghost: boolean };
-export type Label = { x: number; y: number; text: string; chip?: boolean };
+// `on` is a label printed on a brick rather than beside it
+export type Label = { x: number; y: number; text: string; chip?: boolean; on?: boolean };
 export type Wire = { from: [number, number]; to: [number, number]; refused?: boolean };
 export type Formation = { id: string; rows: Record<number, string>; labels?: Label[]; wires?: Wire[] };
 
@@ -44,6 +45,9 @@ export function parseRows(rows: Record<number, string>): Placement[] {
   }
   return out;
 }
+
+/** Higher rows stack in front, so a brick hides the studs of the one under it. */
+export const stackOrder = (y: number) => 20 - Math.round(y);
 
 const keyOf = (len: number, color: Color) => `${color}${len}`;
 
@@ -104,6 +108,31 @@ const LOGO: Formation = {
 
 export const FORMATIONS: Formation[] = [
   LOGO,
+  {
+    id: "make",
+    rows: {
+      2: "_0.5 W6 _1.5 R4 Y4 B3",
+      3: "_8 W4 G2 W2 W3",
+      4: "_0.5 R4 _3.5 W4 Y2 W2 W3",
+      5: "_0.5 Y4 _3.5 W4 G2 W2 W3",
+      6: "_0.5 B3 _4.5 W4 Y2 W2 W3",
+      8: "_0.5 G5 _2.5 M2",
+    },
+    labels: [
+      { x: 0.5, y: 1, text: "Keep track of" },
+      { x: 0.5, y: 2, text: "Stories", on: true },
+      { x: 0.5, y: 3, text: "Write down" },
+      { x: 0.5, y: 4, text: "Headline", on: true },
+      { x: 0.5, y: 5, text: "Status", on: true },
+      { x: 0.5, y: 6, text: "Deadline", on: true },
+      { x: 0.5, y: 8, text: "Make my app", on: true },
+      { x: 8, y: 1, text: "Stories" },
+      { x: 8, y: 2, text: "Headline", on: true },
+      { x: 12, y: 2, text: "Status", on: true },
+      { x: 16, y: 2, text: "Deadline", on: true },
+      { x: 10.3, y: 8, text: "4 stories" },
+    ],
+  },
   {
     id: "research",
     rows: {
@@ -228,11 +257,12 @@ export const POSES = assignPoses(FORMATIONS, BRICKS);
 export type Look = { side: 0 | 0.5 | 1; lift: 0 | 1; bg: string };
 export const LOOKS: Look[] = [
   { side: 1, lift: 0, bg: "#ebf2fc" }, // logo
-  { side: 0, lift: 0, bg: "#fdf6e3" }, // research
-  { side: 1, lift: 0, bg: "#fcefea" }, // apps
+  { side: 0, lift: 0, bg: "#eef7e6" }, // make
+  { side: 1, lift: 0, bg: "#fdf6e3" }, // research
+  { side: 0, lift: 0, bg: "#fcefea" }, // apps
   { side: 0.5, lift: 1, bg: "#eaf5ef" }, // compose
-  { side: 0, lift: 0, bg: "#e9f4f8" }, // assistant
-  { side: 1, lift: 0, bg: "#fcf2e6" }, // history
+  { side: 1, lift: 0, bg: "#e9f4f8" }, // assistant
+  { side: 0, lift: 0, bg: "#fcf2e6" }, // history
   { side: 0.5, lift: 1, bg: "#eff5e9" }, // local
   { side: 0, lift: 0, bg: "#ebf2fc" }, // waitlist
 ];

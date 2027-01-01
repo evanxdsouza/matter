@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BRICKS, COLS, FORMATIONS, POSES, parseRows } from "./formations";
+import { onWire } from "./demos";
+import { BRICKS, COLS, FORMATIONS, LOOKS, POSES, parseRows } from "./formations";
 
 describe("stage formations", () => {
   it("never puts two bricks on the same stud", () => {
@@ -26,6 +27,17 @@ describe("stage formations", () => {
     const logo = new Set(POSES[0].flatMap((p, id) => (p.hidden ? [] : [id])));
     const reused = POSES[1].filter((p, id) => !p.hidden && logo.has(id));
     expect(reused.length).toBeGreaterThan(5);
+  });
+
+  it("has a side and a colour for every picture", () => {
+    expect(LOOKS).toHaveLength(FORMATIONS.length);
+  });
+
+  it("starts and ends a demo record on the blocks its wire joins", () => {
+    for (const w of FORMATIONS.flatMap((f) => f.wires ?? [])) {
+      expect(onWire(w, 0)).toEqual(w.from);
+      expect(onWire(w, 1)).toEqual(w.to);
+    }
   });
 
   it("rejects a row that runs off the stage", () => {

@@ -103,16 +103,28 @@
   inset: 0;
 }
 
+/* The picture's words sit over its bricks, and the demo's cast over both until a brick lands. */
+.picture-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+}
+
+/* --x, --y and --r belong to the scroll; --dy, --r2 and --s are the demo's. */
 .brick {
   --x: 0;
   --y: 0;
+  --dy: 0;
+  --r2: 0;
+  --s: 1;
   position: absolute;
   left: 0;
   top: 0;
   width: calc(var(--len) * var(--u));
   height: var(--h);
-  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
-  rotate: calc(var(--r, 0) * 1deg);
+  translate: calc(var(--x) * var(--u)) calc((var(--y) + var(--dy)) * var(--h));
+  rotate: calc((var(--r, 0) + var(--r2)) * 1deg);
+  scale: var(--s);
   background: var(--c);
   border-radius: calc(var(--u) * 0.08);
   box-shadow:
@@ -146,6 +158,8 @@
 }
 
 .stage-label {
+  --r2: 0;
+  --clip: 0;
   position: absolute;
   left: 0;
   top: 0;
@@ -158,6 +172,30 @@
   line-height: 1;
   white-space: nowrap;
   color: var(--color-muted);
+  rotate: calc(var(--r2) * 1deg);
+}
+.stage-label[data-on] {
+  padding-inline: calc(var(--u) * 0.35);
+  color: var(--color-ink);
+}
+.actor {
+  z-index: 40;
+  opacity: 0;
+}
+.actor.stage-label {
+  z-index: 41;
+  clip-path: inset(-1rem calc(var(--clip) * 1%) -1rem -1rem);
+}
+.pointer {
+  --s: 1;
+  z-index: 42;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--u) * 1.05);
+  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
+  scale: var(--s);
+  transform-origin: 10% 10%;
 }
 .stage-label[data-chip] {
   height: calc(var(--h) * 0.9);
