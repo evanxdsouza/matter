@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/no-eval.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "tauri": "tauri"
   },
   "dependencies": {

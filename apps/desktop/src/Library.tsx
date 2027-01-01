@@ -3,6 +3,7 @@ import type { Graph } from "@matter/protocol";
 import { blankGraph, createAppFromGraph, graphFromTemplate, newAppId, type AppSummary, type Template } from "./apps";
 import { packages } from "./builtins";
 import { Cover, tint } from "./bricks";
+import { useEdition } from "./edition";
 import { Icon } from "./icons";
 import { Maker } from "./Maker";
 import { STARTERS, type Starter } from "./simple";
@@ -15,8 +16,8 @@ type Props = {
   apps: AppSummary[];
   templates: Template[];
   note?: string;
-  /** `way` is where the new app opens: on its blocks, or with the assistant beside it. */
-  onOpen: (appId: string, way?: "blocks" | "describe") => void;
+  /** `way` is where the new app opens: on its blocks, or the way the edition wants it. */
+  onOpen: (appId: string, way?: "blocks" | "edition") => void;
   onWorkshop: () => void;
   onChanged: (note?: string) => Promise<void>;
 };
@@ -87,6 +88,7 @@ const STUDS = ["--blue", "--green", "--yellow", "--red", "--sky"];
 
 export const Library = ({ person, onRename, apps, templates, note, onOpen, onWorkshop, onChanged }: Props) => {
   const graphs = useGraphs(apps);
+  const ours = useEdition().start;
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [making, setMaking] = useState<Starter | null>(null);
@@ -107,7 +109,7 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
   };
 
   // The host asks natively for any access the new app's blocks declare; a blank app asks for none.
-  const create = (fallbackName: string, template?: Template, way?: "blocks" | "describe", answer?: string) =>
+  const create = (fallbackName: string, template?: Template, way?: "blocks" | "edition", answer?: string) =>
     run(async () => {
       const id = newAppId();
       const graph = template ? graphFromTemplate(template, id) : blankGraph(id);
@@ -149,7 +151,7 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
       <header data-tauri-drag-region>
         <p className="brand">matter.</p>
         {apps.length ? <Greeting person={person} onRename={onRename} /> : <h1>{person ? `Let's make your first app, ${person}` : "Let's make your first app"}</h1>}
-        {apps.length === 0 && <p className="lede">Start from nothing, from blocks, from one of the apps below, or just say what you want.</p>}
+        {apps.length === 0 && <p className="lede">Start from nothing, from blocks{ours ? `, from one of the apps below, ${ours.lede}` : ", or from one of the apps below"}.</p>}
       </header>
       {note && <p className="message" role="status">{note}</p>}
       {error && <p className="message error" role="alert">{error}</p>}
@@ -200,7 +202,7 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
         <ul className="ways">
           <li><button onClick={() => create("Untitled app")} disabled={busy}><Icon name="workspace" /><strong>Blank app</strong><span className="muted small">An empty baseplate. No data, no setup.</span></button></li>
           <li><button onClick={() => create("Untitled app", undefined, "blocks")} disabled={busy}><Icon name="compose" /><strong>Put blocks together</strong><span className="muted small">Pick blocks and components, and wire them up.</span></button></li>
-          <li><button onClick={() => create("Untitled app", undefined, "describe")} disabled={busy}><Icon name="assistant" /><strong>Describe it</strong><span className="muted small">The assistant suggests, you approve. Needs your own API key.</span></button></li>
+          {ours && <li><button onClick={() => create("Untitled app", undefined, "edition")} disabled={busy}>{ours.icon}<strong>{ours.title}</strong><span className="muted small">{ours.hint}</span></button></li>}
           <li><button onClick={onWorkshop} disabled={busy}><Icon name="catalogue" /><strong>Make a block</strong><span className="muted small">Open the workshop and make one your apps can share.</span></button></li>
         </ul>
         <h2>Start from one of these</h2>

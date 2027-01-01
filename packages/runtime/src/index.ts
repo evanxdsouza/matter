@@ -1,7 +1,6 @@
 export * from "./patch.js";
 export * from "./store.js";
 export * from "./commit.js";
-export * from "./propose.js";
 export * from "./access.js";
 export * from "./session.js";
 export * from "./library.js";
@@ -12,4 +11,3 @@ export * from "./testing.js";
 export * from "./bundle.js";
 export * from "./extract.js";
 export { asText } from "./general.js";
-export * from "./evolution/index.js";

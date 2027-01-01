@@ -2,7 +2,7 @@
 //! and keeps a history that can be taken back without touching anybody's records.
 
 use crate::db::{self, NewRevision, Result};
-use crate::evolution::{self, apply, check, Change, Staged};
+use crate::changes::{self, apply, check, Change, Staged};
 use crate::{components, packages};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -78,7 +78,7 @@ fn applying_saves_packages_version_access_lists_and_history_together() {
     let grants: Vec<String> = db::grants(&c, "a").unwrap().into_iter().collect();
     assert_eq!(grants, ["@scope:x/load:net.fetch=matter.fetch@1.0.0>https://example.com", "x/load:net.fetch"]);
     assert_eq!(db::list_collections(&c, "a").unwrap().len(), 1);
-    let past = evolution::history(&c, "a").unwrap();
+    let past = changes::history(&c, "a").unwrap();
     assert_eq!((past.len(), past[0].before_id.as_str(), past[0].after_id == made.id, past[0].undone), (1, "r1", true, false));
     assert_eq!((&past[0].doc["request"], &past[0].doc["tests"][0]["ok"], &past[0].doc["lists"]), (&json!("please"), &json!(true), &json!(["Entries"])));
 }
@@ -161,7 +161,7 @@ fn a_new_version_leaves_the_old_one_and_other_apps_alone() {
     db::commit_revision(&mut c, &NewRevision { id: "b1".into(), app_id: "b".into(), parent_id: None, graph: other, author: "user".into(), reason: "t".into() }, None, &[], &BTreeSet::new()).unwrap();
     let up = adding(&c, "x", "my.code@1.1.0", vec![code("my.code", "1.1.0")]);
     let report = check(&c, &up, say).unwrap();
-    assert_eq!(report.also_used, [evolution::AlsoUsed { package: "my.code@1.0.0".into(), app: "b".into() }]);
+    assert_eq!(report.also_used, [changes::AlsoUsed { package: "my.code@1.0.0".into(), app: "b".into() }]);
     go(&c, &up).unwrap();
     assert_eq!(db::head(&c, "b").unwrap().unwrap().graph["instances"]["x"]["package"], "my.code@1.0.0");
     assert!(packages::manifest(&c, "my.code@1.0.0").unwrap().is_some());
@@ -177,7 +177,7 @@ fn undoing_is_a_new_version_that_keeps_records_and_gives_access_back() {
     db::create_collection(&c, "a", "notes", "Notes", "matter.note@1.0.0").unwrap();
     db::insert_record(&mut c, "a", "a", "notes", None, &json!({ "content": "keep me" })).unwrap();
 
-    let past = evolution::history(&c, "a").unwrap();
+    let past = changes::history(&c, "a").unwrap();
     let first = db::get_revision(&c, &past[0].before_id).unwrap().unwrap();
     let head = db::head(&c, "a").unwrap().unwrap();
     let mut graph = first.graph.clone();
@@ -188,7 +188,7 @@ fn undoing_is_a_new_version_that_keeps_records_and_gives_access_back() {
     assert!(db::grants(&c, "a").unwrap().is_empty(), "what it no longer needs, it no longer has");
     assert_eq!(db::count_records(&c).unwrap(), 1);
     assert!(packages::manifest(&c, "my.loader@1.0.0").unwrap().is_some(), "other versions may still name it");
-    let past = evolution::history(&c, "a").unwrap();
+    let past = changes::history(&c, "a").unwrap();
     assert_eq!((past.len(), past[1].undone, past[0].undoes.as_ref()), (2, true, Some(&past[1].id)));
 
     let head = db::head(&c, "a").unwrap().unwrap();
@@ -198,7 +198,7 @@ fn undoing_is_a_new_version_that_keeps_records_and_gives_access_back() {
     assert!(check(&c, &again, say).unwrap_err().to_string().contains("undone already"));
 
     db::delete_app(&mut c, "a").unwrap();
-    assert!(evolution::history(&c, "a").unwrap().is_empty());
+    assert!(changes::history(&c, "a").unwrap().is_empty());
 }
 
 #[test]

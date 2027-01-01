@@ -1,1 +1,13 @@
-{"name":"@matter/runtime","version":"0.1.0","type":"module","main":"src/index.ts","dependencies":{"@cfworker/json-schema":"^4.5.0","@jitl/quickjs-singlefile-mjs-release-sync":"^0.32.0","@matter/protocol":"0.1.0","quickjs-emscripten-core":"^0.32.0"}}
+{
+  "name": "@matter/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@cfworker/json-schema": "^4.5.0",
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
+    "@matter/protocol": "0.1.0",
+    "quickjs-emscripten-core": "^0.32.0"
+  }
+}

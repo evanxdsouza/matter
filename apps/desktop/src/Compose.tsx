@@ -22,6 +22,7 @@ import { fieldLabel } from "./data/fields";
 import { REGIONS } from "./layout";
 import { Brick, tint, tintOf } from "./bricks";
 import { autoLayout, defaultConfig, draftOf, freshId, prepareProposal, saveDraft, versionsOf } from "./draft";
+import { useEdition, works } from "./edition";
 import { Extract } from "./studio/Extract";
 
 // `carries`: each port's effective contract in this draft, e.g. a generic record port narrowed to assignments.
@@ -238,11 +239,12 @@ export const Compose = ({ head, session, onSaved, inside }: Props) => {
   const yesNoOutputs = Object.entries(draft.graph.instances).flatMap(([id, inst]) =>
     Object.entries(packages.get(inst.package)?.ports.outputs ?? {}).filter(([, p]) => p.type === "value" && p.schema === "matter.boolean@1").map(([port]) => `${id}.${port}`),
   );
+  const edition = useEdition();
   const newest = useMemo(() => {
     const byId = new Map<string, Manifest>();
     for (const m of packages.values()) byId.set(m.id, m); // the index lists versions oldest first
-    return [...byId.values()];
-  }, []);
+    return [...byId.values()].filter((m) => works(edition, m));
+  }, [edition]);
   const found = newest.filter((m) => !query || `${m.title} ${m.description ?? ""} ${m.id}`.toLowerCase().includes(query.toLowerCase()));
   // Blocks with an input that takes one of the selected block's outputs, and the first such link.
   const fits = (m: Manifest): PatchOp | undefined => {

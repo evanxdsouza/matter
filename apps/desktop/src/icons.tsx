@@ -5,7 +5,6 @@ const PATHS = {
   compose: "M3 9h18v11H3zM6 9V5h4v4M14 9V5h4v4",
   history: "M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3 9M3 4v5h5M12 7.5V12l3 2",
   catalogue: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4.3 7.6L12 12l7.7-4.4M12 12v9",
-  assistant: "M12 3l1.9 5.6a2.4 2.4 0 0 0 1.5 1.5L21 12l-5.6 1.9a2.4 2.4 0 0 0-1.5 1.5L12 21l-1.9-5.6a2.4 2.4 0 0 0-1.5-1.5L3 12l5.6-1.9a2.4 2.4 0 0 0 1.5-1.5z",
   export: "M12 15V3M7.5 7.5L12 3l4.5 4.5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
   backup: "M3 4h18v4H3zM5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4",
   back: "M19 12H5M11 6l-6 6 6 6",
@@ -15,10 +14,8 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   previous: "M15 5l-7 7 7 7",
   next: "M9 5l7 7-7 7",
-  evolve: "M5 19c8 0 14-5 14-14-9 0-14 5-14 14zM5 19l7-7M4 9V4M1.5 6.5h5",
   check: "M5 12.5l4.5 4.5L19 7.5",
 };
 
-export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
-  <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={PATHS[name]} /></svg>
-);
+export const Glyph = ({ d }: { d: string }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={d} /></svg>;
+export const Icon = ({ name }: { name: keyof typeof PATHS }) => <Glyph d={PATHS[name]} />;

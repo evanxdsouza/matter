@@ -165,7 +165,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(crate::packages::SCHEMA)?;
     conn.execute_batch(crate::schemas::SCHEMA)?;
     conn.execute_batch(crate::components::SCHEMA)?;
-    conn.execute_batch(crate::evolution::SCHEMA)?;
+    conn.execute_batch(crate::changes::SCHEMA)?;
     own_collections_by_app(conn)?;
     conn.execute_batch("CREATE INDEX IF NOT EXISTS records_by_collection ON records(workspace_id, app_id, collection_id, created_at);")?;
     conn.execute(

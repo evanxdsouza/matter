@@ -15,7 +15,7 @@ const crm = apps.crm as unknown as Fixture;
 // Only the generic library is installed: nothing here knows about assignments or contacts.
 const packages: ReadonlyMap<string, Manifest> = library;
 
-/** Saves `ops` on top of the head the way Compose and the assistant do: preview, ask for the new grants, commit. */
+/** Saves `ops` on top of the head the way Compose does: preview, ask for the new grants, commit. */
 const save = async (store: MemoryRevisionStore, appId: string, ops: PatchOp[]) => {
   const head = (await store.head(appId))!;
   const base = { proposalId: crypto.randomUUID(), appId, baseRevision: head.graph.revision, reason: "test", ops };

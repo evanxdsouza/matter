@@ -61,4 +61,4 @@ Run it headless: `packages/runtime/test/kit.ts` gives you a graph builder and `s
 
 A declarative entry (`{ "type": "declarative", "view": "table:title,date" }`) resolves to the implementation `declarative:<view kind>`, the same lookup as `builtin:<handler>`. Since Phase 11 `declarative:table` loads its collection in the session and publishes `records` when the manifest declares that output; its view draws what the session holds.
 
-`table` is the only v1 declarative view and no more are planned: a v2 component's `ui` does that job ([ADR 015](../adr/015-blocks-and-clay.md)).
+`table` is the only v1 declarative view and no more are planned: a v2 component's `ui` does that job ([ADR 015](../adr/README.md)).

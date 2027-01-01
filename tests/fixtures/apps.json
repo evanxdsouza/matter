@@ -1,5 +1,5 @@
 {
-  "note": "Acceptance A and B (PHASES.md, Phase 10): two unrelated apps built from the same generic blocks. Used by tests/acceptance.test.ts and src-tauri/src/phase10.rs.",
+  "note": "Acceptance A and B (Phase 10): two unrelated apps built from the same generic blocks. Used by tests/acceptance.test.ts and src-tauri/src/phase10.rs.",
   "planner": {
     "schema": {
       "apiVersion": "matter/schema/v1",

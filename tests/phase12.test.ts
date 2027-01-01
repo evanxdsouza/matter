@@ -1,6 +1,5 @@
 // The phase 12 acceptance apps, run from the templates people get. The host here is a fake with the
-// real one's grant rules; what only the real host can prove is in src-tauri's tests and
-// docs/phase12/NATIVE.md.
+// real one's grant rules; what only the real host can prove is in src-tauri's tests.
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { packageRef, validateGraph, validatePackage, type Graph, type Manifest } from "@matter/protocol";

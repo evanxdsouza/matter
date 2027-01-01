@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { troubles, type Revision, type Trouble } from "@matter/runtime";
+import type { Revision } from "@matter/runtime";
 import { appLibrary, createBackup, dataHost, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
 import { openApp, startApp, type AppSummary, type Template } from "./apps";
 import { Library } from "./Library";
@@ -11,10 +11,9 @@ import { usesData } from "./apps";
 import { Workshop } from "./studio/Workshop";
 import { Change } from "./Change";
 import { Compose } from "./Compose";
-import { Evolve, EvolveTab, type Running } from "./Evolve";
+import { community, EditionProvider, useEdition, type Edition } from "./edition";
 import { History } from "./History";
 import { DataManager } from "./data/DataManager";
-import { Assistant } from "./Assistant";
 import { Cover } from "./bricks";
 import { Icon } from "./icons";
 import { Tour, STEPS, type Mode } from "./Tour";
@@ -26,7 +25,7 @@ type Boot =
   | { state: "library"; apps: AppSummary[]; note?: string }
   | { state: "workshop" }
   | { state: "broken"; error: string }
-  | { state: "ready"; app: AppSummary; revision: Revision; way?: "blocks" | "describe" };
+  | { state: "ready"; app: AppSummary; revision: Revision; way?: "blocks" | "edition" };
 
 const LAST_APP = "matter.lastApp";
 const PROFILE = "matter.profile";
@@ -35,8 +34,12 @@ const TOUR_DUE = "matter.tourDue";
 
 const savedProfile = (): Profile | null => JSON.parse(localStorage.getItem(PROFILE) ?? "null");
 
+export const App = ({ templates, edition = community }: { templates: Template[]; edition?: Edition }) => (
+  <EditionProvider value={edition}><Shell templates={templates} /></EditionProvider>
+);
+
 // Matter's shell knows apps, not any particular app: templates arrive as data from main.tsx.
-export const App = ({ templates }: { templates: Template[] }) => {
+const Shell = ({ templates }: { templates: Template[] }) => {
   const [boot, setBoot] = useState<Boot>({ state: "loading" });
   const [profile, setProfile] = useState(savedProfile);
   const saveProfile = (p: Profile) => {
@@ -48,7 +51,7 @@ export const App = ({ templates }: { templates: Template[] }) => {
     setBoot({ state: "library", apps: await appLibrary.list(), note });
   }, []);
 
-  const open = useCallback(async (appId: string, way?: "blocks" | "describe") => {
+  const open = useCallback(async (appId: string, way?: "blocks" | "edition") => {
     setBoot({ state: "loading" });
     try {
       const opened = await openApp(revisionStore, packages, appId);
@@ -142,7 +145,7 @@ export const App = ({ templates }: { templates: Template[] }) => {
   );
 };
 
-type WorkspaceProps = { name: string; revision: Revision; way?: "blocks" | "describe"; onChanged: (r: Revision) => void; onLibrary: () => void };
+type WorkspaceProps = { name: string; revision: Revision; way?: "blocks" | "edition"; onChanged: (r: Revision) => void; onLibrary: () => void };
 
 const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps) => {
   const { graph } = revision;
@@ -150,26 +153,8 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
   const session = live && "session" in live ? live.session : null;
   const [mode, setMode] = useState<Mode>(way === "blocks" ? "compose" : "app");
   const [list, setList] = useState("");
-  const [helping, setHelping] = useState(way === "describe");
   // Data is for apps that keep some: one whose blocks use lists, or that has a list already.
   const [lists, setLists] = useState(0);
-  // Held here, so a change keeps being worked on while the person goes back to using the app.
-  const [running, setRunning] = useState<Running | null>(null);
-  const at = useRef(running);
-  at.current = running;
-  useEffect(() => () => at.current?.evolution.cancel(), []);
-  useEffect(() => at.current?.evolution.moved(revision.id), [revision.id]);
-  // Parts that are failing, by code, looked at only in this app and only here. It starts nothing.
-  const [trouble, setTrouble] = useState<Trouble[]>([]);
-  useEffect(() => {
-    setTrouble([]);
-    if (!session) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = session.watch("*", () => {
-      timer ??= setTimeout(() => ((timer = undefined), setTrouble(troubles(session.diagnostics()))), 1000);
-    });
-    return () => (stop(), clearTimeout(timer));
-  }, [session]);
   useEffect(() => {
     let gone = false;
     dataHost(graph.appId).collections().then((c) => !gone && setLists(c.length), (e) => !gone && setStatus({ text: errorText(e), failed: true }));
@@ -215,20 +200,16 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
     setMode("app");
     setStatus({ text: "Saved. The version before is in History." });
   };
-  const evolved = (r: Revision) => {
-    setRunning(null);
-    onChanged(r);
-    // Someone who went off to do something else meanwhile stays where they are.
-    setMode((m) => (m === "evolve" ? "app" : m));
-    setStatus({ text: "Saved. If it isn't what you wanted, undo it in History." });
-  };
+  const { tab: theirTab, tool, page, aside } = useEdition().useWorkspace({
+    name, head: revision, session, mode, started: way === "edition", go: setMode, say: (text) => setStatus({ text }), changed: onChanged, saved,
+  });
 
   const tab = (m: Mode, label: string, icon: ComponentProps<typeof Icon>["name"]) => (
     <button className="tab" data-mode={m} aria-current={mode === m || (m === "change" && mode === "compose") ? "page" : undefined} onClick={() => setMode(m)}><Icon name={icon} />{label}</button>
   );
 
   return (
-    <div className={`shell${helping ? " with-assistant" : ""}`} data-tour={tour ? STEPS[tour.step]!.id : undefined}>
+    <div className={`shell${aside ? " with-aside" : ""}`} data-tour={tour ? STEPS[tour.step]!.id : undefined}>
       <nav className="rail" aria-label="Workspace" data-tauri-drag-region>
         <button className="tab app-switch" onClick={onLibrary}><Icon name="back" />All apps</button>
         <div className="app-id">
@@ -241,13 +222,13 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
         <div className="tabs">
           {tab("app", "Workspace", "workspace")}
           {(lists > 0 || mode === "data" || usesData(graph, packages)) && tab("data", "Data", "data")}
-          <EvolveTab running={running} current={mode === "evolve"} onOpen={() => setMode("evolve")} />
+          {theirTab}
           {tab("change", "Change", "compose")}
           {tab("history", "History", "history")}
           {tab("catalogue", "Catalogue", "catalogue")}
         </div>
         <div className="tabs">
-          <button className="tab" aria-pressed={helping} onClick={() => setHelping((h) => !h)}><Icon name="assistant" />Assistant</button>
+          {tool}
           <button className="tab" onClick={() => (setMode("app"), setTour(startTour()))}><Icon name="tutorial" />Tutorial</button>
         </div>
         <div className="rail-foot">
@@ -265,8 +246,8 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
         <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus({ text: "Saved." }); }} onShow={(id) => { setList(id); setMode("change"); }} />
       ) : mode === "change" ? (
         <Change head={revision} list={list} onSaved={saved} onAdvanced={() => setMode("compose")} onData={() => setMode("data")} />
-      ) : mode === "evolve" ? (
-        <Evolve name={name} head={revision} running={running} trouble={trouble} onRunning={setRunning} onSaved={evolved} />
+      ) : mode === "edition" ? (
+        page
       ) : mode === "compose" ? (
         <Compose head={revision} session={session} onSaved={saved} />
       ) : mode === "catalogue" ? (
@@ -301,7 +282,7 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
           }}
         />
       )}
-      {helping && <Assistant head={revision} onSaved={saved} onClose={() => setHelping(false)} />}
+      {aside}
     </div>
   );
 };

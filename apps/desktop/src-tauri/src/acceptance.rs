@@ -1,4 +1,4 @@
-//! Phase 9 acceptance (tests A–G in PHASES.md), against the host functions the commands call.
+//! Phase 9 acceptance (tests A–G), against the host functions the commands call.
 //! Two unrelated data models below exist only as schema documents: no code knows them.
 
 use crate::db::tests::commit_app;

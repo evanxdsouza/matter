@@ -6,7 +6,7 @@ What a person types, ticks and picks, and how it becomes a record. Code: `packag
 
 Interaction state is what a person has entered but nobody has saved: an input's text, a form's draft, a table's picked row, the page a list is on, whether a panel is folded.
 
-- It lives in the session, per block. It's never written to the store, never sent to the assistant, never part of a revision. Quit, switch apps or save a new revision and it starts again from the block's settings.
+- It lives in the session, per block. It's never written to the store, never sent anywhere, never part of a revision. Quit, switch apps or save a new revision and it starts again from the block's settings.
 - A block publishes it on its ports like anything else, so it's validated and visible in diagnostics ("a number", "ready"), never as contents.
 - Sensitive entries stay that way: nothing auto-saves. A value reaches a collection only through a write block a person set off.
 

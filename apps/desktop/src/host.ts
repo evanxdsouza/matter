@@ -1,9 +1,8 @@
 // Typed wrappers over the host's commands. This file is the renderer's only door to data.
-import type { Turn } from "./agent";
 import type { InstalledPackage } from "./builtins";
 import type { AppSummary } from "./apps";
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { RevisionConflict, type Bundle, type EvolutionHost, type HostReport, type ModelReply, type Outcome, type Revision, type RevisionStore, type Step } from "@matter/runtime";
+import { invoke } from "@tauri-apps/api/core";
+import { RevisionConflict, type Bundle, type Revision, type RevisionStore } from "@matter/runtime";
 import type { SchemaDefinition } from "@matter/protocol";
 import type { Draft } from "./studio/draft";
 
@@ -57,21 +56,6 @@ export const appLibrary = {
 export const createBackup = () => invoke<BackupReport>("backup_create");
 export const revisionHistory = (appId: string) => invoke<Revision[]>("revision_history", { appId });
 export type ExportReport = { path: string; records: number; assets: number };
-export type ModelStatus = { connected: boolean; provider: "anthropic" | "compatible"; model: string; endpoint: string | null; models: string[] };
-export const modelHost = {
-  status: () => invoke<ModelStatus>("model_status"),
-  // A new address is confirmed natively. An empty key keeps the one already given for that address.
-  connect: (ask: { provider: ModelStatus["provider"]; model?: string; endpoint?: string; key?: string }) => invoke<ModelStatus>("model_connect", { ask }),
-  forget: () => invoke<void>("model_forget"),
-};
-export const assistant = {
-  /** `onText` hears the words as they come; the reply is what counts. */
-  step: (messages: Turn[], onText: (text: string) => void) => {
-    const channel = new Channel<string>();
-    channel.onmessage = onText;
-    return invoke<ModelReply>("assistant_step", { messages, onText: channel });
-  },
-};
 /** Runs a host call that `signal` can stop. */
 export const cancelling = async <T>(signal: AbortSignal, call: (requestId: string) => Promise<T>): Promise<T> => {
   const requestId = crypto.randomUUID();
@@ -82,22 +66,6 @@ export const cancelling = async <T>(signal: AbortSignal, call: (requestId: strin
   } finally {
     signal.removeEventListener("abort", cancel);
   }
-};
-export type PastEvolution = {
-  id: string; beforeId: string; afterId: string; undoes: string | null; undone: boolean; createdAt: string;
-  request: string; summary: string; route: string; installs: string[]; access: string[]; drops: string[]; tests: Outcome[]; lists: string[]; schemas: string[];
-};
-const step: Step = (messages, { signal, onText }) =>
-  cancelling(signal, (requestId) => {
-    const channel = new Channel<string>();
-    channel.onmessage = onText;
-    return invoke<ModelReply>("evolution_step", { messages, requestId, onText: channel });
-  });
-export const evolutionHost: EvolutionHost & { step: Step; history: (appId: string) => Promise<PastEvolution[]> } = {
-  step,
-  check: (change) => invoke<HostReport>("evolution_check", { change }),
-  apply: (change, seal) => invoke<Revision>("evolution_apply", { change, seal }),
-  history: (appId) => invoke<PastEvolution[]>("evolution_history", { appId }),
 };
 export const packageHost = {
   list: () => invoke<InstalledPackage[]>("packages_list"),

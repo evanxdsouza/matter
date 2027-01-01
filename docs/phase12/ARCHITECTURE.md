@@ -1,6 +1,6 @@
 # Phase 12 architecture: blocks, clay and general-purpose components
 
-Written from `66dbc1f`, before any Phase 12 code. Where the build later differed, the text was corrected and the difference is listed in [PLAN.md](PLAN.md#what-changed-while-building).
+Written from `66dbc1f`, before any Phase 12 code. Where the build later differed, the text was corrected.
 
 Matter is a platform for creating functionality, not a catalogue of it. Two ideas carry that:
 
@@ -12,8 +12,8 @@ Matter is a platform for creating functionality, not a catalogue of it. Two idea
 ```
 protocol   manifests, graphs, validation, payload contracts, record schemas, digests
 runtime    patches → proposals → revisions, grant keys, execution session, block library
-desktop    React shell: app library, workspace, Compose, Data, Catalogue, assistant
-host       Rust/Tauri: SQLite, revisions, grants, packages, records, files, model calls
+desktop    React shell: app library, workspace, Compose, Data, Catalogue
+host       Rust/Tauri: SQLite, revisions, grants, packages, records, files
 ```
 
 A graph has instances, edges and layout. One execution session per revision owns ordering, payload checks, limits and disposal. The host derives its own `@scope:` keys from the saved graph and asks natively for anything new.
@@ -51,8 +51,7 @@ The runtime underneath was never limited to records: `matter.constant → matter
 |---|---|---|
 | Core | `protocol`, `runtime`, the host's stores, grants and capability broker | yes |
 | Components | manifests v2, composites, sandbox, built-in primitives, packages | yes |
-| Studio | Compose, extraction, the component workbench, component proposals | the parts needed to make, test and install one |
-| Evolution | proposals that change an app over time | data shape only, [section 14](#14-evolution-phase-13) |
+| Studio | Compose, extraction, the component workbench | the parts needed to make, test and install one |
 | Ecosystem | marketplace, sync, accounts | no |
 
 These are responsibilities. No repository or package was split for them.
@@ -238,13 +237,9 @@ Installing makes a component available. It grants nothing; access is asked for w
 
 They run in the same session code as an app, with a host that only knows the recorded answers. No desktop app is needed. The workbench runs them before saving a version, and installing in the app runs them before the install.
 
-## 12. Assistant and inference
+## 12. What another build can add
 
-The assistant gets a third tool, `propose_component`. It returns a draft, which goes through the same validation, tests, install and permission path as a person's. Neither tool can install or save.
-
-`inference.rs` defines Matter's own request and reply types. Anthropic is the one provider behind them. Keys stay in the Keychain; no command returns one.
-
-What it can do is put blocks together and write code for the sandbox. It can't add a new kind of access: that needs a new Matter block.
+A build of Matter can add interface, and a provider for the one block that asks a model. It can't add a kind of access: that needs a new Matter block. [EXTENDING.md](../EXTENDING.md) describes the two interfaces.
 
 ## 13. Backwards compatibility
 
@@ -253,45 +248,10 @@ What it can do is put blocks together and write code for the sandbox. It can't a
 - The store moves from `user_version` 4 to 5 by adding two tables.
 - `asset.read` now also covers files picked in the same app. Picking one needs `file.pick`, which is asked for separately.
 
-## 14. Evolution (Phase 13)
-
-Defined, not built. A proposal will extend today's:
-
-```ts
-type EvolutionProposal = {
-  reason: string;
-  evidence: { source: "person" | "diagnostics"; summary: string }[]; // never record contents
-  graph?: PatchOp[];
-  components?: { manifest: Manifest; digest: string }[];  // drafts until approved
-  upgrades?: { instance: string; from: string; to: string }[];
-  schemas?: { doc: SchemaDefinition; migrate?: { collection: string; from: string } }[];
-  access: string[];                      // host-derived, shown in full
-  tests: { component: string; passed: number; failed: number }[];
-  preview: { ok: boolean; diagnostics: Diagnostic[] };
-  rollback: { revision: string; backup?: string };
-};
-```
-
-Rules it must keep: the person starts it or has asked for it; nothing privileged installs itself; access never grows without the native dialog; activity isn't watched; records aren't sent to a model unless the person sends them.
-
-## 15. Open-core boundaries
-
-Candidates only. No licence was chosen and nothing was split.
-
-| Part | Could stand alone | Depends on |
-|---|---|---|
-| `packages/protocol` | yes | `@cfworker/json-schema` |
-| `packages/runtime` | yes | protocol, QuickJS |
-| `apps/desktop` host and shell | yes | both, Tauri |
-| Hosted catalogue, sync, managed inference | don't exist | would depend on the above, never the reverse |
-
-Nothing in the open part may need a proprietary service to run.
-
-## 16. Tradeoffs
+## 14. Tradeoffs
 
 - Expanding means a component update changes grant keys, so the person is asked again. That's the safe direction.
 - A fresh interpreter per call costs about a millisecond and can't keep a large index in memory.
 - Everything inline makes packages easy to check and poor for large media.
 - Files have to be picked again after a restart. Remembering paths would need its own permission.
 - `https` only, and no proxy, means feeds behind a corporate proxy don't load.
-- One provider behind the inference interface. The seam is real, but only one side of it is proven.

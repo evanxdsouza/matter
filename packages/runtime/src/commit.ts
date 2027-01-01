@@ -1,5 +1,5 @@
-// Preview and commit of change proposals (blueprint section 20). The agent can build and
-// preview proposals; only `commitProposal` with a user approval changes the live graph.
+// Preview and commit of change proposals (blueprint section 20). Anything can build
+// and preview a proposal; only `commitProposal` with a user approval changes the live graph.
 import { digest, expandGraph, validateGraph, type Diagnostic, type Graph, type PackageIndex } from "@matter/protocol";
 import { applyPatch, type PatchOp } from "./patch.js";
 import { RevisionConflict, type Grant, type Revision, type RevisionStore } from "./store.js";

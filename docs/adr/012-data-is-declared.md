@@ -29,7 +29,7 @@ After Phase 8 the host still knew three kinds of record by name. `db::validate_v
 
 ## Phase 9.1: holes closed after review
 
-An outside review found four places where Phase 9's invariant held only if the renderer behaved. Each was reproduced before it was fixed; [PHASES.md](../../PHASES.md#what-phase-91-delivers) has the details.
+An outside review found four places where Phase 9's invariant held only if the renderer behaved. Each was reproduced before it was fixed.
 
 - **Defaults belong to the host.** "Missing fields get their defaults when a record is created" was true only for the form. `insert_record` now fills them for every caller, then validates and checks file references on the result. Updates don't re-fill: a record is replaced as sent, so a person can clear an optional field.
 - **Dependencies include requirements.** A version can't be deleted while it's the last one of a family an installed package requires, through `requires` or `collections`. No hosted resolution: the check is against what's installed here.

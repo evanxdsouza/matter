@@ -1,4 +1,4 @@
-//! Phase 9.1 regression tests (H–M in PHASES.md). Each one failed, or would have, on Phase 9:
+//! Phase 9.1 regression tests (H–M). Each one failed, or would have, on Phase 9:
 //! host-side defaults, schema dependencies, scoped grants, schema families on every path,
 //! migrations checked against what was approved, and export without research names.
 

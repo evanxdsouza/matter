@@ -1,9 +1,11 @@
 //! Trusted desktop host (blueprint section 08). The renderer gets these narrow
 //! commands and nothing else: no filesystem, no SQL, no generic bridge.
+//!
+//! This host is a whole app by itself. Another edition adds to it through `Edition` and the few
+//! public functions on `Host`; it never gets the database, the grants or the access dialog.
 
 #[cfg(test)]
 mod acceptance;
-mod assistant;
 #[cfg(test)]
 mod hardening;
 #[cfg(test)]
@@ -16,38 +18,85 @@ mod phase12;
 mod phase13;
 mod assets;
 mod broker;
-mod compatible;
+pub mod changes;
 mod components;
 mod db;
-mod evolution;
 mod export;
-mod inference;
 mod packages;
 mod recovery;
 mod research_export;
 mod schemas;
 
-use db::{HostError, NewRevision, Result};
+use db::NewRevision;
+pub use db::{HostError, Result, Revision};
 use rusqlite::Connection;
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Mutex;
-use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
+use tauri::{
+    ipc::{Invoke, Response},
+    AppHandle, Emitter, Manager, State, Wry,
+};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-struct Host {
+/// Answers `ai.generate`: the request's arguments in, the block's result out.
+pub type Generate = fn(serde_json::Value) -> Pin<Box<dyn Future<Output = Result<serde_json::Value>> + Send>>;
+
+/// What an edition of Matter brings to this host. The community edition brings nothing.
+pub struct Edition {
+    /// Commands `handler` answers. It's asked before the host, so don't reuse one of the host's names.
+    pub commands: &'static [&'static str],
+    pub handler: fn(Invoke<Wry>) -> bool,
+    pub generate: Generate,
+}
+
+impl Default for Edition {
+    fn default() -> Self {
+        Edition { commands: &[], handler: |_| false, generate: |_| Box::pin(async { Err(HostError::Inference("this edition of Matter has no model provider".into())) }) }
+    }
+}
+
+pub struct Host {
     // One serialized writer, as section 14 asks.
     conn: Mutex<Connection>,
     assets: PathBuf,
     backups: PathBuf,
     handles: broker::Handles,
     running: broker::Running,
+    generate: Generate,
 }
 
 impl Host {
     fn db<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         let mut conn = self.conn.lock().map_err(|_| HostError::Internal("database lock poisoned".into()))?;
         f(&mut conn)
+    }
+
+    /// Runs `work` until it's done or the page cancels `id`.
+    pub async fn race<T>(&self, id: &str, work: impl Future<Output = Result<T>>) -> Result<T> {
+        self.running.race(id, work).await
+    }
+
+    /// What a change would really do, worked out here and then undone. Nothing is saved.
+    pub fn check_change(&self, change: &changes::Change) -> Result<changes::Report> {
+        self.db(|c| changes::check(c, change, describe))
+    }
+
+    /// Saves the change `seal` names, whole. New access is asked for natively, in the host's own words,
+    /// and everything is worked out again after the answer.
+    pub fn apply_change(&self, app: &AppHandle, change: &changes::Change, seal: &str) -> Result<Revision> {
+        let (report, name) = self.db(|c| {
+            let name = db::list_apps(c)?.into_iter().find(|a| a.id == change.app_id).map_or("This app".to_owned(), |a| a.name);
+            Ok((changes::recheck(c, change, seal, describe)?, name))
+        })?;
+        let approved = confirm_access(app, &name, report.pending, &report.access.iter().map(|l| format!("• {l}")).collect::<Vec<_>>())?;
+        self.db(|c| after_commit(changes::apply(c, change, seal, &approved, describe), || changed_all(app)))
+    }
+
+    pub fn past_changes(&self, app_id: &str) -> Result<Vec<changes::Past>> {
+        self.db(|c| changes::history(c, app_id))
     }
 }
 
@@ -154,63 +203,6 @@ async fn workspace_export(app: AppHandle, host: State<'_, Host>, app_id: String)
 }
 
 #[tauri::command]
-async fn model_status() -> Result<inference::Status> {
-    inference::status()
-}
-
-/// A new address is put to the person natively, so the page can't point a key somewhere by itself.
-#[tauri::command]
-async fn model_connect(app: AppHandle, ask: inference::Connect) -> Result<inference::Status> {
-    inference::connect(&ask, |address| {
-        app.dialog()
-            .message(format!("Matter will send your key, and whatever you ask the model, to:\n\n{address}\n\nOnly allow an address you trust."))
-            .title("Use this model server?")
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom("Use it".into(), "Cancel".into()))
-            .blocking_show()
-    })
-}
-
-#[tauri::command]
-async fn model_forget() -> Result<()> {
-    inference::forget()
-}
-
-#[tauri::command]
-async fn assistant_step(messages: Vec<serde_json::Value>, on_text: tauri::ipc::Channel<String>) -> Result<inference::Reply> {
-    // Words as they arrive are a nicety; the reply that counts is the one returned.
-    assistant::step(messages, |text| drop(on_text.send(text.to_owned()))).await
-}
-
-#[tauri::command]
-async fn evolution_step(host: State<'_, Host>, messages: Vec<serde_json::Value>, request_id: String, on_text: tauri::ipc::Channel<String>) -> Result<inference::Reply> {
-    host.running.race(&request_id, evolution::step(messages, |text| drop(on_text.send(text.to_owned())))).await
-}
-
-/// What a change would really do, worked out here and then undone. Nothing is saved.
-#[tauri::command]
-async fn evolution_check(host: State<'_, Host>, change: evolution::Change) -> Result<evolution::Report> {
-    host.db(|c| evolution::check(c, &change, describe))
-}
-
-/// Saves the change `seal` names, whole. New access is asked for natively, in the host's own words,
-/// and everything is worked out again after the answer.
-#[tauri::command]
-async fn evolution_apply(app: AppHandle, host: State<'_, Host>, change: evolution::Change, seal: String) -> Result<db::Revision> {
-    let (report, name) = host.db(|c| {
-        let name = db::list_apps(c)?.into_iter().find(|a| a.id == change.app_id).map_or("This app".to_owned(), |a| a.name);
-        Ok((evolution::recheck(c, &change, &seal, describe)?, name))
-    })?;
-    let approved = confirm_access(&app, &name, report.pending, &report.access.iter().map(|l| format!("• {l}")).collect::<Vec<_>>())?;
-    host.db(|c| after_commit(evolution::apply(c, &change, &seal, &approved, describe), || changed_all(&app)))
-}
-
-#[tauri::command]
-async fn evolution_history(host: State<'_, Host>, app_id: String) -> Result<Vec<evolution::Past>> {
-    host.db(|c| evolution::history(c, &app_id))
-}
-
-#[tauri::command]
 async fn packages_list(host: State<'_, Host>) -> Result<Vec<packages::Installed>> {
     host.db(|c| packages::list(c))
 }
@@ -304,7 +296,7 @@ async fn capability_request(
             Ok(serde_json::json!({ "name": path.file_name().map(|n| n.to_string_lossy()) }))
         }
         "net.fetch" => host.running.race(&request_id, broker::fetch(&config, args)).await,
-        "ai.generate" => host.running.race(&request_id, inference::generate(args)).await,
+        "ai.generate" => host.running.race(&request_id, (host.generate)(args.clone())).await,
         // admit refuses anything it doesn't know; this is for an operation added there and not here.
         other => Err(HostError::Internal(format!("{other} has no handler"))),
     }
@@ -768,17 +760,66 @@ async fn backup_create(host: State<'_, Host>) -> Result<assets::BackupReport> {
     host.db(|c| assets::backup(c, &host.assets, &dest))
 }
 
-pub fn run() {
+pub fn run(context: tauri::Context<Wry>, edition: Edition) {
+    let Edition { commands, handler, generate } = edition;
+    let own: fn(Invoke<Wry>) -> bool = tauri::generate_handler![
+        apps_list,
+        app_rename,
+        app_delete,
+        health_check,
+        backups_list,
+        backup_restore,
+        revision_head,
+        revision_get,
+        revision_history,
+        packages_list,
+        package_install,
+        package_pick_file,
+        bundle_install,
+        bundle_export,
+        drafts_list,
+        draft_save,
+        draft_delete,
+        capability_request,
+        capability_cancel,
+        files_release,
+        app_create,
+        package_uninstall,
+        workspace_export,
+        grants_list,
+        revision_commit,
+        records_list,
+        records_query,
+        schemas_list,
+        schema_register,
+        schema_delete,
+        collections_list,
+        collection_create,
+        collection_rename,
+        collection_delete,
+        data_query,
+        data_create,
+        data_update,
+        data_delete,
+        migration_preview,
+        migration_apply,
+        record_create,
+        record_update,
+        record_delete,
+        sources_import,
+        asset_read,
+        backup_create,
+    ];
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             let data = app.path().app_data_dir()?;
             let assets = data.join("assets");
             let backups = data.join("backups");
             std::fs::create_dir_all(&assets)?;
             std::fs::create_dir_all(&backups)?;
             let conn = db::open(&data.join("matter.sqlite"))?;
-            app.manage(Host { conn: Mutex::new(conn), assets, backups, handles: Default::default(), running: Default::default() });
+            app.manage(Host { conn: Mutex::new(conn), assets, backups, handles: Default::default(), running: Default::default(), generate });
             // Daily safety net, off the startup path. A failure is logged, never fatal.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -790,63 +831,8 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            apps_list,
-            app_rename,
-            app_delete,
-            health_check,
-            backups_list,
-            backup_restore,
-            revision_head,
-            revision_get,
-            revision_history,
-            packages_list,
-            package_install,
-            package_pick_file,
-            bundle_install,
-            bundle_export,
-            drafts_list,
-            draft_save,
-            draft_delete,
-            capability_request,
-            capability_cancel,
-            files_release,
-            app_create,
-            package_uninstall,
-            model_status,
-            model_connect,
-            model_forget,
-            assistant_step,
-            evolution_step,
-            evolution_check,
-            evolution_apply,
-            evolution_history,
-            workspace_export,
-            grants_list,
-            revision_commit,
-            records_list,
-            records_query,
-            schemas_list,
-            schema_register,
-            schema_delete,
-            collections_list,
-            collection_create,
-            collection_rename,
-            collection_delete,
-            data_query,
-            data_create,
-            data_update,
-            data_delete,
-            migration_preview,
-            migration_apply,
-            record_create,
-            record_update,
-            record_delete,
-            sources_import,
-            asset_read,
-            backup_create,
-        ])
-        .run(tauri::generate_context!())
+        .invoke_handler(move |invoke| if commands.contains(&invoke.message.command()) { handler(invoke) } else { own(invoke) })
+        .run(context)
         .expect("error while running Matter");
 }
 

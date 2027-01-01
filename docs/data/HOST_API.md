@@ -39,7 +39,7 @@ These skip instance grants (the person is acting, not a block) but still resolve
 
 ## Sharing
 
-There's no command for it. Bindings are part of the graph, changed with the `bind` and `unbind` patch ops through the normal preview → approve → `revision_commit` path. `revision_commit` adds the `@bind:` and `@scope:` grants the graph needs (ignoring any `@` grant the page sends) and asks natively for any that are new; each line says which block and package, which collection in which app, and whether it's read-only. It also refuses a graph that points a block at an existing collection outside its package's family. The assistant's `propose_change` schema doesn't include these ops.
+There's no command for it. Bindings are part of the graph, changed with the `bind` and `unbind` patch ops through the normal preview → approve → `revision_commit` path. `revision_commit` adds the `@bind:` and `@scope:` grants the graph needs (ignoring any `@` grant the page sends) and asks natively for any that are new; each line says which block and package, which collection in which app, and whether it's read-only. It also refuses a graph that points a block at an existing collection outside its package's family.
 
 ## Updating records in Rust
 

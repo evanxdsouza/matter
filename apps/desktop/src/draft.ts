@@ -1,5 +1,5 @@
 // The editor's model: a draft is the live head plus a list of patch ops. Saving goes through
-// the same preview → approve → commit path an AI proposal will (blueprint sections 19–20).
+// the same preview → approve → commit path every change takes (blueprint sections 19–20).
 import { configDefaults, validateGraph, type Diagnostic, type Graph, type Manifest, type PackageIndex } from "@matter/protocol";
 import { applyPatch, commitProposal, previewProposal, rollback, type PatchOp, type Preview, type Proposal, type Revision, type RevisionStore } from "@matter/runtime";
 

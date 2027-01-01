@@ -4,6 +4,7 @@ import { asBundle, readBundle, runComponentTests, type Bundle, type Revision, ty
 import { errorText, packageHost } from "./host";
 import { Brick } from "./bricks";
 import { applyInstalled, manifests, packages, type InstalledPackage } from "./builtins";
+import { useEdition, works } from "./edition";
 import { installFor, shelf } from "./install";
 import { implementations, sandbox } from "./runtime";
 import { accessLines } from "./studio/draft";
@@ -15,6 +16,7 @@ const newest = [...new Map(manifests.map((m) => [m.id, m])).values()];
 type Looking = { bundle: Bundle; tests: TestResult[] };
 
 export const Catalogue = ({ head, onChanged }: { head: Revision; onChanged: () => void }) => {
+  const edition = useEdition();
   const [installed, setInstalled] = useState<InstalledPackage[] | null>(null);
   const [looking, setLooking] = useState<Looking | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export const Catalogue = ({ head, onChanged }: { head: Revision; onChanged: () =
       {status && <p className="message small" role="status">{status}</p>}
       <h3>Built in</h3>
       <ul className="revisions two-up">
-        {newest.map((m) => (
+        {newest.filter((m) => works(edition, m)).map((m) => (
           <li key={packageRef(m)}>
             <Brick of={m} />
             <div title={packageRef(m)}><strong>{m.title}</strong><p className="muted small">{m.description}</p></div>

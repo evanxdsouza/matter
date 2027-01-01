@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import { validateGraph } from "@matter/protocol";
 import { applyPatch } from "../src/patch.js";
-import { parseProposalInput } from "../src/propose.js";
 import { createWorld } from "./fake-host.js";
 import { approved, assignment, deferred, graph, lib, lib11, library, start, value } from "./kit.js";
 
@@ -78,11 +77,5 @@ describe("panels", () => {
     expect(r.ok && validateGraph(r.graph, library).diagnostics.map((d) => d.code)).toEqual(["LAYOUT_BAD_CONDITION"]);
     const gone = applyPatch(placed(), [{ op: "setPanel", instance: "msg", when: "box.value" }, { op: "removeInstance", id: "box" }]);
     expect(gone.ok && gone.graph.layout.panels).toEqual([{ instance: "msg", region: "main" }]);
-  });
-
-  it("can be changed by an assistant's proposal, in the same words", () => {
-    const parsed = parseProposalInput({ reason: "fold it", ops: [{ op: "setPanel", instance: "msg", collapsed: true }, { op: "setLayout", sizes: { right: 300 } }] });
-    expect(parsed.ok).toBe(true);
-    expect(parseProposalInput({ reason: "bad", ops: [{ op: "setLayout", sizes: { right: 9000 } }] }).ok).toBe(false);
   });
 });
