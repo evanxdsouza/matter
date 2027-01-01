@@ -2,10 +2,11 @@
 // one-hop bindings, grant + scope checks per instance, schema validation with defaults, optimistic
 // versions, and change notices sent only after a write succeeded. Nothing here is the Tauri host;
 // src-tauri's own tests cover that.
-import { applyDefaults, collectionTarget, schemaRef, validateRecord, type Dataset, type Graph, type RecordEnvelope, type SchemaDefinition } from "@matter/protocol";
+import { applyDefaults, collectionTarget, expandGraph, schemaRef, validateRecord, type Dataset, type Graph, type PackageIndex, type RecordEnvelope, type SchemaDefinition } from "@matter/protocol";
 import { hostGrants } from "../src/access.js";
 import { runQuery, type Query } from "../src/query.js";
-import type { HostAdapter } from "../src/session.js";
+import type { Sandbox } from "../src/sandbox.js";
+import { capabilityFor, type HostAdapter, type HostCall } from "../src/session.js";
 
 type Stored = { pin: string; records: Map<string, RecordEnvelope>; stamps: Map<string, { created: number; updated: number }> };
 export type Change = { owner: string; collection: string } | { all: true };
@@ -74,9 +75,17 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
     changed,
 
     /** The adapter one app's session gets. `grants` are what that app holds, host keys included. */
-    hostFor(app: () => Graph, grants: Set<string>, opts: { delay?: (op: string) => Promise<void> } = {}): HostAdapter & { grants: Set<string> } {
+    hostFor(app: () => Graph, grants: Set<string>, opts: { delay?: (op: string) => Promise<void>; packages?: PackageIndex; sandbox?: Sandbox; outside?: (call: HostCall, signal: AbortSignal) => unknown } = {}): HostAdapter & { grants: Set<string> } {
+      const opened = () => (opts.packages ? expandGraph(app(), opts.packages).graph : app());
+      const allowed = (instance: string, cap: string) => {
+        const g = opened();
+        if (!g.instances[instance]) throw { code: "GRANT_MISSING", message: `${instance} is not part of ${g.appId}` };
+        if (!grants.has(`${instance}:${cap}`)) throw { code: "GRANT_MISSING", message: `${instance}:${cap} has not been granted` };
+        if (!grants.has(hostGrants(g, [`${instance}:${cap}`])[1]!)) throw { code: "GRANT_MISSING", message: `${instance}'s access changed since it was allowed` };
+        calls.push({ app: g.appId, instance, op: cap });
+      };
       const authorize = (instance: string, cap: string, local: string) => {
-        const g = app();
+        const g = opened();
         const inst = g.instances[instance];
         if (!inst) throw { code: "GRANT_MISSING", message: `${instance} is not part of ${g.appId}` };
         if (!grants.has(`${instance}:${cap}`)) throw { code: "GRANT_MISSING", message: `${instance}:${cap} has not been granted` };
@@ -96,6 +105,14 @@ export const createWorld = (schemas: SchemaDefinition[]) => {
       return {
         grants,
         schema: (ref) => registry.get(ref),
+        sandbox: opts.sandbox,
+        async call(request, signal) {
+          allowed(request.instance, capabilityFor(request.operation));
+          const real = opened().instances[request.instance]!.package;
+          if (request.package !== real) throw { code: "GRANT_MISSING", message: `${request.instance} runs ${real}, not ${request.package}` };
+          if (!opts.outside) throw { code: "UNSUPPORTED", message: `no answer for ${request.operation}` };
+          return opts.outside(request, signal);
+        },
         async query(instance, local, q?: Query): Promise<Dataset> {
           const [owner, name] = authorize(instance, "collection.read", local);
           // Like the host: checked after the grant, and not the same thing as a missing collection.

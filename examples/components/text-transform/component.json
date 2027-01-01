@@ -1,0 +1,128 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "examples.text-transform",
+  "version": "1.0.0",
+  "title": "Text Transform",
+  "description": "Changes text in the way you pick: case, spaces, sorting, repeats, numbering.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "words": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "way": {
+        "enum": [
+          "Leave it alone",
+          "UPPER CASE",
+          "lower case",
+          "Tidy spaces",
+          "Sort lines",
+          "Remove repeated lines",
+          "Number the lines",
+          "Only lines with a number"
+        ],
+        "default": "Tidy spaces"
+      }
+    }
+  },
+  "state": {
+    "way": ""
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "input",
+        "state": "way",
+        "label": "Change the text",
+        "as": "select",
+        "options": [
+          "Leave it alone",
+          "UPPER CASE",
+          "lower case",
+          "Tidy spaces",
+          "Sort lines",
+          "Remove repeated lines",
+          "Number the lines",
+          "Only lines with a number"
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "text": "Words:",
+            "style": "muted"
+          },
+          {
+            "type": "text",
+            "from": "output:words"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "tidies by default",
+      "inputs": {
+        "text": "  a   b \n\n\n\n c "
+      },
+      "expect": {
+        "outputs": {
+          "text": "a b\n\nc",
+          "words": 3
+        }
+      }
+    },
+    {
+      "name": "sorts",
+      "config": {
+        "way": "Sort lines"
+      },
+      "inputs": {
+        "text": "pear\napple\nfig"
+      },
+      "expect": {
+        "outputs": {
+          "text": "apple\nfig\npear"
+        }
+      }
+    },
+    {
+      "name": "nothing connected is empty, not broken",
+      "expect": {
+        "outputs": {
+          "text": "",
+          "words": 0
+        }
+      }
+    }
+  ]
+}

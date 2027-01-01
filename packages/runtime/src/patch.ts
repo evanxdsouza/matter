@@ -5,9 +5,11 @@ export type PatchOp =
   | { op: "addInstance"; id: string; package: string; config?: Record<string, unknown> }
   | { op: "removeInstance"; id: string }
   | { op: "setConfig"; id: string; config: Record<string, unknown> }
+  // Phase 12: another version (or another package) in the same place, connections and panel kept.
+  | { op: "setPackage"; id: string; package: string }
   | { op: "connect"; from: string; to: string; id?: string } // "instance.port"
   | { op: "disconnect"; id: string }
-  | { op: "addPanel"; instance: string; region: Region }
+  | { op: "addPanel"; instance: string; region: Region; before?: string }
   | { op: "removePanel"; instance: string }
   // Phase 11: a panel's title, size, starting state and condition; null takes a setting away.
   | { op: "setPanel"; instance: string; title?: string | null; size?: PanelSize | null; collapsed?: boolean | null; when?: string | null }
@@ -56,6 +58,12 @@ export const applyPatch = (
         inst.config = op.config;
         break;
       }
+      case "setPackage": {
+        const inst = g.instances[op.id];
+        if (!inst) return fail(`${at}: no instance ${op.id}`);
+        inst.package = op.package;
+        break;
+      }
       case "connect": {
         const from = endpoint(op.from);
         const to = endpoint(op.to);
@@ -71,9 +79,11 @@ export const applyPatch = (
         if (g.edges.length === before) return fail(`${at}: no edge ${op.id}`);
         break;
       }
-      case "addPanel":
-        g.layout.panels.push({ instance: op.instance, region: op.region });
+      case "addPanel": {
+        const spot = op.before === undefined ? -1 : g.layout.panels.findIndex((p) => p.instance === op.before);
+        g.layout.panels.splice(spot < 0 ? g.layout.panels.length : spot, 0, { instance: op.instance, region: op.region });
         break;
+      }
       case "setPanel": {
         const panel = g.layout.panels.find((p) => p.instance === op.instance);
         if (!panel) return fail(`${at}: ${op.instance} has no panel`);

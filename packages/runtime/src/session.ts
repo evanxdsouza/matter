@@ -5,11 +5,13 @@
 import {
   collectionTarget,
   effectiveContracts,
+  expandGraph,
   validateGraph,
   validatePayload,
   type ActionResult,
   type Dataset,
   type Diagnostic,
+  type Endpoint,
   type Graph,
   type GraphContext,
   type Manifest,
@@ -19,6 +21,7 @@ import {
   type SchemaLookup,
 } from "@matter/protocol";
 import type { Query } from "./query.js";
+import type { Sandbox } from "./sandbox.js";
 
 export const RUNTIME_LIMITS = {
   eventQueue: 256, // pending events per session; more is a runaway, not a backlog
@@ -41,8 +44,18 @@ export type Lifecycle = "initialising" | "idle" | "running" | "loading" | "ready
 export type Meta = { correlationId: string; chain: number; source: string }; // source: an instance id, or "user"
 export type HostError = { code: string; message: string };
 
+/** One request for something outside the app's graph. The host checks every part of it against its own copy of the graph. */
+export type HostCall = { instance: string; package: string; operation: string; args: Record<string, unknown> };
+/** Which capability an operation falls under, where the two aren't the same word. */
+export const capabilityFor = (operation: string) =>
+  operation.startsWith("state.") ? "state.persist" : operation === "document.extract" ? "asset.read" : operation;
+
 /** What the runtime needs from a host. Every call names the acting instance; the host checks it. */
 export type HostAdapter = {
+  /** Everything that isn't a collection: files, network, kept state, a model. Absent: none of it is available. */
+  call?(request: HostCall, signal: AbortSignal): Promise<unknown>;
+  /** Where packaged code runs. Absent: sandboxed components can't. */
+  sandbox?: Sandbox;
   query(instance: string, collection: string, query?: Query): Promise<Dataset>;
   create(instance: string, collection: string, values: Record<string, unknown>): Promise<RecordEnvelope>;
   update(instance: string, collection: string, id: string, values: Record<string, unknown>, version: number): Promise<RecordEnvelope>;
@@ -68,6 +81,9 @@ export type BlockContext = {
   readonly manifest: Manifest;
   readonly revision: number;
   readonly data: ScopedData | undefined;
+  readonly sandbox: Sandbox | undefined;
+  /** Asks the host for `operation`. Refused here if this block's package doesn't declare the capability; the host decides the rest. */
+  host(operation: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   readonly schema: SchemaLookup;
   /** The exact schema the collection named by `config.collectionId` is pinned to, if the host said. */
   pinnedSchema(): string | undefined;
@@ -98,11 +114,13 @@ export type BlockImplementation = {
    */
   view?(ctx: BlockContext, port: string, payload: unknown): void | Promise<ActionResult>;
   perform?(ctx: BlockContext, port: string, payload: unknown, meta: Meta, signal: AbortSignal): Promise<ActionResult>;
+  /** A person changing one key of a component's interaction state in its view. */
+  change?(ctx: BlockContext, key: string, value: unknown): void;
   invalidate?(ctx: BlockContext): void;
   dispose?(ctx: BlockContext): void;
 };
 
-export type ImplementationIndex = ReadonlyMap<string, BlockImplementation>; // key: "builtin:<handler>" or "declarative:<view>"
+export type ImplementationIndex = ReadonlyMap<string, BlockImplementation>; // key: "builtin:<handler>", "declarative:<view>" or "sandboxed"
 export type Entry = { level: "info" | "error" | "denied"; code: string; message: string; at: number };
 
 export type BlockDiagnostics = {
@@ -120,7 +138,10 @@ export type BlockDiagnostics = {
 export const resolveBlock = (packages: PackageIndex, implementations: ImplementationIndex, key: string) => {
   const manifest = packages.get(key);
   if (!manifest) return { ok: false as const, code: "PACKAGE_UNRESOLVED", message: `${key} isn't installed` };
-  const entry = manifest.entry.type === "builtin" ? `builtin:${manifest.entry.handler}` : `declarative:${manifest.entry.view.split(":")[0]}`;
+  const e = manifest.entry;
+  // A composite has no code of its own: it runs as the blocks inside it.
+  if (e.type === "composite") return { ok: true as const, manifest, impl: {} };
+  const entry = e.type === "builtin" ? `builtin:${e.handler}` : e.type === "declarative" ? `declarative:${e.view.split(":")[0]}` : "sandboxed";
   const impl = implementations.get(entry);
   if (!impl) return { ok: false as const, code: "ENTRY_UNSUPPORTED", message: `${key} asks for ${entry}, which this version of Matter doesn't ship` };
   return { ok: true as const, manifest, impl };
@@ -175,15 +196,20 @@ export type SessionOptions = {
   packages: PackageIndex;
   implementations: ImplementationIndex;
   host: HostAdapter;
-  /** "preview" sessions read but never write and never run actions. */
-  mode?: "live" | "preview";
+  /**
+   * "preview" sessions read collections but never write, never run actions and never reach outside.
+   * "test" sessions run everything against a host made of recorded answers, and take inputs from `feed`.
+   */
+  mode?: "live" | "preview" | "test";
   context?: GraphContext;
 };
 
 export type Session = ReturnType<typeof createSession>;
 
-export const createSession = ({ graph, packages, implementations, host, mode = "live", context = {} }: SessionOptions) => {
-  const validation = validateGraph(graph, packages, context);
+export const createSession = ({ graph: placed, packages, implementations, host, mode = "live", context = {} }: SessionOptions) => {
+  const validation = validateGraph(placed, packages, context);
+  // From here on `graph` is the opened-up one. Component ids still work in the public functions below.
+  const { graph, components } = validation.ok ? expandGraph(placed, packages) : { graph: placed, components: new Map<string, never>() };
   const problems: Diagnostic[] = validation.diagnostics.filter((d) => d.severity === "error");
   const contracts = effectiveContracts(graph, packages, context);
   const nodes = new Map<string, Node>();
@@ -389,6 +415,15 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
       revision: graph.revision,
       get data() {
         return scoped(self());
+      },
+      sandbox: host.sandbox,
+      host: async (operation, args, signal) => {
+        const capability = capabilityFor(operation);
+        if (disposed || signal.aborted) throw { code: "CANCELLED", message: "the app was closed or changed" };
+        if (!n.manifest.capabilities?.includes(capability)) throw { code: "GRANT_MISSING", message: `${n.manifest.id} doesn't declare ${capability}` };
+        if (mode === "preview") throw { code: "PREVIEW", message: "previews never reach outside the app" };
+        if (!host.call) throw { code: "UNSUPPORTED", message: `${operation} isn't available here` };
+        return host.call({ instance: n.id, package: graph.instances[n.id]!.package, operation, args }, signal);
       },
       schema: host.schema,
       pinnedSchema: () => (typeof n.config.collectionId === "string" ? context.pins?.get(n.config.collectionId) : undefined),
@@ -622,6 +657,19 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
 
   // ---------- public surface ----------
 
+  // A component is addressed by its public ports; these find the blocks behind them.
+  const leaves = (instance: string) => (components.has(instance) ? [...nodes.keys()].filter((id) => id.startsWith(`${instance}/`)) : [instance]);
+  const behind = (instance: string, dir: "inputs" | "outputs", port: string): Endpoint[] => {
+    const c = components.get(instance);
+    if (!c) return [{ instance, port }];
+    const hit = Object.hasOwn(c[dir], port) ? c[dir][port] : undefined;
+    return hit ? [hit].flat() : [];
+  };
+  const overall = (instance: string): Lifecycle => {
+    const all = leaves(instance).flatMap((id) => (nodes.get(id) ? [lifecycle(nodes.get(id)!)] : []));
+    return (["disposed", "failed", "initialising", "running", "loading", "ready"] as const).find((l) => all.includes(l)) ?? (all.length ? "idle" : "failed");
+  };
+
   const node = (instance: string) => {
     const n = nodes.get(instance);
     if (!n) throw new Error(`no running block ${instance}`);
@@ -633,32 +681,48 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
     revision: graph.revision,
     appId: graph.appId,
     mode,
+    /** The graph that runs: components replaced by the blocks inside them. */
+    graph,
+    components,
     get problems(): readonly Diagnostic[] {
       return problems;
     },
     get disposed() {
       return disposed;
     },
-    has: (instance: string) => nodes.has(instance),
-    input: (instance: string, port: string): PortState => nodes.get(instance)?.inputs.get(port) ?? unset,
-    output: (instance: string, port: string): PortState => nodes.get(instance)?.outputs.get(port) ?? unset,
+    has: (instance: string) => nodes.has(instance) || components.has(instance),
+    input(instance: string, port: string): PortState {
+      const [e] = behind(instance, "inputs", port);
+      return (e && nodes.get(e.instance)?.inputs.get(e.port)) ?? unset;
+    },
+    output(instance: string, port: string): PortState {
+      const [e] = behind(instance, "outputs", port);
+      return (e && nodes.get(e.instance)?.outputs.get(e.port)) ?? unset;
+    },
     shown: (instance: string): PortState => nodes.get(instance)?.shown ?? unset,
-    lifecycle: (instance: string): Lifecycle => (nodes.get(instance) ? lifecycle(nodes.get(instance)!) : "failed"),
+    lifecycle: overall,
+    /** The first thing wrong inside a block or component, in words. */
+    error: (instance: string): string | null => leaves(instance).map((id) => nodes.get(id)?.error).find(Boolean) ?? null,
     lastResult: (instance: string) => nodes.get(instance)?.lastResult ?? null,
     contract: (instance: string, dir: "inputs" | "outputs", port: string) => (dir === "inputs" ? contracts.input(instance, port) : contracts.output(instance, port)),
 
     /** Re-render hook for views: called after any change to that block ("*": any block). */
     watch(instance: string, fn: () => void) {
-      const set = watchers.get(instance) ?? new Set();
-      set.add(fn);
-      watchers.set(instance, set);
-      return () => void set.delete(fn);
+      const sets = leaves(instance).map((id) => {
+        const set = watchers.get(id) ?? new Set();
+        watchers.set(id, set.add(fn));
+        return set;
+      });
+      return () => sets.forEach((set) => set.delete(fn));
     },
 
     /** An output's occurrences. Value and query outputs replay their current state; events never replay. */
-    on(instance: string, port: string, fn: (s: PortState | unknown) => void) {
-      const n = node(instance);
-      const key = `${instance}.${port}`;
+    on(instance: string, name: string, fn: (s: PortState | unknown) => void) {
+      const [e] = behind(instance, "outputs", name);
+      if (!e) throw new Error(`${instance} has no output ${name}`);
+      const { port } = e;
+      const n = node(e.instance);
+      const key = `${n.id}.${port}`;
       const set = listeners.get(key) ?? new Set();
       set.add(fn);
       listeners.set(key, set);
@@ -700,6 +764,47 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
     /** A person running a block's own action from its view. */
     invoke: (instance: string, port: string, payload: unknown = {}) => perform(node(instance), port, payload, newMeta("user")),
 
+    /** A person pressing something in a component's view that triggers one of its event or action inputs. */
+    async send(instance: string, port: string, payload: unknown = {}): Promise<ActionResult | undefined> {
+      if (disposed) return fail("CANCELLED", "the app was closed or changed");
+      const ends = behind(instance, "inputs", port);
+      let result: ActionResult | undefined;
+      for (const e of ends) {
+        const n = node(e.instance);
+        const kind = kindOf(n, "inputs", e.port);
+        if (kind === "action") result = await perform(n, e.port, payload, newMeta("user"));
+        else if (kind === "event") queue.push({ ...e, payload, meta: newMeta("user") });
+        else return fail("PORT_UNKNOWN", `${port} isn't an event or action of ${instance}`);
+      }
+      if (!ends.length) return fail("PORT_UNKNOWN", `${instance} has no input ${port}`);
+      schedule();
+      return result;
+    },
+
+    /** A person changing a component's interaction state in its view. */
+    change(instance: string, key: string, value: unknown) {
+      if (disposed) return;
+      const n = node(instance);
+      guarded(n, "view", () => n.impl.change?.(n.ctx, key, value));
+      flushNow();
+    },
+
+    /** Sets an input as if something were connected to it. Only tests have that power. */
+    feed(instance: string, port: string, value: unknown) {
+      if (mode !== "test") throw new Error("only a test session takes inputs from outside");
+      for (const e of behind(instance, "inputs", port)) {
+        const n = node(e.instance);
+        const kind = kindOf(n, "inputs", e.port);
+        if (kind !== "value" && kind !== "query") throw new Error(`${port} isn't a value or query input of ${instance}`);
+        const problems = validatePayload(kind, contracts.input(n.id, e.port)!, value, host.schema);
+        if (problems.length) throw new Error(`${port}: ${problems[0]!.path || "/"} ${problems[0]!.message}`);
+        n.inputs.set(e.port, { status: "ready", value });
+        n.dirty.add(e.port);
+        touch(n);
+      }
+      schedule();
+    },
+
     /** A committed change to a collection, from the host. Blocks reading that collection reload. */
     invalidate(change: { owner: string; collection: string } | { all: true }) {
       if (disposed) return;
@@ -739,7 +844,7 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
         seen.add(id);
         for (const up of feeds.get(id) ?? []) visit(up);
       };
-      instances.forEach(visit);
+      instances.flatMap(leaves).forEach(visit);
       relevant = seen;
     },
 

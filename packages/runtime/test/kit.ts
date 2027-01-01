@@ -1,8 +1,9 @@
 // Shared pieces for the headless tests: schemas, a graph builder, and a session over the fake host.
-import { validateGraph, type Graph, type Manifest, type SchemaDefinition } from "@matter/protocol";
+import { expandGraph, validateGraph, type Graph, type Manifest, type SchemaDefinition } from "@matter/protocol";
 import { hostGrants } from "../src/access.js";
 import { libraryImplementations, libraryManifests } from "../src/library.js";
-import { createSession, type BlockImplementation, type SessionOptions } from "../src/session.js";
+import { createInterpreter } from "../src/sandbox.js";
+import { createSession, type BlockImplementation, type HostCall, type SessionOptions } from "../src/session.js";
 import { createWorld } from "./fake-host.js";
 
 export const schema = (id: string, version: string, properties: SchemaDefinition["definition"]["properties"], required: string[] = []): SchemaDefinition => ({
@@ -39,21 +40,23 @@ export const graph = (appId: string, instances: Graph["instances"], edges: strin
 
 /** What the person approved for `g`: every block grant it needs, with the host's scope and binding keys. */
 export const approved = (g: Graph, packages: ReadonlyMap<string, Manifest> = library) =>
-  new Set(hostGrants(g, validateGraph(g, packages).required.map((r) => `${r.instance}:${r.capability}`)));
+  new Set(hostGrants(expandGraph(g, packages).graph, validateGraph(g, packages).required.map((r) => `${r.instance}:${r.capability}`)));
 
 export const testBlock = (id: string, ports: Manifest["ports"], extra: Partial<Manifest> = {}): Manifest => ({
   apiVersion: "matter/v1", id, version: "1.0.0", kind: "transform", title: id, ports, entry: { type: "builtin", handler: id },
   configSchema: { type: "object" }, ...extra,
 });
 
+export const sandbox = createInterpreter();
+
 export const start = (
   world: ReturnType<typeof createWorld>,
   g: Graph,
-  opts: { packages?: Map<string, Manifest>; impls?: [string, BlockImplementation][]; grants?: Set<string>; mode?: SessionOptions["mode"]; context?: SessionOptions["context"]; delay?: (op: string) => Promise<void> } = {},
+  opts: { packages?: Map<string, Manifest>; impls?: [string, BlockImplementation][]; grants?: Set<string>; mode?: SessionOptions["mode"]; context?: SessionOptions["context"]; delay?: (op: string) => Promise<void>; outside?: (call: HostCall, signal: AbortSignal) => unknown } = {},
 ) => {
   const packages = opts.packages ?? library;
   let current = g;
-  const host = world.hostFor(() => current, opts.grants ?? approved(g, packages), { delay: opts.delay });
+  const host = world.hostFor(() => current, opts.grants ?? approved(g, packages), { delay: opts.delay, packages, sandbox, outside: opts.outside });
   const session = createSession({ graph: g, packages, implementations: new Map([...libraryImplementations, ...(opts.impls ?? [])]), host, mode: opts.mode, context: opts.context });
   const unwatch = world.watch((c) => session.invalidate(c));
   return { session, host, stop: () => (unwatch(), session.dispose()), swap: (next: Graph) => (current = next) };

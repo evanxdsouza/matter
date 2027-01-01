@@ -1,0 +1,154 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "examples.document-processor",
+  "version": "1.0.0",
+  "title": "Document Processor",
+  "description": "Takes the text out of a picked document and changes it the way you choose.",
+  "capabilities": [
+    "asset.read"
+  ],
+  "dependencies": {
+    "examples.text-transform": "1.0.0",
+    "matter.document-text": "1.0.0"
+  },
+  "ports": {
+    "inputs": {
+      "file": {
+        "type": "value",
+        "schema": "matter.fileRef@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "original": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "info": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "way": {
+        "enum": [
+          "Leave it alone",
+          "UPPER CASE",
+          "lower case",
+          "Tidy spaces",
+          "Sort lines",
+          "Remove repeated lines",
+          "Number the lines",
+          "Only lines with a number"
+        ],
+        "default": "Tidy spaces",
+        "title": "Change the text"
+      }
+    }
+  },
+  "entry": {
+    "type": "composite",
+    "graph": {
+      "instances": {
+        "read": {
+          "package": "matter.document-text@1.0.0"
+        },
+        "change": {
+          "package": "examples.text-transform@1.0.0",
+          "config": {
+            "way": {
+              "$config": "way"
+            }
+          }
+        }
+      },
+      "edges": [
+        {
+          "id": "text",
+          "from": {
+            "instance": "read",
+            "port": "text"
+          },
+          "to": {
+            "instance": "change",
+            "port": "text"
+          }
+        }
+      ],
+      "expose": {
+        "inputs": {
+          "file": [
+            {
+              "instance": "read",
+              "port": "file"
+            }
+          ]
+        },
+        "outputs": {
+          "text": {
+            "instance": "change",
+            "port": "text"
+          },
+          "original": {
+            "instance": "read",
+            "port": "text"
+          },
+          "info": {
+            "instance": "read",
+            "port": "info"
+          }
+        }
+      }
+    }
+  },
+  "ui": {
+    "type": "block",
+    "block": "change"
+  },
+  "tests": [
+    {
+      "name": "reads, then changes",
+      "config": {
+        "way": "UPPER CASE"
+      },
+      "inputs": {
+        "file": {
+          "assetId": "res:1",
+          "mime": "text/plain",
+          "name": "a.txt"
+        }
+      },
+      "host": [
+        {
+          "operation": "document.extract",
+          "result": {
+            "text": "hello",
+            "info": {
+              "name": "a.txt",
+              "pages": 1
+            }
+          }
+        }
+      ],
+      "expect": {
+        "outputs": {
+          "text": "HELLO",
+          "original": "hello",
+          "info": {
+            "name": "a.txt",
+            "pages": 1
+          }
+        }
+      }
+    }
+  ]
+}

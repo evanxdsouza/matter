@@ -1,0 +1,258 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "examples.feed-source",
+  "version": "1.0.0",
+  "title": "Feed",
+  "description": "Loads an RSS or Atom feed from the address in its settings and lists its articles.",
+  "capabilities": [
+    "net.fetch"
+  ],
+  "dependencies": {
+    "examples.feed-parser": "1.0.0",
+    "matter.fetch": "1.0.0",
+    "matter.item-list": "1.0.0"
+  },
+  "ports": {
+    "inputs": {
+      "refresh": {
+        "type": "event",
+        "schema": "matter.trigger@1"
+      }
+    },
+    "outputs": {
+      "items": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "article": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "chosen": {
+        "type": "event",
+        "schema": "matter.json@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "pattern": "^https://[^\\s@]+$",
+        "maxLength": 2000,
+        "title": "Feed address"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "default": 50,
+        "title": "Most articles"
+      }
+    }
+  },
+  "entry": {
+    "type": "composite",
+    "graph": {
+      "instances": {
+        "load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": {
+              "$config": "url"
+            }
+          }
+        },
+        "parse": {
+          "package": "examples.feed-parser@1.0.0",
+          "config": {
+            "limit": {
+              "$config": "limit"
+            }
+          }
+        },
+        "list": {
+          "package": "matter.item-list@1.0.0",
+          "config": {
+            "titleField": "title",
+            "subtitleField": "date",
+            "empty": "No articles yet."
+          }
+        }
+      },
+      "edges": [
+        {
+          "id": "xml",
+          "from": {
+            "instance": "load",
+            "port": "text"
+          },
+          "to": {
+            "instance": "parse",
+            "port": "xml"
+          }
+        },
+        {
+          "id": "items",
+          "from": {
+            "instance": "parse",
+            "port": "items"
+          },
+          "to": {
+            "instance": "list",
+            "port": "items"
+          }
+        }
+      ],
+      "expose": {
+        "inputs": {
+          "refresh": [
+            {
+              "instance": "load",
+              "port": "refresh"
+            }
+          ]
+        },
+        "outputs": {
+          "items": {
+            "instance": "parse",
+            "port": "items"
+          },
+          "article": {
+            "instance": "list",
+            "port": "selected"
+          },
+          "chosen": {
+            "instance": "list",
+            "port": "chosen"
+          }
+        }
+      }
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "label": "Refresh",
+            "send": "refresh"
+          },
+          {
+            "type": "text",
+            "from": "config:url",
+            "style": "muted"
+          }
+        ]
+      },
+      {
+        "type": "block",
+        "block": "list"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "loads and lists",
+      "config": {
+        "url": "https://example.com/feed"
+      },
+      "host": [
+        {
+          "operation": "net.fetch",
+          "result": {
+            "text": "<rss><channel><item><title>Hi</title></item></channel></rss>",
+            "status": 200,
+            "type": "text/xml",
+            "url": "https://example.com/feed"
+          }
+        }
+      ],
+      "expect": {
+        "outputs": {
+          "items": [
+            {
+              "title": "Hi",
+              "date": "",
+              "link": "",
+              "text": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "refresh loads again",
+      "config": {
+        "url": "https://example.com/feed"
+      },
+      "host": [
+        {
+          "operation": "net.fetch",
+          "result": {
+            "text": "<rss><channel></channel></rss>",
+            "status": 200,
+            "type": "text/xml",
+            "url": "https://example.com/feed"
+          }
+        },
+        {
+          "operation": "net.fetch",
+          "result": {
+            "text": "<rss><channel><item><title>New</title></item></channel></rss>",
+            "status": 200,
+            "type": "text/xml",
+            "url": "https://example.com/feed"
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "refresh"
+        }
+      ],
+      "expect": {
+        "outputs": {
+          "items": [
+            {
+              "title": "New",
+              "date": "",
+              "link": "",
+              "text": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a missing feed is an error, not an empty list",
+      "config": {
+        "url": "https://example.com/feed"
+      },
+      "host": [
+        {
+          "operation": "net.fetch",
+          "result": {
+            "text": "gone",
+            "status": 404,
+            "type": "text/plain",
+            "url": "https://example.com/feed"
+          }
+        }
+      ],
+      "expect": {
+        "error": "answered with an error (404)"
+      }
+    }
+  ]
+}

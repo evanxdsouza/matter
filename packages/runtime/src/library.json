@@ -2408,5 +2408,499 @@
       "type": "builtin",
       "handler": "message"
     }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.text-editor",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Text Editor",
+    "description": "A large box to type or paste text into. Nothing typed is kept after the app closes.",
+    "ports": {
+      "inputs": {
+        "reset": {
+          "type": "event",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.text@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "initial": {
+          "type": "string",
+          "maxLength": 100000,
+          "default": ""
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 40,
+          "default": 8
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "textEditor"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.text-view",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "Text Viewer",
+    "description": "Shows text, or any plain data, with a button to copy it.",
+    "ports": {
+      "inputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.json@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "format": {
+          "enum": [
+            "plain",
+            "code"
+          ],
+          "default": "plain"
+        },
+        "empty": {
+          "type": "string",
+          "maxLength": 200,
+          "default": "Nothing to show yet."
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "textView"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.item-list",
+    "version": "1.0.0",
+    "kind": "view",
+    "title": "List",
+    "description": "Shows a list of anything and says which one was picked. For records, use Record List.",
+    "ports": {
+      "inputs": {
+        "items": {
+          "type": "value",
+          "schema": "matter.json@1"
+        }
+      },
+      "outputs": {
+        "selected": {
+          "type": "value",
+          "schema": "matter.json@1"
+        },
+        "chosen": {
+          "type": "event",
+          "schema": "matter.json@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "titleField": {
+          "type": "string",
+          "maxLength": 64,
+          "default": "title"
+        },
+        "subtitleField": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "empty": {
+          "type": "string",
+          "maxLength": 200,
+          "default": "Nothing here yet."
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "itemList"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.pick",
+    "version": "1.0.0",
+    "kind": "transform",
+    "title": "Pick Part",
+    "description": "Takes one part out of plain data, such as items.0.title, as it is and as text.",
+    "ports": {
+      "inputs": {
+        "data": {
+          "type": "value",
+          "schema": "matter.json@1"
+        }
+      },
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.json@1"
+        },
+        "text": {
+          "type": "value",
+          "schema": "matter.text@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 300,
+          "default": ""
+        }
+      }
+    },
+    "entry": {
+      "type": "builtin",
+      "handler": "pick"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.file-picker",
+    "version": "1.0.0",
+    "kind": "integration",
+    "title": "File Picker",
+    "description": "Lets a person choose one file on this computer. The app gets that file and no other.",
+    "ports": {
+      "inputs": {
+        "pick": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "file": {
+          "type": "value",
+          "schema": "matter.fileRef@1"
+        },
+        "picked": {
+          "type": "event",
+          "schema": "matter.fileRef@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "default": "Choose a file"
+        },
+        "accept": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "pdf",
+              "text"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "default": [
+            "pdf",
+            "text"
+          ]
+        }
+      }
+    },
+    "capabilities": [
+      "file.pick"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "filePicker"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.document-text",
+    "version": "1.0.0",
+    "kind": "integration",
+    "title": "Document Text",
+    "description": "Reads the text and basic facts out of a PDF or text file that was picked.",
+    "ports": {
+      "inputs": {
+        "file": {
+          "type": "value",
+          "schema": "matter.fileRef@1"
+        }
+      },
+      "outputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.text@1"
+        },
+        "info": {
+          "type": "value",
+          "schema": "matter.json@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "capabilities": [
+      "asset.read"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "documentText"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.save-file",
+    "version": "1.0.0",
+    "kind": "action",
+    "title": "Save to File",
+    "description": "Writes text to a file. The person chooses where each time.",
+    "ports": {
+      "inputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.text@1"
+        },
+        "save": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "done": {
+          "type": "event",
+          "schema": "matter.result@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "default": "Save…"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^/\\\\:\\u0000-\\u001f]+\\.(txt|md|csv|json)$",
+          "default": "export.txt"
+        }
+      }
+    },
+    "capabilities": [
+      "file.export"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "saveFile"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.fetch",
+    "version": "1.0.0",
+    "kind": "integration",
+    "title": "Web Request",
+    "description": "Loads text from one web address over https. It reaches only the addresses in its settings.",
+    "ports": {
+      "inputs": {
+        "refresh": {
+          "type": "event",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.text@1"
+        },
+        "info": {
+          "type": "value",
+          "schema": "matter.json@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^\\s@]+$",
+          "maxLength": 2000
+        },
+        "alsoAllow": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^https://[^/?#\\s@]+/?$",
+            "maxLength": 300
+          },
+          "maxItems": 8,
+          "default": []
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "capabilities": [
+      "net.fetch"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "fetch"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.kept-value",
+    "version": "1.0.0",
+    "kind": "data",
+    "title": "Kept Value",
+    "description": "Remembers one piece of data for this block between visits, without a list.",
+    "ports": {
+      "inputs": {
+        "save": {
+          "type": "event",
+          "schema": "matter.json@1"
+        },
+        "clear": {
+          "type": "event",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "value": {
+          "type": "value",
+          "schema": "matter.json@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$",
+          "default": "value"
+        }
+      }
+    },
+    "capabilities": [
+      "state.persist"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "keptValue"
+    }
+  },
+  {
+    "apiVersion": "matter/v1",
+    "id": "matter.ask-model",
+    "version": "1.0.0",
+    "kind": "integration",
+    "title": "Ask a Model",
+    "description": "Sends the connected text to your model provider when a person presses it, and gives back the answer. Nothing is sent until then.",
+    "ports": {
+      "inputs": {
+        "text": {
+          "type": "value",
+          "schema": "matter.json@1"
+        },
+        "ask": {
+          "type": "action",
+          "schema": "matter.trigger@1"
+        }
+      },
+      "outputs": {
+        "answer": {
+          "type": "value",
+          "schema": "matter.text@1"
+        },
+        "data": {
+          "type": "value",
+          "schema": "matter.json@1"
+        },
+        "done": {
+          "type": "event",
+          "schema": "matter.result@1"
+        }
+      }
+    },
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "default": "Ask"
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "default": "Summarise this."
+        },
+        "schema": {
+          "type": "object"
+        }
+      }
+    },
+    "capabilities": [
+      "ai.generate"
+    ],
+    "entry": {
+      "type": "builtin",
+      "handler": "askModel"
+    }
   }
 ]

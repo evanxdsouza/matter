@@ -1,0 +1,138 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "examples.data-parser",
+  "version": "1.0.0",
+  "title": "Data Parser",
+  "description": "Reads JSON, CSV or “name: value” lines and gives back a list of rows.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "kind": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "tests": [
+    {
+      "name": "CSV with quotes",
+      "inputs": {
+        "text": "title,city\n\"Smith, Jo\",\"St. \"\"Ives\"\"\"\nLee,York\n"
+      },
+      "expect": {
+        "outputs": {
+          "kind": "csv",
+          "count": 2,
+          "rows": [
+            {
+              "title": "Smith, Jo",
+              "city": "St. \"Ives\""
+            },
+            {
+              "title": "Lee",
+              "city": "York"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "JSON",
+      "inputs": {
+        "text": "[{\"title\":\"a\"},2]"
+      },
+      "expect": {
+        "outputs": {
+          "kind": "json",
+          "count": 2,
+          "rows": [
+            {
+              "title": "a"
+            },
+            {
+              "title": "2",
+              "value": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "name: value",
+      "inputs": {
+        "text": "Name: Ada\nBorn: 1815"
+      },
+      "expect": {
+        "outputs": {
+          "kind": "pairs",
+          "rows": [
+            {
+              "title": "Name",
+              "value": "Ada"
+            },
+            {
+              "title": "Born",
+              "value": "1815"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plain lines",
+      "inputs": {
+        "text": "milk\n\neggs"
+      },
+      "expect": {
+        "outputs": {
+          "kind": "lines",
+          "count": 2,
+          "rows": [
+            {
+              "title": "milk"
+            },
+            {
+              "title": "eggs"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "broken JSON says so",
+      "inputs": {
+        "text": "{\"a\": "
+      },
+      "expect": {
+        "error": "isn't valid JSON"
+      }
+    }
+  ]
+}

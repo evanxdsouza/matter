@@ -2,6 +2,8 @@
 // know records, fields and comparisons; they know nothing about what any collection is for.
 import { applyDefaults, isComplete, validateRecord, type ActionResult, type Dataset, type Manifest, type RecordValue, type SchemaDefinition } from "@matter/protocol";
 import type { BlockContext, BlockImplementation, Meta, PortState, ScopedData } from "./session.js";
+import { generalImplementations } from "./general.js";
+import { sandboxedBlock } from "./sandboxed.js";
 import { QUERY_LIMITS, type Query, type QueryOp } from "./query.js";
 import manifests from "./library.json" with { type: "json" };
 
@@ -492,6 +494,8 @@ const connectedValues = (ctx: BlockContext) => {
 const misfit = (schema: string, p: { path: string; message: string }) => fail("INVALID", `the values don't fit ${schema}: ${p.path.replace(/^\//, "") || "the record"} ${p.message}`);
 
 export const libraryImplementations = new Map<string, BlockImplementation>([
+  ...generalImplementations,
+  ["sandboxed", sandboxedBlock],
   ["builtin:query", collectionSource("records")],
   ["builtin:collectionQuery", pagedSource()],
   ["builtin:selectedRecord", { optional: [], event: (ctx, _port, payload) => choose(ctx, payload, "record"), update: (ctx) => follow(ctx, "record") }],

@@ -1,0 +1,37 @@
+{
+  "apiVersion": "matter/v2", "kind": "component", "runtime": 1,
+  "id": "examples.feed-parser", "version": "1.0.0", "title": "Feed Parser",
+  "description": "Turns the text of an RSS or Atom feed into a list of articles. It computes only; loading the feed is another block's job.",
+  "ports": {
+    "inputs": { "xml": { "type": "value", "schema": "matter.text@1" } },
+    "outputs": {
+      "items": { "type": "value", "schema": "matter.json@1" },
+      "feed": { "type": "value", "schema": "matter.json@1" },
+      "count": { "type": "value", "schema": "matter.number@1" }
+    }
+  },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } } },
+  "entry": { "type": "sandboxed", "language": "javascript", "source": { "$file": "main.js" } },
+  "tests": [
+    {
+      "name": "RSS 2.0 with CDATA, entities and markup",
+      "inputs": { "xml": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Tea &amp; Toast</title><link>https://example.com/</link><item><title><![CDATA[First <b>pour</b>]]></title><link>https://example.com/1</link><pubDate>Tue, 05 Jan 2027 08:00:00 GMT</pubDate><description>&lt;p&gt;Hot.&lt;/p&gt;</description></item><item><title>Second</title><link>javascript:alert(1)</link></item></channel></rss>" },
+      "expect": { "outputs": {
+        "count": 2,
+        "feed": { "title": "Tea & Toast", "link": "https://example.com/" },
+        "items": [
+          { "title": "First pour", "date": "2027-01-05", "link": "https://example.com/1", "text": "Hot." },
+          { "title": "Second", "date": "", "link": "", "text": "" }
+        ]
+      } }
+    },
+    {
+      "name": "Atom, with a limit",
+      "config": { "limit": 1 },
+      "inputs": { "xml": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Log</title><entry><title>One</title><link rel=\"alternate\" href=\"https://example.org/one?a=1&amp;b=2\"/><updated>2027-01-02T10:00:00Z</updated><summary>Short</summary></entry><entry><title>Two</title></entry></feed>" },
+      "expect": { "outputs": { "count": 1, "items": [{ "title": "One", "date": "2027-01-02", "link": "https://example.org/one?a=1&b=2", "text": "Short" }] } }
+    },
+    { "name": "a web page isn't a feed", "inputs": { "xml": "<html><body>404</body></html>" }, "expect": { "error": "isn't an RSS or Atom feed" } },
+    { "name": "a feed cut short", "inputs": { "xml": "<rss><channel><title>x</title><item" }, "expect": { "error": "stops in the middle" } }
+  ]
+}
