@@ -12,7 +12,7 @@ export const STEPS: Step[] = [
   { id: "change", title: "Open Change", text: "Change is where you add things to your app, move them or take them away.", done: (now) => now.mode === "change" },
   { id: "add", title: "Add something", text: "On the right, type a few words under Note and press Add. Then press Save at the top.", done: (now, from) => now.revision > from },
   { id: "history", title: "You changed your app", text: "Every save is kept. Open History to see them, and go back to any one.", done: (now) => now.mode === "history" },
-  { id: "done", title: "That's all you need", text: "Everything you write down is also in Data, where you can add lists and details. Start this tutorial again any time from the sidebar." },
+  { id: "done", title: "That's all you need", text: "If your app keeps lists, they're in Data too. To make a block of your own, go to All apps and open the workshop. Start this tutorial again any time from the sidebar." },
 ];
 
 /** The step to show now: the same one, or the next if the person just did what it asked. */

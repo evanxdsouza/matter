@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "id": "documents",
+  "name": "Document workspace",
+  "description": "Open a PDF or text file, read it, take its text out, change it and save a copy.",
+  "graph": {
+    "instances": {
+      "pick": {
+        "package": "matter.file-picker@1.0.0",
+        "config": {
+          "label": "Choose a document",
+          "accept": [
+            "pdf",
+            "text"
+          ]
+        }
+      },
+      "reader": {
+        "package": "matter.pdf-viewer@1.0.0"
+      },
+      "process": {
+        "package": "examples.document-processor@1.0.0",
+        "config": {
+          "way": "Tidy spaces"
+        }
+      },
+      "change": {
+        "package": "examples.text-transform@1.0.0",
+        "config": {
+          "way": "Leave it alone"
+        }
+      },
+      "text": {
+        "package": "matter.text-view@1.0.0",
+        "config": {
+          "empty": "Choose a document to see its text."
+        }
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save the text\u2026",
+          "name": "document.txt"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "pick.file-reader.file",
+        "from": {
+          "instance": "pick",
+          "port": "file"
+        },
+        "to": {
+          "instance": "reader",
+          "port": "file"
+        }
+      },
+      {
+        "id": "pick.file-process.file",
+        "from": {
+          "instance": "pick",
+          "port": "file"
+        },
+        "to": {
+          "instance": "process",
+          "port": "file"
+        }
+      },
+      {
+        "id": "process.text-change.text",
+        "from": {
+          "instance": "process",
+          "port": "text"
+        },
+        "to": {
+          "instance": "change",
+          "port": "text"
+        }
+      },
+      {
+        "id": "change.text-text.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "text",
+          "port": "text"
+        }
+      },
+      {
+        "id": "change.text-save.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "pick",
+          "region": "left",
+          "title": "Document"
+        },
+        {
+          "instance": "change",
+          "region": "left",
+          "title": "Change the text"
+        },
+        {
+          "instance": "save",
+          "region": "left",
+          "title": "Save"
+        },
+        {
+          "instance": "reader",
+          "region": "main",
+          "title": "Reader"
+        },
+        {
+          "instance": "text",
+          "region": "right",
+          "title": "Text",
+          "size": "large"
+        }
+      ],
+      "sizes": {
+        "left": 280,
+        "right": 420
+      }
+    }
+  }
+}

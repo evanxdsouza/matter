@@ -98,23 +98,14 @@ export const restoreRevision = async (store: RevisionStore, packages: PackageInd
 // A new block starts with its package's declared defaults, nothing borrowed from a template.
 export const defaultConfig = (manifest: Manifest | undefined) => (manifest ? configDefaults(manifest) : undefined);
 
-/** Newer versions of a block's own package, newest first. Contracts never change in place, so moving is a choice. */
-export const upgradesFor = (packageKey: string, packages: PackageIndex) => {
-  const [id, version] = packageKey.split("@") as [string, string];
-  const parts = (v: string) => v.split(".").map(Number);
-  const newer = (a: string, b: string) => { const [x, y] = [parts(a), parts(b)]; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! > y[i]!; return false; };
-  return [...packages.values()].filter((m) => m.id === id && newer(m.version, version)).map((m) => m.version).sort((a, b) => (newer(a, b) ? -1 : 1));
+/** Oldest first. */
+export const byVersion = (a: string, b: string) => {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number)) as [number[], number[]];
+  return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!;
 };
 
-/** Moves one block to another version of its package, keeping its id, settings, panel and links. */
-export const upgradeOps = (graph: Graph, id: string, version: string): PatchOp[] => {
-  const inst = graph.instances[id]!;
-  const panel = graph.layout.panels.find((p) => p.instance === id);
-  const links = graph.edges.filter((e) => e.from.instance === id || e.to.instance === id);
-  return [
-    { op: "removeInstance", id },
-    { op: "addInstance", id, package: `${inst.package.split("@")[0]}@${version}`, ...(inst.config ? { config: inst.config } : {}) },
-    ...(panel ? [{ op: "addPanel", instance: id, region: panel.region } as const] : []),
-    ...links.map((e): PatchOp => ({ op: "connect", id: e.id, from: `${e.from.instance}.${e.from.port}`, to: `${e.to.instance}.${e.to.port}` })),
-  ];
+/** Every installed version of a block's package, newest first. A version never changes, so moving is a choice, and so is moving back. */
+export const versionsOf = (packageKey: string, packages: PackageIndex) => {
+  const id = packageKey.split("@")[0];
+  return [...packages.values()].filter((m) => m.id === id).map((m) => m.version).sort((a, b) => byVersion(b, a));
 };

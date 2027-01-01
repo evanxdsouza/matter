@@ -1,13 +1,15 @@
-// The assistant's loop. The host makes the model call; this side runs the two tools. Neither
-// tool saves anything: propose_change only produces a preview the person approves or declines.
-import { effectiveContracts, validateGraph, type Diagnostic, type PackageIndex } from "@matter/protocol";
-import { parseProposalInput, type PatchOp, type Preview, type Proposal, type RevisionStore } from "@matter/runtime";
+// The assistant's loop. The host makes the model call; this side runs the three tools. None of
+// them saves or installs anything: what they propose waits for the person to approve or decline.
+import { effectiveContracts, packageRef, schemaCheck, validateGraph, validatePackage, type Diagnostic, type Manifest, type PackageIndex } from "@matter/protocol";
+import { parseProposalInput, type PatchOp, type Preview, type Proposal, type RevisionStore, type TestResult } from "@matter/runtime";
 import { plain, prepareProposal } from "./draft";
 
 export type Block = { type: string; [key: string]: unknown };
 export type Turn = { role: "user" | "assistant"; content: Block[] };
 export type Reply = { content: Block[]; stop_reason: string | null };
 export type Pending = { proposal: Proposal; preview: Preview };
+/** A component the assistant wrote, as checked here. It is no more trusted than one from a file. */
+export type PendingComponent = { reason: string; manifest: Manifest; tests: TestResult[] };
 export type Step = (history: Turn[]) => Promise<Reply>;
 
 export const MAX_STEPS = 8;
@@ -24,16 +26,39 @@ const afterFallback = (content: Block[]) => {
 export type CollectionShape = { id: string; schema: string; fields: string[] };
 
 // `collections` is there only while the person has allowed the assistant to see collection structure.
-type Ctx = { store: RevisionStore; packages: PackageIndex; appId: string; onPending: (p: Pending) => void; collections?: () => Promise<CollectionShape[]> };
+type Ctx = { store: RevisionStore; packages: PackageIndex; appId: string; onPending: (p: Pending) => void; onComponent?: (p: PendingComponent) => void; test?: (m: Manifest) => Promise<TestResult[]>; collections?: () => Promise<CollectionShape[]> };
+
+const checkComponent = schemaCheck({ type: "object", required: ["reason", "manifest"], additionalProperties: false, properties: { reason: { type: "string", minLength: 1, maxLength: 500 }, manifest: { type: "object" } } });
+
+const proposeComponent = async (input: unknown, ctx: Ctx) => {
+  const no = (content: string) => ({ content, is_error: true });
+  const shape = checkComponent(input);
+  if (shape.length) return no(`Not a valid proposal: ${shape.map((p) => `${p.path || "input"} ${p.message}`).join("; ")}`);
+  const { reason, manifest } = input as { reason: string; manifest: Manifest }; // validatePackage is next
+  const problems = validatePackage(manifest, ctx.packages).map((d) => d.message);
+  if (!problems.length && manifest.apiVersion !== "matter/v2") problems.push("apiVersion must be matter/v2");
+  if (!problems.length && ctx.packages.has(packageRef(manifest))) problems.push(`${packageRef(manifest)} is already installed, and a version never changes; use the next one`);
+  if (!problems.length && !manifest.tests?.length) problems.push("it has no tests");
+  if (problems.length) return no(`The component has problems; fix them and propose again: ${problems.join("; ")}`);
+  if (!ctx.onComponent || !ctx.test) return no("Components can't be proposed here.");
+  const tests = await ctx.test(manifest);
+  const failed = tests.filter((t) => !t.ok);
+  if (failed.length) return no(`${failed.length} of ${tests.length} tests failed; fix it and propose again: ${failed.map((t) => `${t.name}: ${t.problems.join(", ")}`).join("; ")}`);
+  ctx.onComponent({ reason, manifest, tests });
+  return { content: `Valid, and its ${tests.length} tests pass. Shown to the person, who decides whether to install it. It isn't installed yet.` };
+};
 
 const runTool = async (name: string, input: unknown, ctx: Ctx): Promise<{ content: string; is_error?: boolean }> => {
   const head = await ctx.store.head(ctx.appId);
   if (!head) return { content: "The workspace doesn't exist yet.", is_error: true };
+  if (name === "propose_component") return proposeComponent(input, ctx);
   if (name === "read_workspace") {
+    const one = typeof input === "object" && input !== null && "package" in input ? String(input.package) : undefined;
+    if (one !== undefined) return ctx.packages.has(one) ? { content: JSON.stringify(ctx.packages.get(one)) } : { content: `${one} isn't installed.`, is_error: true };
     const g = head.graph;
     const catalogue = [...ctx.packages].map(([key, m]) => ({
       package: key, title: m.title, description: m.description, ports: m.ports, configSchema: m.configSchema,
-      capabilities: m.capabilities, data: m.data, entry: m.entry.type,
+      capabilities: m.capabilities, data: m.data, entry: m.entry.type, dependencies: m.dependencies,
     }));
     // What each existing connection actually carries, once settings and upstream blocks narrow it.
     const c = effectiveContracts(g, ctx.packages);

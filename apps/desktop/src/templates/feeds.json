@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "id": "feeds",
+  "name": "Feed reader",
+  "description": "Follow one site's articles from its RSS or Atom feed. Nothing is stored.",
+  "graph": {
+    "instances": {
+      "feed": {
+        "package": "examples.feed-source@1.0.0",
+        "config": {
+          "url": "https://www.nasa.gov/feed/",
+          "limit": 50
+        }
+      },
+      "article": {
+        "package": "examples.article@1.0.0"
+      }
+    },
+    "edges": [
+      {
+        "id": "feed.article-article.article",
+        "from": {
+          "instance": "feed",
+          "port": "article"
+        },
+        "to": {
+          "instance": "article",
+          "port": "article"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "feed",
+          "region": "left",
+          "title": "Articles"
+        },
+        {
+          "instance": "article",
+          "region": "main",
+          "title": "Article"
+        }
+      ],
+      "sizes": {
+        "left": 420
+      }
+    }
+  },
+  "ask": {
+    "instance": "feed",
+    "key": "url",
+    "label": "Feed address"
+  }
+}

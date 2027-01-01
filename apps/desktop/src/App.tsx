@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import type { Revision } from "@matter/runtime";
-import { appLibrary, createBackup, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
+import { appLibrary, createBackup, dataHost, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
 import { openApp, startApp, type AppSummary, type Template } from "./apps";
 import { Library } from "./Library";
 import { Backups } from "./Backups";
 import { applyInstalled, packages } from "./builtins";
 import { AppView, useSession } from "./AppView";
 import { Catalogue } from "./Catalogue";
+import { usesData } from "./apps";
+import { Workshop } from "./studio/Workshop";
 import { Change } from "./Change";
 import { Compose } from "./Compose";
 import { History } from "./History";
@@ -21,8 +23,9 @@ type Boot =
   | { state: "loading" }
   | { state: "damaged"; problems: string[] }
   | { state: "library"; apps: AppSummary[]; note?: string }
+  | { state: "workshop" }
   | { state: "broken"; error: string }
-  | { state: "ready"; app: AppSummary; revision: Revision };
+  | { state: "ready"; app: AppSummary; revision: Revision; way?: "blocks" | "describe" };
 
 const LAST_APP = "matter.lastApp";
 const PROFILE = "matter.profile";
@@ -44,7 +47,7 @@ export const App = ({ templates }: { templates: Template[] }) => {
     setBoot({ state: "library", apps: await appLibrary.list(), note });
   }, []);
 
-  const open = useCallback(async (appId: string) => {
+  const open = useCallback(async (appId: string, way?: "blocks" | "describe") => {
     setBoot({ state: "loading" });
     try {
       const opened = await openApp(revisionStore, packages, appId);
@@ -52,7 +55,7 @@ export const App = ({ templates }: { templates: Template[] }) => {
       const app = (await appLibrary.list()).find((a) => a.id === appId);
       if (!app) return setBoot({ state: "broken", error: `there's no app ${appId}` });
       localStorage.setItem(LAST_APP, appId);
-      setBoot({ state: "ready", app, revision: opened.revision });
+      setBoot({ state: "ready", app, revision: opened.revision, way });
     } catch (e) {
       setBoot({ state: "broken", error: errorText(e) });
     }
@@ -118,15 +121,17 @@ export const App = ({ templates }: { templates: Template[] }) => {
       />
     );
   }
+  if (boot.state === "workshop") return <Workshop onOpenApp={(id) => void open(id)} onBack={() => void showLibrary()} />;
   if (boot.state === "library") {
     const rename = (name: string) => saveProfile({ email: "", ...profile, name });
-    return <Library person={profile?.name} onRename={rename} apps={boot.apps} templates={templates} note={boot.note} onOpen={open} onChanged={showLibrary} />;
+    return <Library person={profile?.name} onRename={rename} apps={boot.apps} templates={templates} note={boot.note} onOpen={(id, way) => void open(id, way)} onWorkshop={() => setBoot({ state: "workshop" })} onChanged={showLibrary} />;
   }
   return (
     <Workspace
       key={boot.app.id}
       name={boot.app.name}
       revision={boot.revision}
+      way={boot.way}
       onChanged={(revision) => setBoot({ ...boot, revision })}
       onLibrary={() => {
         localStorage.removeItem(LAST_APP);
@@ -136,15 +141,22 @@ export const App = ({ templates }: { templates: Template[] }) => {
   );
 };
 
-type WorkspaceProps = { name: string; revision: Revision; onChanged: (r: Revision) => void; onLibrary: () => void };
+type WorkspaceProps = { name: string; revision: Revision; way?: "blocks" | "describe"; onChanged: (r: Revision) => void; onLibrary: () => void };
 
-const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => {
+const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps) => {
   const { graph } = revision;
   const live = useSession(graph);
   const session = live && "session" in live ? live.session : null;
-  const [mode, setMode] = useState<Mode>("app");
+  const [mode, setMode] = useState<Mode>(way === "blocks" ? "compose" : "app");
   const [list, setList] = useState("");
-  const [helping, setHelping] = useState(false);
+  const [helping, setHelping] = useState(way === "describe");
+  // Data is for apps that keep some: one whose blocks use lists, or that has a list already.
+  const [lists, setLists] = useState(0);
+  useEffect(() => {
+    let gone = false;
+    dataHost(graph.appId).collections().then((c) => !gone && setLists(c.length), (e) => !gone && setStatus({ text: errorText(e), failed: true }));
+    return () => void (gone = true);
+  }, [graph, mode]);
   // An empty app has no panels to point at, so its tutorial starts at Change.
   const startTour = () => ({ step: graph.layout.panels.length ? 0 : 1, from: graph.revision });
   const [tour, setTour] = useState(() => (localStorage.getItem(TOUR_DUE) ? startTour() : null));
@@ -203,7 +215,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
         </div>
         <div className="tabs">
           {tab("app", "Workspace", "workspace")}
-          {tab("data", "Data", "data")}
+          {(lists > 0 || mode === "data" || usesData(graph, packages)) && tab("data", "Data", "data")}
           {tab("change", "Change", "compose")}
           {tab("history", "History", "history")}
           {tab("catalogue", "Catalogue", "catalogue")}
@@ -226,7 +238,7 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
       {mode === "data" ? (
         <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus({ text: "Saved." }); }} onShow={(id) => { setList(id); setMode("change"); }} />
       ) : mode === "change" ? (
-        <Change head={revision} list={list} onSaved={saved} onAdvanced={() => setMode("compose")} />
+        <Change head={revision} list={list} onSaved={saved} onAdvanced={() => setMode("compose")} onData={() => setMode("data")} />
       ) : mode === "compose" ? (
         <Compose head={revision} session={session} onSaved={saved} />
       ) : mode === "catalogue" ? (
@@ -237,8 +249,11 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
         <div className="splash">
           <Cover />
           <h2>This app is empty</h2>
-          <p className="muted">Add something to it, or go back to All apps and tell Matter what you want to keep track of.</p>
-          <button className="primary" onClick={() => setMode("change")}>Add something</button>
+          <p className="muted">Add something to it, or go back to All apps and start from one that's already made.</p>
+          <div className="row">
+            <button className="primary" onClick={() => setMode("compose")}>Put blocks together</button>
+            <button onClick={() => setMode("change")}>Add a list or a note</button>
+          </div>
         </div>
       ) : live === null ? (
         <div className="splash"><p className="muted">Starting…</p></div>

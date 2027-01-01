@@ -11,7 +11,13 @@ export type Template = {
   name: string;
   description: string;
   graph: Pick<Graph, "instances" | "edges" | "layout" | "bindings">;
+  /** A setting the person fills in before the app is made, such as an address. */
+  ask?: { instance: string; key: string; label: string };
 };
+
+/** Whether anything in an app, components' insides included, keeps records in a list. */
+export const usesData = (graph: Graph, packages: PackageIndex) =>
+  validateGraph(graph, packages).required.some((r) => r.capability.startsWith("collection."));
 
 export const newAppId = () => `app-${crypto.randomUUID().slice(0, 8)}`;
 

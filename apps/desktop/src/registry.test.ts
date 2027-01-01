@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { digest, validateManifest } from "@matter/protocol";
+import { digest, packageRef, validatePackage, type Manifest } from "@matter/protocol";
+import { manifests } from "./builtins";
 import registry from "./registry.json";
 import { formatReference } from "./blocks/Citations";
 
 describe("catalogue", () => {
   it("every entry is a valid manifest whose digest matches (the host checks the same digests)", async () => {
+    const index = new Map(manifests.map((m) => [packageRef(m), m] as const));
     for (const p of registry.packages) {
-      expect(validateManifest(p.manifest)).toEqual([]);
+      expect(validatePackage(p.manifest, index)).toEqual([]); // so each comes after what it needs
       expect(await digest(p.manifest)).toBe(p.digest);
+      index.set(packageRef(p.manifest as Manifest), p.manifest as Manifest);
     }
   });
 });

@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 import type { Graph, Manifest } from "@matter/protocol";
 import { packages } from "./builtins";
+import { shelf } from "./install";
 import { nameOf } from "./simple";
 
 type Look = Pick<Manifest, "kind" | "entry">;
@@ -10,7 +11,7 @@ const handlerOf = (m: Look) => (m.entry.type === "builtin" ? m.entry.handler : "
 
 const INPUTS = ["input", "form", "recordSelector", "button", "tasks"];
 // Blocks with a lot to show take the room in their region; the rest are only as tall as they need.
-const FILLS = ["sources", "pdfViewer", "notes", "notesBySource", "tasks", "citations", "table", "recordDetail", "declarative"];
+const FILLS = ["sources", "pdfViewer", "notes", "notesBySource", "tasks", "citations", "table", "recordDetail", "declarative", "textView", "textEditor", "itemList"];
 
 /** Blue holds data, yellow works on it, red changes it; on screen, sky takes input and green shows. */
 export const tintOf = (m: Look | undefined) => {
@@ -25,6 +26,9 @@ export const fills = (m: Look | undefined) => !!m && FILLS.includes(handlerOf(m)
 export const tint = (c: string) => ({ "--c": c }) as CSSProperties;
 
 export const Brick = ({ of }: { of: Look | undefined }) => <span className="brick" style={tint(tintOf(of))} aria-hidden />;
+
+// A template can show a component before it's installed.
+const known = (ref = "") => packages.get(ref) ?? shelf.get(ref);
 
 const COLS = 12;
 const ROWS = 7;
@@ -42,7 +46,7 @@ export const plates = (graph: Pick<Graph, "instances" | "layout">): Plate[] => {
 
   const stack = (ids: string[], at: number, y: number, width: number, height: number) => {
     const shown = ids.slice(0, height);
-    const look = (id: string) => packages.get(graph.instances[id]?.package ?? "");
+    const look = (id: string) => known(graph.instances[id]?.package);
     const big = shown.filter((id) => fills(look(id)));
     // A form is a few fields tall, when there's room for it.
     const rows = shown.map((id) => { const m = look(id); return m && handlerOf(m) === "form" ? 3 : 1; });
@@ -66,7 +70,7 @@ export const Cover = ({ graph, named }: { graph?: Pick<Graph, "instances" | "lay
         <span
           key={p.id}
           className="plate"
-          style={{ ...tint(tintOf(packages.get(graph.instances[p.id]?.package ?? ""))), "--x": p.x, "--y": p.y, "--w": p.w, "--h": p.h, "--i": i } as CSSProperties}
+          style={{ ...tint(tintOf(known(graph.instances[p.id]?.package))), "--x": p.x, "--y": p.y, "--w": p.w, "--h": p.h, "--i": i } as CSSProperties}
         >
           {named && <b>{nameOf(graph, p.id)}</b>}
         </span>

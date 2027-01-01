@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { describeGrant, type Revision } from "@matter/runtime";
-import { describeOp, runTurn, warnings, type CollectionShape, type Pending, type Turn } from "./agent";
+import { packageRef } from "@matter/protocol";
+import { describeGrant, runComponentTests, type Revision } from "@matter/runtime";
+import { describeOp, runTurn, warnings, type CollectionShape, type Pending, type PendingComponent, type Turn } from "./agent";
 import { approve } from "./draft";
-import { assistant, dataHost, errorText, revisionStore, schemaHost } from "./host";
+import { assistant, dataHost, draftHost, errorText, revisionStore, schemaHost } from "./host";
 import { packages } from "./builtins";
 import { Icon } from "./icons";
+import { installMade } from "./install";
+import { implementations, sandbox } from "./runtime";
+import { accessLines, draftFrom } from "./studio/draft";
 
 type Line = { who: "you" | "assistant" | "note"; text: string };
 
@@ -14,6 +18,8 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [component, setComponent] = useState<PendingComponent | null>(null);
+  const [typing, setTyping] = useState("");
   const [error, setError] = useState<string | null>(null);
   // Off until the person turns it on, and only for this conversation.
   const [shareStructure, setShareStructure] = useState(false);
@@ -26,7 +32,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
   // Braces matter: newer engines return a Promise from scrollIntoView, which React would call as cleanup.
   useEffect(() => {
     log.current?.lastElementChild?.scrollIntoView({ block: "end" });
-  }, [lines, pending]);
+  }, [lines, pending, component, typing]);
 
   // The model hears the outcome on its next turn, so it never assumes an unapproved change landed.
   const tellModel = (note: string) => {
@@ -43,16 +49,41 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
     setBusy(true);
     const before = history.current.length;
     try {
-      const out = await runTurn(history.current, text, assistant.step, {
+      const out = await runTurn(history.current, text, (messages) => (setTyping(""), assistant.step(messages, (more) => setTyping((t) => t + more))), {
         store: revisionStore,
         packages,
         appId: head.appId,
         onPending: setPending,
+        onComponent: setComponent,
+        test: (m) => runComponentTests(m, { packages, implementations, sandbox }),
         collections: shareStructure ? () => collectionShapes(head.appId) : undefined,
       });
       setLines((l) => [...l, ...out.said.map((t) => ({ who: "assistant" as const, text: t }))]);
     } catch (e) {
       history.current.length = before; // drop the half turn so the next request is well formed
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      setTyping("");
+    }
+  };
+
+  const decideComponent = async (answer: "install" | "draft" | "no") => {
+    if (!component) return;
+    const { manifest } = component;
+    setBusy(true);
+    setError(null);
+    try {
+      // The same checks and the same host command as any other component.
+      if (answer === "install") await installMade(manifest);
+      if (answer !== "no") await draftHost.save(draftFrom(manifest, packages));
+      setComponent(null);
+      tellModel(
+        answer === "install" ? `The person installed ${packageRef(manifest)}. It isn't in the app yet.`
+        : answer === "draft" ? `The person put ${packageRef(manifest)} in their workshop to work on. It isn't installed.`
+        : "The person declined that component. It isn't installed.",
+      );
+    } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
@@ -94,14 +125,15 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
           <ol className="chat" ref={log}>
             {lines.length === 0 && (
               <li className="muted small">
-                Ask for a change to this app, like "move that block to the right column" or "add a block for to-dos". The assistant sees your layout, not
+                Ask for a change to this app, like "move that block to the right column" or "make a block that counts words". The assistant sees your layout, not
                 the records in your blocks, and nothing changes until you approve.
               </li>
             )}
             {lines.map((l, i) => (
               <li key={i} className={`msg ${l.who}`}>{l.text}</li>
             ))}
-            {busy && <li className="msg assistant muted">Thinking…</li>}
+            {busy && <li className="msg assistant muted">{typing || "Thinking…"}</li>}
+            {component && <ComponentReview p={component} busy={busy} onDecide={decideComponent} />}
             {pending && (
               <li className="review">
                 <strong>Proposed change</strong>
@@ -136,7 +168,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
             <textarea
               rows={2}
               value={draft}
-              placeholder="Ask for a layout change…"
+              placeholder="Ask for a change or a new block…"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -150,6 +182,28 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
         </>
       )}
     </aside>
+  );
+};
+
+const ComponentReview = ({ p: { reason, manifest: m, tests }, busy, onDecide }: { p: PendingComponent; busy: boolean; onDecide: (answer: "install" | "draft" | "no") => void }) => {
+  const access = accessLines(m, packages);
+  const ports = (dir: "inputs" | "outputs") => Object.entries(m.ports[dir] ?? {}).map(([n, port]) => `${n} (${port.schema})`).join(", ") || "nothing";
+  return (
+    <li className="review">
+      <strong>New component: {m.title}</strong>
+      <p>{reason}</p>
+      <p className="small">{m.entry.type === "sandboxed" ? "New code, written by the assistant. It runs sealed off from your files, the web and your data." : "Made only of blocks you already have. It adds no new code."}</p>
+      <p className="small">Goes in: {ports("inputs")}. Comes out: {ports("outputs")}.</p>
+      {m.dependencies && Object.keys(m.dependencies).length > 0 && <p className="small">Made with {Object.entries(m.dependencies).map(([id, v]) => `${id}@${v}`).join(", ")}.</p>}
+      {access.length > 0 ? <><p className="small">An app that uses it will ask to:</p><ul className="small">{access.map((a) => <li key={a}>{a}</li>)}</ul></> : <p className="small">It asks for no access.</p>}
+      <p className="small">{tests.length} tests passed: {tests.map((t) => t.name).join(", ")}. The assistant wrote them too.</p>
+      <details><summary className="small">{m.entry.type === "sandboxed" ? "Its code" : "Its manifest"}</summary><pre className="text-code">{m.entry.type === "sandboxed" ? m.entry.source : JSON.stringify(m, null, 2)}</pre></details>
+      <div className="review-actions">
+        <button className="primary" onClick={() => onDecide("install")} disabled={busy}>Install</button>
+        <button onClick={() => onDecide("draft")} disabled={busy}>Open later in the workshop</button>
+        <button onClick={() => onDecide("no")} disabled={busy}>Decline</button>
+      </div>
+    </li>
   );
 };
 

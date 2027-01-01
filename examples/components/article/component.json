@@ -1,0 +1,27 @@
+{
+  "apiVersion": "matter/v2", "kind": "component", "runtime": 1,
+  "id": "examples.article", "version": "1.0.0", "title": "Article",
+  "description": "Shows one article from a list: its title, date, text and address.",
+  "ports": {
+    "inputs": { "article": { "type": "value", "schema": "matter.json@1" } },
+    "outputs": {
+      "title": { "type": "value", "schema": "matter.text@1" },
+      "text": { "type": "value", "schema": "matter.text@1" },
+      "link": { "type": "value", "schema": "matter.text@1" },
+      "date": { "type": "value", "schema": "matter.text@1" }
+    }
+  },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+  "entry": { "type": "sandboxed", "language": "javascript", "source": { "$file": "main.js" } },
+  "ui": { "type": "column", "children": [
+    { "type": "text", "from": "output:title", "style": "title" },
+    { "type": "text", "from": "output:date", "style": "muted" },
+    { "type": "text", "from": "output:text" },
+    { "type": "text", "from": "output:link", "style": "muted" }
+  ] },
+  "tests": [
+    { "name": "shows what was picked", "inputs": { "article": { "title": "First pour", "date": "2027-01-05", "link": "https://example.com/1", "text": "Hot." } }, "expect": { "outputs": { "title": "First pour", "date": "2027-01-05", "link": "https://example.com/1", "text": "Hot." } } },
+    { "name": "nothing picked", "expect": { "outputs": { "title": "Pick an article", "date": "", "link": "", "text": "" } } },
+    { "name": "no text of its own", "inputs": { "article": { "title": "Second" } }, "expect": { "outputs": { "title": "Second", "text": "This feed gives only the title. The address below has the rest." } } }
+  ]
+}

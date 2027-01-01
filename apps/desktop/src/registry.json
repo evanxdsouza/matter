@@ -71,6 +71,932 @@
           "view": "table:title,authors,date"
         }
       }
+    },
+    {
+      "digest": "sha256:32bee00627f8b6818c5f051e7889f574334fbf9c78e7c57d8433f658e20c0503",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "examples.feed-parser",
+        "version": "1.0.0",
+        "title": "Feed Parser",
+        "description": "Turns the text of an RSS or Atom feed into a list of articles. It computes only; loading the feed is another block's job.",
+        "ports": {
+          "inputs": {
+            "xml": {
+              "type": "value",
+              "schema": "matter.text@1"
+            }
+          },
+          "outputs": {
+            "items": {
+              "type": "value",
+              "schema": "matter.json@1"
+            },
+            "feed": {
+              "type": "value",
+              "schema": "matter.json@1"
+            },
+            "count": {
+              "type": "value",
+              "schema": "matter.number@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "// RSS 2.0, RSS 1.0 and Atom, read with a small XML reader. Markup in an article becomes plain text.\nconst ENTITIES = { amp: \"&\", lt: \"<\", gt: \">\", quot: '\"', apos: \"'\", nbsp: \" \", hellip: \"…\", mdash: \"—\", ndash: \"–\", lsquo: \"‘\", rsquo: \"’\", ldquo: \"“\", rdquo: \"”\" };\nconst decode = (s) =>\n  s.replace(/&(#x[0-9a-f]{1,6}|#\\d{1,7}|[a-z]{2,8});/gi, (whole, e) => {\n    if (e[0] !== \"#\") return ENTITIES[e.toLowerCase()] ?? whole;\n    const code = e[1].toLowerCase() === \"x\" ? parseInt(e.slice(2), 16) : Number(e.slice(1));\n    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : \"\";\n  });\n\nconst parse = (xml) => {\n  const root = { name: \"\", attrs: {}, children: [], text: \"\" };\n  const stack = [root];\n  let at = 0;\n  while (at < xml.length) {\n    const open = xml.indexOf(\"<\", at);\n    const top = stack[stack.length - 1];\n    if (open < 0) break;\n    if (open > at) top.text += decode(xml.slice(at, open));\n    const skip = (start, end) => {\n      if (!xml.startsWith(start, open)) return false;\n      const stop = xml.indexOf(end, open + start.length);\n      if (stop < 0) throw new Error(\"the feed stops in the middle\");\n      if (start === \"<![CDATA[\") top.text += xml.slice(open + start.length, stop);\n      at = stop + end.length;\n      return true;\n    };\n    if (skip(\"<!--\", \"-->\") || skip(\"<![CDATA[\", \"]]>\") || skip(\"<?\", \"?>\") || skip(\"<!\", \">\")) continue;\n    const close = tagEnd(xml, open);\n    if (close < 0) throw new Error(\"the feed stops in the middle\");\n    const tag = xml.slice(open + 1, close);\n    at = close + 1;\n    if (tag[0] === \"/\") {\n      if (stack.length > 1 && stack[stack.length - 1].name === tag.slice(1).trim().toLowerCase()) stack.pop();\n      continue;\n    }\n    const name = /^[^\\s/>]+/.exec(tag)?.[0].toLowerCase();\n    if (!name) continue;\n    const attrs = {};\n    for (const [, key, dq, sq] of tag.slice(name.length).matchAll(/([^\\s=/]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')/g)) attrs[key.toLowerCase()] = decode(dq ?? sq);\n    const node = { name, attrs, children: [], text: \"\" };\n    top.children.push(node);\n    if (!tag.endsWith(\"/\")) stack.push(node);\n    if (stack.length > 200) throw new Error(\"the feed is nested too deeply\");\n  }\n  return root;\n};\n// A \">\" inside an attribute's quotes doesn't end the tag.\nconst tagEnd = (xml, from) => {\n  let quote = \"\";\n  for (let i = from + 1; i < xml.length; i++) {\n    const c = xml[i];\n    if (quote) quote = c === quote ? \"\" : quote;\n    else if (c === '\"' || c === \"'\") quote = c;\n    else if (c === \">\") return i;\n  }\n  return -1;\n};\n\nconst find = (node, name) => node.children.find((c) => c.name === name);\nconst all = (node, name) => node.children.filter((c) => c.name === name);\nconst textOf = (node, ...names) => {\n  for (const name of names) {\n    const t = find(node, name)?.text.trim();\n    if (t) return t;\n  }\n  return \"\";\n};\nconst plain = (html) => decode(html.replace(/<(br|\\/p|\\/li|\\/h\\d|\\/div)\\b[^>]*>/gi, \"\\n\").replace(/<[^>]*>/g, \"\")).replace(/[ \\t]+/g, \" \").replace(/\\n\\s*\\n\\s*/g, \"\\n\\n\").trim();\nconst linkOf = (node) => {\n  const links = all(node, \"link\");\n  const best = links.find((l) => l.attrs.href && (!l.attrs.rel || l.attrs.rel === \"alternate\")) ?? links.find((l) => l.text.trim());\n  const link = (best?.attrs.href || best?.text || \"\").trim();\n  return /^https?:\\/\\//i.test(link) ? link : \"\"; // never pass on javascript: and friends\n};\nconst dateOf = (s) => {\n  const d = new Date(s);\n  return s && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : \"\";\n};\n\nfunction run({ inputs, config }) {\n  if (!inputs.xml) return { outputs: { items: [], feed: { title: \"\" }, count: 0 } };\n  const doc = parse(inputs.xml);\n  const top = find(doc, \"rss\") ?? find(doc, \"feed\") ?? find(doc, \"rdf:rdf\");\n  if (!top) throw new Error(\"this isn't an RSS or Atom feed\");\n  const head = find(top, \"channel\") ?? top;\n  const entries = [...all(head, \"item\"), ...all(top, \"item\"), ...all(top, \"entry\")];\n  const items = entries.slice(0, config.limit).map((e) => ({\n    title: plain(textOf(e, \"title\")) || \"(no title)\",\n    date: dateOf(textOf(e, \"pubdate\", \"published\", \"updated\", \"dc:date\")),\n    link: linkOf(e),\n    text: plain(textOf(e, \"content:encoded\", \"content\", \"description\", \"summary\")).slice(0, 20000),\n  }));\n  return { outputs: { items, feed: { title: plain(textOf(head, \"title\")), link: linkOf(head) }, count: items.length } };\n}\n"
+        },
+        "tests": [
+          {
+            "name": "RSS 2.0 with CDATA, entities and markup",
+            "inputs": {
+              "xml": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Tea &amp; Toast</title><link>https://example.com/</link><item><title><![CDATA[First <b>pour</b>]]></title><link>https://example.com/1</link><pubDate>Tue, 05 Jan 2027 08:00:00 GMT</pubDate><description>&lt;p&gt;Hot.&lt;/p&gt;</description></item><item><title>Second</title><link>javascript:alert(1)</link></item></channel></rss>"
+            },
+            "expect": {
+              "outputs": {
+                "count": 2,
+                "feed": {
+                  "title": "Tea & Toast",
+                  "link": "https://example.com/"
+                },
+                "items": [
+                  {
+                    "title": "First pour",
+                    "date": "2027-01-05",
+                    "link": "https://example.com/1",
+                    "text": "Hot."
+                  },
+                  {
+                    "title": "Second",
+                    "date": "",
+                    "link": "",
+                    "text": ""
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "Atom, with a limit",
+            "config": {
+              "limit": 1
+            },
+            "inputs": {
+              "xml": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Log</title><entry><title>One</title><link rel=\"alternate\" href=\"https://example.org/one?a=1&amp;b=2\"/><updated>2027-01-02T10:00:00Z</updated><summary>Short</summary></entry><entry><title>Two</title></entry></feed>"
+            },
+            "expect": {
+              "outputs": {
+                "count": 1,
+                "items": [
+                  {
+                    "title": "One",
+                    "date": "2027-01-02",
+                    "link": "https://example.org/one?a=1&b=2",
+                    "text": "Short"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "a web page isn't a feed",
+            "inputs": {
+              "xml": "<html><body>404</body></html>"
+            },
+            "expect": {
+              "error": "isn't an RSS or Atom feed"
+            }
+          },
+          {
+            "name": "a feed cut short",
+            "inputs": {
+              "xml": "<rss><channel><title>x</title><item"
+            },
+            "expect": {
+              "error": "stops in the middle"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:25c76c054d260a1734aa437ff61bd383e868c6114a6d0b8e6b73f822dde2a254",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "examples.text-transform",
+        "version": "1.0.0",
+        "title": "Text Transform",
+        "description": "Changes text in the way you pick: case, spaces, sorting, repeats, numbering.",
+        "ports": {
+          "inputs": {
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            }
+          },
+          "outputs": {
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "words": {
+              "type": "value",
+              "schema": "matter.number@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "way": {
+              "enum": [
+                "Leave it alone",
+                "UPPER CASE",
+                "lower case",
+                "Tidy spaces",
+                "Sort lines",
+                "Remove repeated lines",
+                "Number the lines",
+                "Only lines with a number"
+              ],
+              "default": "Tidy spaces"
+            }
+          }
+        },
+        "state": {
+          "way": ""
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "const lines = (t) => t.split(/\\r?\\n/);\nconst WAYS = {\n  \"Leave it alone\": (t) => t,\n  \"UPPER CASE\": (t) => t.toUpperCase(),\n  \"lower case\": (t) => t.toLowerCase(),\n  \"Tidy spaces\": (t) => lines(t).map((l) => l.replace(/\\s+/g, \" \").trim()).join(\"\\n\").replace(/\\n{3,}/g, \"\\n\\n\").trim(),\n  \"Sort lines\": (t) => lines(t).sort().join(\"\\n\"),\n  \"Remove repeated lines\": (t) => [...new Set(lines(t))].join(\"\\n\"),\n  \"Number the lines\": (t) => lines(t).map((l, i) => `${i + 1}. ${l}`).join(\"\\n\"),\n  \"Only lines with a number\": (t) => lines(t).filter((l) => /\\d/.test(l)).join(\"\\n\"),\n};\n\nfunction run({ inputs, state, config }) {\n  const way = state.way || config.way;\n  const before = inputs.text ?? \"\";\n  const after = WAYS[way](before);\n  return { state: { way }, outputs: { text: after, words: after.split(/\\s+/).filter(Boolean).length } };\n}\n"
+        },
+        "ui": {
+          "type": "column",
+          "children": [
+            {
+              "type": "input",
+              "state": "way",
+              "label": "Change the text",
+              "as": "select",
+              "options": [
+                "Leave it alone",
+                "UPPER CASE",
+                "lower case",
+                "Tidy spaces",
+                "Sort lines",
+                "Remove repeated lines",
+                "Number the lines",
+                "Only lines with a number"
+              ]
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Words:",
+                  "style": "muted"
+                },
+                {
+                  "type": "text",
+                  "from": "output:words"
+                }
+              ]
+            }
+          ]
+        },
+        "tests": [
+          {
+            "name": "tidies by default",
+            "inputs": {
+              "text": "  a   b \n\n\n\n c "
+            },
+            "expect": {
+              "outputs": {
+                "text": "a b\n\nc",
+                "words": 3
+              }
+            }
+          },
+          {
+            "name": "sorts",
+            "config": {
+              "way": "Sort lines"
+            },
+            "inputs": {
+              "text": "pear\napple\nfig"
+            },
+            "expect": {
+              "outputs": {
+                "text": "apple\nfig\npear"
+              }
+            }
+          },
+          {
+            "name": "nothing connected is empty, not broken",
+            "expect": {
+              "outputs": {
+                "text": "",
+                "words": 0
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:5346a7e507fd03bd263d495983630a3b4a5e514c1ea6649dd2687282fb733d22",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "examples.data-parser",
+        "version": "1.0.0",
+        "title": "Data Parser",
+        "description": "Reads JSON, CSV or “name: value” lines and gives back a list of rows.",
+        "ports": {
+          "inputs": {
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            }
+          },
+          "outputs": {
+            "rows": {
+              "type": "value",
+              "schema": "matter.json@1"
+            },
+            "kind": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "count": {
+              "type": "value",
+              "schema": "matter.number@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "const csv = (text) => {\n  const rows = [[\"\"]];\n  let quoted = false;\n  for (let i = 0; i < text.length; i++) {\n    const c = text[i];\n    const row = rows[rows.length - 1];\n    if (quoted) {\n      if (c === '\"' && text[i + 1] === '\"') (row[row.length - 1] += '\"'), i++;\n      else if (c === '\"') quoted = false;\n      else row[row.length - 1] += c;\n    } else if (c === '\"') quoted = true;\n    else if (c === \",\") row.push(\"\");\n    else if (c === \"\\n\") rows.push([\"\"]);\n    else if (c !== \"\\r\") row[row.length - 1] += c;\n  }\n  const [head, ...rest] = rows.filter((r) => r.some((c) => c.trim()));\n  return rest.map((r) => Object.fromEntries(head.map((h, i) => [h.trim() || `column ${i + 1}`, (r[i] ?? \"\").trim()])));\n};\nconst asRow = (v) => (typeof v === \"object\" && v !== null && !Array.isArray(v) ? v : { title: typeof v === \"string\" ? v : JSON.stringify(v), value: v });\n\nfunction read(text) {\n  const t = text.trim();\n  if (!t) return { kind: \"lines\", rows: [] };\n  if (t[0] === \"{\" || t[0] === \"[\") {\n    try {\n      return { kind: \"json\", rows: [].concat(JSON.parse(t)).map(asRow) };\n    } catch {\n      throw new Error(\"this starts like JSON, but it isn't valid JSON\");\n    }\n  }\n  const lines = t.split(/\\r?\\n/).filter((l) => l.trim());\n  if (lines.length > 1 && lines[0].includes(\",\") && lines.slice(1).some((l) => l.includes(\",\"))) return { kind: \"csv\", rows: csv(t) };\n  const pairs = lines.map((l) => /^([^:]{1,80}):\\s+(.*)$/.exec(l));\n  if (pairs.every(Boolean)) return { kind: \"pairs\", rows: pairs.map(([, title, value]) => ({ title: title.trim(), value: value.trim() })) };\n  return { kind: \"lines\", rows: lines.map((l) => ({ title: l.trim() })) };\n}\n\nfunction run({ inputs }) {\n  const { kind, rows } = read(inputs.text ?? \"\");\n  return { outputs: { kind, rows, count: rows.length } };\n}\n"
+        },
+        "tests": [
+          {
+            "name": "CSV with quotes",
+            "inputs": {
+              "text": "title,city\n\"Smith, Jo\",\"St. \"\"Ives\"\"\"\nLee,York\n"
+            },
+            "expect": {
+              "outputs": {
+                "kind": "csv",
+                "count": 2,
+                "rows": [
+                  {
+                    "title": "Smith, Jo",
+                    "city": "St. \"Ives\""
+                  },
+                  {
+                    "title": "Lee",
+                    "city": "York"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "JSON",
+            "inputs": {
+              "text": "[{\"title\":\"a\"},2]"
+            },
+            "expect": {
+              "outputs": {
+                "kind": "json",
+                "count": 2,
+                "rows": [
+                  {
+                    "title": "a"
+                  },
+                  {
+                    "title": "2",
+                    "value": 2
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "name: value",
+            "inputs": {
+              "text": "Name: Ada\nBorn: 1815"
+            },
+            "expect": {
+              "outputs": {
+                "kind": "pairs",
+                "rows": [
+                  {
+                    "title": "Name",
+                    "value": "Ada"
+                  },
+                  {
+                    "title": "Born",
+                    "value": "1815"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "plain lines",
+            "inputs": {
+              "text": "milk\n\neggs"
+            },
+            "expect": {
+              "outputs": {
+                "kind": "lines",
+                "count": 2,
+                "rows": [
+                  {
+                    "title": "milk"
+                  },
+                  {
+                    "title": "eggs"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "broken JSON says so",
+            "inputs": {
+              "text": "{\"a\": "
+            },
+            "expect": {
+              "error": "isn't valid JSON"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:cea689e8d5bef7a168a16b5610d7a835a37ec568dd0f19a56c81332899420b55",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "examples.feed-source",
+        "version": "1.0.0",
+        "title": "Feed",
+        "description": "Loads an RSS or Atom feed from the address in its settings and lists its articles.",
+        "capabilities": [
+          "net.fetch"
+        ],
+        "dependencies": {
+          "examples.feed-parser": "1.0.0",
+          "matter.fetch": "1.0.0",
+          "matter.item-list": "1.0.0"
+        },
+        "ports": {
+          "inputs": {
+            "refresh": {
+              "type": "event",
+              "schema": "matter.trigger@1"
+            }
+          },
+          "outputs": {
+            "items": {
+              "type": "value",
+              "schema": "matter.json@1"
+            },
+            "article": {
+              "type": "value",
+              "schema": "matter.json@1"
+            },
+            "chosen": {
+              "type": "event",
+              "schema": "matter.json@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^https://[^\\s@]+$",
+              "maxLength": 2000,
+              "title": "Feed address"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "title": "Most articles"
+            }
+          }
+        },
+        "entry": {
+          "type": "composite",
+          "graph": {
+            "instances": {
+              "load": {
+                "package": "matter.fetch@1.0.0",
+                "config": {
+                  "url": {
+                    "$config": "url"
+                  }
+                }
+              },
+              "parse": {
+                "package": "examples.feed-parser@1.0.0",
+                "config": {
+                  "limit": {
+                    "$config": "limit"
+                  }
+                }
+              },
+              "list": {
+                "package": "matter.item-list@1.0.0",
+                "config": {
+                  "titleField": "title",
+                  "subtitleField": "date",
+                  "empty": "No articles yet."
+                }
+              }
+            },
+            "edges": [
+              {
+                "id": "xml",
+                "from": {
+                  "instance": "load",
+                  "port": "text"
+                },
+                "to": {
+                  "instance": "parse",
+                  "port": "xml"
+                }
+              },
+              {
+                "id": "items",
+                "from": {
+                  "instance": "parse",
+                  "port": "items"
+                },
+                "to": {
+                  "instance": "list",
+                  "port": "items"
+                }
+              }
+            ],
+            "expose": {
+              "inputs": {
+                "refresh": [
+                  {
+                    "instance": "load",
+                    "port": "refresh"
+                  }
+                ]
+              },
+              "outputs": {
+                "items": {
+                  "instance": "parse",
+                  "port": "items"
+                },
+                "article": {
+                  "instance": "list",
+                  "port": "selected"
+                },
+                "chosen": {
+                  "instance": "list",
+                  "port": "chosen"
+                }
+              }
+            }
+          }
+        },
+        "ui": {
+          "type": "column",
+          "children": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "button",
+                  "label": "Refresh",
+                  "send": "refresh"
+                },
+                {
+                  "type": "text",
+                  "from": "config:url",
+                  "style": "muted"
+                }
+              ]
+            },
+            {
+              "type": "block",
+              "block": "list"
+            }
+          ]
+        },
+        "tests": [
+          {
+            "name": "loads and lists",
+            "config": {
+              "url": "https://example.com/feed"
+            },
+            "host": [
+              {
+                "operation": "net.fetch",
+                "result": {
+                  "text": "<rss><channel><item><title>Hi</title></item></channel></rss>",
+                  "status": 200,
+                  "type": "text/xml",
+                  "url": "https://example.com/feed"
+                }
+              }
+            ],
+            "expect": {
+              "outputs": {
+                "items": [
+                  {
+                    "title": "Hi",
+                    "date": "",
+                    "link": "",
+                    "text": ""
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "refresh loads again",
+            "config": {
+              "url": "https://example.com/feed"
+            },
+            "host": [
+              {
+                "operation": "net.fetch",
+                "result": {
+                  "text": "<rss><channel></channel></rss>",
+                  "status": 200,
+                  "type": "text/xml",
+                  "url": "https://example.com/feed"
+                }
+              },
+              {
+                "operation": "net.fetch",
+                "result": {
+                  "text": "<rss><channel><item><title>New</title></item></channel></rss>",
+                  "status": 200,
+                  "type": "text/xml",
+                  "url": "https://example.com/feed"
+                }
+              }
+            ],
+            "send": [
+              {
+                "port": "refresh"
+              }
+            ],
+            "expect": {
+              "outputs": {
+                "items": [
+                  {
+                    "title": "New",
+                    "date": "",
+                    "link": "",
+                    "text": ""
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "a missing feed is an error, not an empty list",
+            "config": {
+              "url": "https://example.com/feed"
+            },
+            "host": [
+              {
+                "operation": "net.fetch",
+                "result": {
+                  "text": "gone",
+                  "status": 404,
+                  "type": "text/plain",
+                  "url": "https://example.com/feed"
+                }
+              }
+            ],
+            "expect": {
+              "error": "answered with an error (404)"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:048f952e24d7e62cc5dcd2c08048734cdcb1af28b190f52485ef20a2ef92b362",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "examples.document-processor",
+        "version": "1.0.0",
+        "title": "Document Processor",
+        "description": "Takes the text out of a picked document and changes it the way you choose.",
+        "capabilities": [
+          "asset.read"
+        ],
+        "dependencies": {
+          "examples.text-transform": "1.0.0",
+          "matter.document-text": "1.0.0"
+        },
+        "ports": {
+          "inputs": {
+            "file": {
+              "type": "value",
+              "schema": "matter.fileRef@1"
+            }
+          },
+          "outputs": {
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "original": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "info": {
+              "type": "value",
+              "schema": "matter.json@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "way": {
+              "enum": [
+                "Leave it alone",
+                "UPPER CASE",
+                "lower case",
+                "Tidy spaces",
+                "Sort lines",
+                "Remove repeated lines",
+                "Number the lines",
+                "Only lines with a number"
+              ],
+              "default": "Tidy spaces",
+              "title": "Change the text"
+            }
+          }
+        },
+        "entry": {
+          "type": "composite",
+          "graph": {
+            "instances": {
+              "read": {
+                "package": "matter.document-text@1.0.0"
+              },
+              "change": {
+                "package": "examples.text-transform@1.0.0",
+                "config": {
+                  "way": {
+                    "$config": "way"
+                  }
+                }
+              }
+            },
+            "edges": [
+              {
+                "id": "text",
+                "from": {
+                  "instance": "read",
+                  "port": "text"
+                },
+                "to": {
+                  "instance": "change",
+                  "port": "text"
+                }
+              }
+            ],
+            "expose": {
+              "inputs": {
+                "file": [
+                  {
+                    "instance": "read",
+                    "port": "file"
+                  }
+                ]
+              },
+              "outputs": {
+                "text": {
+                  "instance": "change",
+                  "port": "text"
+                },
+                "original": {
+                  "instance": "read",
+                  "port": "text"
+                },
+                "info": {
+                  "instance": "read",
+                  "port": "info"
+                }
+              }
+            }
+          }
+        },
+        "ui": {
+          "type": "block",
+          "block": "change"
+        },
+        "tests": [
+          {
+            "name": "reads, then changes",
+            "config": {
+              "way": "UPPER CASE"
+            },
+            "inputs": {
+              "file": {
+                "assetId": "res:1",
+                "mime": "text/plain",
+                "name": "a.txt"
+              }
+            },
+            "host": [
+              {
+                "operation": "document.extract",
+                "result": {
+                  "text": "hello",
+                  "info": {
+                    "name": "a.txt",
+                    "pages": 1
+                  }
+                }
+              }
+            ],
+            "expect": {
+              "outputs": {
+                "text": "HELLO",
+                "original": "hello",
+                "info": {
+                  "name": "a.txt",
+                  "pages": 1
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:572cf7647952fceb32fbc839c277a10762fe41bb4fcb72ab570ae8b685190566",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "examples.article",
+        "version": "1.0.0",
+        "title": "Article",
+        "description": "Shows one article from a list: its title, date, text and address.",
+        "ports": {
+          "inputs": {
+            "article": {
+              "type": "value",
+              "schema": "matter.json@1"
+            }
+          },
+          "outputs": {
+            "title": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "link": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "date": {
+              "type": "value",
+              "schema": "matter.text@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "const word = (v) => (typeof v === \"string\" ? v : \"\");\n\nfunction run({ inputs }) {\n  const a = inputs.article;\n  if (!a) return { outputs: { title: \"Pick an article\", date: \"\", text: \"\", link: \"\" } };\n  return { outputs: { title: word(a.title), date: word(a.date), link: word(a.link), text: word(a.text) || \"This feed gives only the title. The address below has the rest.\" } };\n}\n"
+        },
+        "ui": {
+          "type": "column",
+          "children": [
+            {
+              "type": "text",
+              "from": "output:title",
+              "style": "title"
+            },
+            {
+              "type": "text",
+              "from": "output:date",
+              "style": "muted"
+            },
+            {
+              "type": "text",
+              "from": "output:text"
+            },
+            {
+              "type": "text",
+              "from": "output:link",
+              "style": "muted"
+            }
+          ]
+        },
+        "tests": [
+          {
+            "name": "shows what was picked",
+            "inputs": {
+              "article": {
+                "title": "First pour",
+                "date": "2027-01-05",
+                "link": "https://example.com/1",
+                "text": "Hot."
+              }
+            },
+            "expect": {
+              "outputs": {
+                "title": "First pour",
+                "date": "2027-01-05",
+                "link": "https://example.com/1",
+                "text": "Hot."
+              }
+            }
+          },
+          {
+            "name": "nothing picked",
+            "expect": {
+              "outputs": {
+                "title": "Pick an article",
+                "date": "",
+                "link": "",
+                "text": ""
+              }
+            }
+          },
+          {
+            "name": "no text of its own",
+            "inputs": {
+              "article": {
+                "title": "Second"
+              }
+            },
+            "expect": {
+              "outputs": {
+                "title": "Second",
+                "text": "This feed gives only the title. The address below has the rest."
+              }
+            }
+          }
+        ]
+      }
     }
   ]
 }

@@ -2,9 +2,10 @@
 import type { Reply, Turn } from "./agent";
 import type { InstalledPackage } from "./builtins";
 import type { AppSummary } from "./apps";
-import { invoke } from "@tauri-apps/api/core";
-import { RevisionConflict, type Revision, type RevisionStore } from "@matter/runtime";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { RevisionConflict, type Bundle, type Revision, type RevisionStore } from "@matter/runtime";
 import type { SchemaDefinition } from "@matter/protocol";
+import type { Draft } from "./studio/draft";
 
 export type HostError = { code: string; message: string };
 
@@ -39,6 +40,13 @@ export const revisionStore: RevisionStore = {
   },
 };
 
+type Starts = { name: string; schemas?: SchemaDefinition[]; collections?: { id: string; name: string; schema: string }[] };
+/** A store whose first commit makes the app, its name, its kinds of data and its lists together, or nothing. */
+export const newAppStore = ({ name, schemas = [], collections = [] }: Starts): RevisionStore => ({
+  ...revisionStore,
+  commit: async (revision, _head, grants) => void (await invoke("app_create", { new: { revision, grants: [...grants], name, schemas, collections } })),
+});
+
 export const appLibrary = {
   list: () => invoke<AppSummary[]>("apps_list"),
   rename: (appId: string, name: string) => invoke<void>("app_rename", { appId, name }),
@@ -53,14 +61,27 @@ export const assistant = {
   status: () => invoke<boolean>("assistant_status"),
   connect: (key: string) => invoke<void>("assistant_connect", { key }),
   forget: () => invoke<void>("assistant_forget"),
-  step: (messages: Turn[]) => invoke<Reply>("assistant_step", { messages }),
+  /** `onText` hears the words as they come; the reply is what counts. */
+  step: (messages: Turn[], onText: (text: string) => void) => {
+    const channel = new Channel<string>();
+    channel.onmessage = onText;
+    return invoke<Reply>("assistant_step", { messages, onText: channel });
+  },
 };
 export const packageHost = {
   list: () => invoke<InstalledPackage[]>("packages_list"),
   install: (manifest: unknown, digest: string) => invoke<InstalledPackage>("package_install", { manifest, digest }),
-  // null when the user cancels the picker.
-  installFile: () => invoke<InstalledPackage | null>("package_install_file"),
+  /** What's in a package file the person picks, to look over first. null when they cancel. */
+  pickFile: () => invoke<unknown>("package_pick_file"),
+  installBundle: (bundle: Bundle, source: "file" | "made") => invoke<InstalledPackage[]>("bundle_install", { bundle, source }),
+  // false when the person cancels the save dialog.
+  export: (bundle: Bundle, name: string) => invoke<boolean>("bundle_export", { bundle, name }),
   uninstall: (key: string) => invoke<void>("package_uninstall", { key }),
+};
+export const draftHost = {
+  list: async () => (await invoke<{ id: string; doc: Draft; updatedAt: string }[]>("drafts_list")).map((d) => ({ ...d.doc, id: d.id })),
+  save: (draft: Draft) => invoke<void>("draft_save", { id: draft.id, doc: draft }),
+  remove: (id: string) => invoke<void>("draft_delete", { id }),
 };
 export type BackupInfo = { name: string; createdAt: number; automatic: boolean; records: number | null };
 export const recovery = {

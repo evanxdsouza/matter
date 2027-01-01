@@ -6,7 +6,8 @@ import { Cover, tint } from "./bricks";
 import { Icon } from "./icons";
 import { Maker } from "./Maker";
 import { STARTERS, type Starter } from "./simple";
-import { appLibrary, errorText, isHostError, revisionStore } from "./host";
+import { appLibrary, errorText, isHostError, newAppStore, revisionStore } from "./host";
+import { installFor } from "./install";
 
 type Props = {
   person?: string;
@@ -14,7 +15,9 @@ type Props = {
   apps: AppSummary[];
   templates: Template[];
   note?: string;
-  onOpen: (appId: string) => void;
+  /** `way` is where the new app opens: on its blocks, or with the assistant beside it. */
+  onOpen: (appId: string, way?: "blocks" | "describe") => void;
+  onWorkshop: () => void;
   onChanged: (note?: string) => Promise<void>;
 };
 
@@ -82,11 +85,12 @@ const LOOSE = [["--blue", 0, 1, 4, 2], ["--yellow", 4, 2, 2, 3], ["--green", 6, 
 
 const STUDS = ["--blue", "--green", "--yellow", "--red", "--sky"];
 
-export const Library = ({ person, onRename, apps, templates, note, onOpen, onChanged }: Props) => {
+export const Library = ({ person, onRename, apps, templates, note, onOpen, onWorkshop, onChanged }: Props) => {
   const graphs = useGraphs(apps);
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [making, setMaking] = useState<Starter | null>(null);
+  const [asking, setAsking] = useState<{ template: Template; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,14 +107,19 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onCha
   };
 
   // The host asks natively for any access the new app's blocks declare; a blank app asks for none.
-  const create = (fallbackName: string, template?: Template) =>
+  const create = (fallbackName: string, template?: Template, way?: "blocks" | "describe", answer?: string) =>
     run(async () => {
       const id = newAppId();
-      await createAppFromGraph(revisionStore, packages, template ? graphFromTemplate(template, id) : blankGraph(id));
-      await appLibrary.rename(id, name.trim() || fallbackName);
+      const graph = template ? graphFromTemplate(template, id) : blankGraph(id);
+      if (template?.ask && answer !== undefined) graph.instances[template.ask.instance]!.config![template.ask.key] = answer.trim();
+      // Components a template is made with are installed first. That alone gives them no access.
+      await installFor(graph);
+      await createAppFromGraph(newAppStore({ name: name.trim() || fallbackName }), packages, graph);
       setName("");
-      onOpen(id);
+      setAsking(null);
+      onOpen(id, way);
     });
+  const start = (t: Template) => (t.ask ? setAsking({ template: t, value: String(t.graph.instances[t.ask.instance]?.config?.[t.ask.key] ?? "") }) : void create(t.name, t));
 
   const rename = (id: string, to: string) =>
     run(async () => {
@@ -140,7 +149,7 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onCha
       <header data-tauri-drag-region>
         <p className="brand">matter.</p>
         {apps.length ? <Greeting person={person} onRename={onRename} /> : <h1>{person ? `Let's make your first app, ${person}` : "Let's make your first app"}</h1>}
-        {apps.length === 0 && <p className="lede">Say what you want to keep track of. Matter picks the blocks and puts them together for you.</p>}
+        {apps.length === 0 && <p className="lede">Start from nothing, from blocks, from one of the apps below, or just say what you want.</p>}
       </header>
       {note && <p className="message" role="status">{note}</p>}
       {error && <p className="message error" role="alert">{error}</p>}
@@ -184,21 +193,27 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onCha
       )}
 
       <section className="new-app">
-        <h2>What do you want to keep track of?</h2>
-        <ul className="starters">
-          {STARTERS.map((s, i) => (
-            <li key={s.name}><button style={tint(`var(${STUDS[i % STUDS.length]})`)} onClick={() => setMaking(s)} disabled={busy}><span className="brick" aria-hidden />{s.name}</button></li>
-          ))}
-          <li><button style={tint("var(--grey)")} onClick={() => setMaking({ name: "", details: [{ label: "", kind: "text", choices: "" }] })} disabled={busy}><span className="brick" aria-hidden />Something else</button></li>
-        </ul>
         <div className="new-app-head">
-          <h2>Or start from one of these</h2>
+          <h2>Make something</h2>
           <input aria-label="Name for the new app" placeholder="Name your app (optional)" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </div>
+        <ul className="ways">
+          <li><button onClick={() => create("Untitled app")} disabled={busy}><Icon name="workspace" /><strong>Blank app</strong><span className="muted small">An empty baseplate. No data, no setup.</span></button></li>
+          <li><button onClick={() => create("Untitled app", undefined, "blocks")} disabled={busy}><Icon name="compose" /><strong>Put blocks together</strong><span className="muted small">Pick blocks and components, and wire them up.</span></button></li>
+          <li><button onClick={() => create("Untitled app", undefined, "describe")} disabled={busy}><Icon name="assistant" /><strong>Describe it</strong><span className="muted small">The assistant suggests, you approve. Needs your own API key.</span></button></li>
+          <li><button onClick={onWorkshop} disabled={busy}><Icon name="catalogue" /><strong>Make a block</strong><span className="muted small">Open the workshop and make one your apps can share.</span></button></li>
+        </ul>
+        <h2>Start from one of these</h2>
+        {asking && (
+          <form className="data-card ask-first" onSubmit={(e) => (e.preventDefault(), void create(asking.template.name, asking.template, undefined, asking.value))}>
+            <label>{asking.template.ask!.label}<input autoFocus required value={asking.value} maxLength={2000} onChange={(e) => setAsking({ ...asking, value: e.target.value })} /></label>
+            <div className="actions"><button className="primary" disabled={busy || !asking.value.trim()}>Make {asking.template.name}</button><button type="button" onClick={() => setAsking(null)}>Cancel</button></div>
+          </form>
+        )}
         <ul className="templates">
           {templates.map((t) => (
             <li key={t.id} className="app-card">
-              <button className="app-open" onClick={() => create(t.name, t)} disabled={busy}>
+              <button className="app-open" onClick={() => start(t)} disabled={busy}>
                 <Cover graph={t.graph} />
                 <span className="template-text">
                   <strong>{t.name}</strong>
@@ -207,15 +222,13 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onCha
               </button>
             </li>
           ))}
-          <li className="app-card">
-            <button className="app-open" onClick={() => create("Untitled app")} disabled={busy}>
-              <Cover />
-              <span className="template-text">
-                <strong>Blank</strong>
-                <span className="muted small">An empty baseplate, for wiring blocks together yourself.</span>
-              </span>
-            </button>
-          </li>
+        </ul>
+        <h2 className="shelf-title">Or keep track of something</h2>
+        <ul className="starters">
+          {STARTERS.map((s, i) => (
+            <li key={s.name}><button style={tint(`var(${STUDS[i % STUDS.length]})`)} onClick={() => setMaking(s)} disabled={busy}><span className="brick" aria-hidden />{s.name}</button></li>
+          ))}
+          <li><button style={tint("var(--grey)")} onClick={() => setMaking({ name: "", details: [{ label: "", kind: "text", choices: "" }] })} disabled={busy}><span className="brick" aria-hidden />Something else</button></li>
         </ul>
       </section>
     </main>

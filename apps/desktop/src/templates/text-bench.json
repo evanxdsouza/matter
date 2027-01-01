@@ -1,0 +1,137 @@
+{
+  "format": 1,
+  "id": "text-bench",
+  "name": "Text bench",
+  "description": "Paste text, change it, pull rows out of it, and copy or save the result.",
+  "graph": {
+    "instances": {
+      "paste": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Paste or type",
+          "placeholder": "CSV, JSON, \u201cname: value\u201d lines, or plain text",
+          "rows": 14
+        }
+      },
+      "change": {
+        "package": "examples.text-transform@1.0.0",
+        "config": {
+          "way": "Tidy spaces"
+        }
+      },
+      "parse": {
+        "package": "examples.data-parser@1.0.0"
+      },
+      "result": {
+        "package": "matter.text-view@1.0.0",
+        "config": {
+          "format": "code"
+        }
+      },
+      "rows": {
+        "package": "matter.item-list@1.0.0",
+        "config": {
+          "empty": "Rows show up here."
+        }
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save the result\u2026",
+          "name": "result.txt"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "paste.text-change.text",
+        "from": {
+          "instance": "paste",
+          "port": "text"
+        },
+        "to": {
+          "instance": "change",
+          "port": "text"
+        }
+      },
+      {
+        "id": "change.text-parse.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "parse",
+          "port": "text"
+        }
+      },
+      {
+        "id": "change.text-result.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "result",
+          "port": "text"
+        }
+      },
+      {
+        "id": "parse.rows-rows.items",
+        "from": {
+          "instance": "parse",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "rows",
+          "port": "items"
+        }
+      },
+      {
+        "id": "change.text-save.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "paste",
+          "region": "left",
+          "title": "Text"
+        },
+        {
+          "instance": "change",
+          "region": "main",
+          "title": "Change it"
+        },
+        {
+          "instance": "result",
+          "region": "main",
+          "title": "Result",
+          "size": "large"
+        },
+        {
+          "instance": "save",
+          "region": "main",
+          "title": "Save"
+        },
+        {
+          "instance": "rows",
+          "region": "right",
+          "title": "Rows found"
+        }
+      ],
+      "sizes": {
+        "left": 380,
+        "right": 300
+      }
+    }
+  }
+}

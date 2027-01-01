@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryRevisionStore, createApp } from "@matter/runtime";
-import { runTurn, type Pending, type Reply, type Turn } from "./agent";
+import type { Manifest } from "@matter/protocol";
+import { runTurn, type Pending, type PendingComponent, type Reply, type Turn } from "./agent";
 import { approve } from "./draft";
 import { packages } from "./builtins";
 import { researchGrants, researchKit } from "./testing";
@@ -88,5 +89,50 @@ describe("runTurn", () => {
     const s = script(call("t1", "read_workspace", {}), say("ok"));
     await runTurn([], "what's in notes?", s.step, { ...ctx, collections: async () => shapes });
     expect(JSON.parse(String(s.seen[1]!.at(-1)!.content[0]!.content)).collections).toEqual(shapes);
+  });
+});
+
+describe("proposing a component", () => {
+  const shout: Manifest = {
+    apiVersion: "matter/v2", kind: "component", runtime: 1, id: "my.shout", version: "1.0.0", title: "Shout", description: "Makes text loud.",
+    ports: { inputs: { text: { type: "value", schema: "matter.text@1" } }, outputs: { text: { type: "value", schema: "matter.text@1" } } },
+    entry: { type: "sandboxed", language: "javascript", source: "const run = ({ inputs }) => ({ outputs: { text: (inputs.text ?? '').toUpperCase() } });" },
+    tests: [{ name: "loud", inputs: { text: "hi" }, expect: { outputs: { text: "HI" } } }],
+  };
+  const propose = async (manifest: unknown, ok = true) => {
+    const { ctx } = await setup();
+    const shown: PendingComponent[] = [];
+    const s = script(call("t1", "propose_component", { reason: "louder", manifest }), say("There."));
+    await runTurn([], "make it loud", s.step, { ...ctx, onComponent: (p) => shown.push(p), test: async () => [{ name: "loud", ok, problems: ok ? [] : ["text is hi"] }] });
+    return { shown, heard: s.seen[1]!.at(-1)!.content[0]! };
+  };
+
+  it("shows a sound one to the person and installs nothing", async () => {
+    const { shown, heard } = await propose(shout);
+    expect(shown.map((p) => p.manifest)).toEqual([shout]);
+    expect(String(heard.content)).toContain("isn't installed yet");
+    expect(packages.has("my.shout@1.0.0")).toBe(false);
+  });
+
+  it("sends back one that reaches too far, fails its tests or brings none", async () => {
+    const { tests: _none, ...untested } = shout;
+    for (const [manifest, ok, why] of [
+      [{ ...shout, capabilities: ["net.fetch"] }, true, "can't be given access"],
+      [shout, false, "text is hi"],
+      [untested, true, "no tests"],
+      [{ ...shout, entry: { type: "native", path: "x" } }, true, "composite or sandboxed"],
+    ] as const) {
+      const { shown, heard } = await propose(manifest, ok);
+      expect(shown).toEqual([]);
+      expect(heard.is_error).toBe(true);
+      expect(String(heard.content)).toContain(why);
+    }
+  });
+
+  it("can read one installed package whole", async () => {
+    const { ctx } = await setup();
+    const s = script(call("t1", "read_workspace", { package: "matter.fetch@1.0.0" }), say("ok"));
+    await runTurn([], "look", s.step, ctx);
+    expect(JSON.parse(String(s.seen[1]!.at(-1)!.content[0]!.content))).toEqual(packages.get("matter.fetch@1.0.0"));
   });
 });

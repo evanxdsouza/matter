@@ -17,6 +17,9 @@
             "config": { "type": "object" } } },
           { "type": "object", "additionalProperties": false, "required": ["op", "id"], "properties": {
             "op": { "const": "removeInstance" }, "id": { "type": "string" } } },
+          { "type": "object", "additionalProperties": false, "required": ["op", "id", "package"], "properties": {
+            "op": { "const": "setPackage" }, "id": { "type": "string" },
+            "package": { "type": "string", "description": "Another version of the same package, or a package with the same ports; id, settings, panel and links stay" } } },
           { "type": "object", "additionalProperties": false, "required": ["op", "id", "config"], "properties": {
             "op": { "const": "setConfig" }, "id": { "type": "string" }, "config": { "type": "object" } } },
           { "type": "object", "additionalProperties": false, "required": ["op", "from", "to"], "properties": {

@@ -12,7 +12,7 @@ import { addNote, extrasFor, moveOps, nameOf, removeOps, renameOps, type Extra, 
 
 const PLACES: Record<Region, string> = { left: "Left", main: "Middle", right: "Right", bottom: "Bottom" };
 
-export const Change = ({ head, list, onSaved, onAdvanced }: { head: Revision; list: string; onSaved: (r: Revision) => void; onAdvanced: () => void }) => {
+export const Change = ({ head, list, onSaved, onAdvanced, onData }: { head: Revision; list: string; onSaved: (r: Revision) => void; onAdvanced: () => void; onData: () => void }) => {
   // One entry per thing the person did, so Undo takes back a whole step and not one of its links.
   const [steps, setSteps] = useState<PatchOp[][]>([]);
   const [tracked, setTracked] = useState<Tracked[]>([]);
@@ -105,12 +105,18 @@ export const Change = ({ head, list, onSaved, onAdvanced }: { head: Revision; li
               </select>
             </label>
           )}
-          {tracked.length === 0 && <p className="muted small">To add lists, counts and filters, first make a list in Data.</p>}
+          {tracked.length === 0 && (
+            <section className="extra">
+              <Brick of={packages.get("matter.collection-query@1.1.0")} />
+              <div><h3>A list</h3><p className="muted small">This app keeps no lists, and it doesn't have to. Make one and you can add tables, forms and counts.</p></div>
+              <div className="row"><button onClick={onData} disabled={steps.length > 0} title={steps.length ? "Save or undo your changes first" : undefined}>Make a list</button></div>
+            </section>
+          )}
           {extras.map((x) => <ExtraCard key={`${topic!.id}:${x.id}`} extra={x} onAdd={push} />)}
           <NoteCard onAdd={(text) => push(addNote(graph, text))} />
           <div className="advanced">
             <p className="muted small">Want to wire blocks together yourself?</p>
-            <button onClick={onAdvanced} disabled={steps.length > 0} title={steps.length ? "Save or undo your changes first" : undefined}>Advanced</button>
+            <button onClick={onAdvanced} disabled={steps.length > 0} title={steps.length ? "Save or undo your changes first" : undefined}>Put blocks together</button>
           </div>
         </aside>
       </div>

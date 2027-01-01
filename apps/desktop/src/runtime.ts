@@ -119,6 +119,8 @@ export const openSession = async (graph: Graph, mode: "live" | "preview" = "live
       closed = true;
       stop();
       session.dispose();
+      // Files picked in an app are open only while it is. If the host is gone, so are they.
+      if (mode === "live") void invoke("files_release", { appId: graph.appId }).catch(() => undefined);
     },
   };
 };

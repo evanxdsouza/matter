@@ -8,6 +8,9 @@ import kit from "./blocks/kit.json" with { type: "json" };
 // resolve a block to the same contract. Built-in contracts don't change; new ones get new versions.
 export const manifests: Manifest[] = [...libraryManifests, ...(kit as unknown as Manifest[])];
 
+const shipped = new Set(manifests.map((m) => `${m.id}@${m.version}`));
+export const isBuiltIn = (ref: string) => shipped.has(ref);
+
 const live = new Map<string, Manifest>(manifests.map((m) => [`${m.id}@${m.version}`, m] as const));
 
 // shortcut: one module-level index that installs mutate, so every caller sees new packages
@@ -19,7 +22,7 @@ export type InstalledPackage = { key: string; digest: string; manifest: unknown;
 // Built-in blocks always win, and an installed package can't take a built-in key (the host refuses
 // it too). Installed manifests that fail validation or collide are skipped and reported.
 export const applyInstalled = (installed: InstalledPackage[]) => {
-  for (const key of [...live.keys()]) if (!manifests.some((m) => `${m.id}@${m.version}` === key)) live.delete(key);
+  for (const key of [...live.keys()]) if (!isBuiltIn(key)) live.delete(key);
   const skipped: string[] = [];
   for (const p of installed) {
     // The cast is safe: validateManifest just checked the shape against the manifest schema.

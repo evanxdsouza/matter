@@ -653,3 +653,37 @@ blockquote { margin: 0; padding: 7px 10px; background: #fff4d4; border-radius: 6
 .component .panel-head::before, .component .panel-head h2 { display: none; }
 .component .panel-head:not(:has(> :not(h2))) { display: none; }
 .component .panel-body { padding: 0; }
+
+/* ---------- workshop ---------- */
+
+.ways { list-style: none; margin: 0 0 40px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.ways button { display: grid; gap: 4px; justify-items: start; align-content: start; width: 100%; height: 100%; padding: 16px; text-align: left; white-space: normal; border-radius: 14px; background: var(--paper); box-shadow: var(--lift); font-weight: 400; }
+.ways strong { font: 650 15px/1.3 var(--display); }
+.ask-first { margin-bottom: 18px; }
+.workshop { min-height: 100vh; }
+.workshop header { display: grid; gap: 10px; }
+.bench { display: flex; flex-direction: column; height: 100vh; padding: 0 var(--gap) var(--gap); }
+.bench > .message { margin-bottom: var(--gap); }
+.bench-title { margin: 0 auto 0 0; font-size: 17px; }
+.bench .maker-back { margin-left: 0; }
+.bench-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); min-height: 0; }
+.bench-edit { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+.bench-edit > .seg { align-self: start; }
+.bench-tab { flex: 1; min-height: 0; min-width: 0; margin: 0; padding: 18px; border: 0; border-radius: var(--radius); background: var(--paper); overflow: auto; }
+.bench-tab:has(> .compose) { padding: 0; background: none; display: grid; overflow: hidden; }
+.bench-tab > .compose { padding: 0; }
+.bench-tab > .stack { max-width: 720px; }
+.bench-stage { display: grid; max-height: 420px; overflow: auto; border-radius: 10px; background: var(--wash); }
+.code-area { width: 100%; font: 12.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre; overflow: auto; resize: vertical; }
+.code-area.tall { min-height: 46vh; }
+.doors { list-style: none; margin: 0 0 8px; padding: 0; display: grid; }
+.doors li { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.doors li > :first-child { flex: 1; min-width: 0; }
+.doors li > input, .doors li > select { max-width: 180px; }
+.outputs { margin: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.outputs dt { font-weight: 650; }
+.outputs dd { margin: 0; overflow-wrap: anywhere; max-height: 140px; overflow: auto; }
+.extract { display: grid; gap: 12px; }
+.extract fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+.extract legend { padding: 0; font-weight: 650; }
+.prose { white-space: pre-wrap; }

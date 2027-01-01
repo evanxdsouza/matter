@@ -21,7 +21,8 @@ import { packages } from "./builtins";
 import { fieldLabel } from "./data/fields";
 import { REGIONS } from "./layout";
 import { Brick, tint, tintOf } from "./bricks";
-import { autoLayout, defaultConfig, draftOf, freshId, prepareProposal, saveDraft, upgradeOps, upgradesFor } from "./draft";
+import { autoLayout, defaultConfig, draftOf, freshId, prepareProposal, saveDraft, versionsOf } from "./draft";
+import { Extract } from "./studio/Extract";
 
 // `carries`: each port's effective contract in this draft, e.g. a generic record port narrowed to assignments.
 type BlockData = { title: string; manifest?: Manifest; region?: Region; carries: Record<string, string> };
@@ -60,7 +61,15 @@ const Block = ({ id, data, selected }: NodeProps<BlockNode>) => {
 
 const nodeTypes = { block: Block };
 
-export const Compose = ({ head, session, onSaved }: { head: Revision; session: Session | null; onSaved: (r: Revision) => void }) => {
+type Props = {
+  head: Revision;
+  session: Session | null;
+  onSaved: (r: Revision) => void;
+  /** Editing what's inside a component: each change goes straight to its draft, and nothing is saved from here. */
+  inside?: (ops: PatchOp[]) => void;
+};
+
+export const Compose = ({ head, session, onSaved, inside }: Props) => {
   const [ops, setOps] = useState<PatchOp[]>([]);
   const [undone, setUndone] = useState<PatchOp[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -91,6 +100,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
   }, [head, ops, errors.length]);
   const push = (...more: PatchOp[]) => {
     setError(null);
+    if (inside) return inside(more);
     setUndone([]);
     setOps((o) => [...o, ...more]);
   };
@@ -116,6 +126,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
   const preview = useSession(previewGraph, "preview");
   const previewSession = preview && "session" in preview ? preview.session : null;
 
+  const [extracting, setExtracting] = useState<string[] | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<BlockNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -131,7 +142,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
           id,
           type: "block",
           position: old.get(id)?.position ?? placed.get(id)!,
-          selected: id === selected,
+          selected: old.get(id)?.selected ?? id === selected,
           data: {
             title: manifest ? manifest.title : "Not installed",
             manifest,
@@ -245,11 +256,12 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
     return undefined;
   };
 
+  const picked = nodes.filter((n) => n.selected).map((n) => n.id);
   const inst = selected ? draft.graph.instances[selected] : undefined;
 
   return (
     <div className="compose">
-      <div className="compose-bar" data-tauri-drag-region>
+      {!inside && <div className="compose-bar" data-tauri-drag-region>
         <span className="muted">
           {ops.length ? `Draft: ${ops.length} unsaved change${ops.length > 1 ? "s" : ""}. Nothing runs until you save.` : `Live: revision ${head.graph.revision}`}
         </span>
@@ -263,7 +275,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
         <button className="primary" onClick={save} disabled={!ops.length || errors.length > 0 || saving}>
           {saving ? "Saving…" : "Save"}
         </button>
-      </div>
+      </div>}
       <div className="compose-main">
         {view === "preview" ? (
           <div className="preview" aria-label="Preview of the draft">
@@ -305,6 +317,19 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
         </div>
         )}
         <aside className="inspector">
+          {extracting ? (
+            <Extract
+              graph={draft.graph}
+              picked={extracting}
+              packages={packages}
+              onCancel={() => setExtracting(null)}
+              onDone={(swap, id) => {
+                push(...swap);
+                setExtracting(null);
+                setSelected(id);
+              }}
+            />
+          ) : (<>
           {access.length > 0 && (
             <div className="access">
               <strong>Saving will ask you to allow</strong>
@@ -313,11 +338,16 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
           )}
           {(errors.length > 0 || error) && (
             <div className="problems" role="alert">
-              <strong>Can't save yet</strong>
+              <strong>{inside ? "To fix" : "Can't save yet"}</strong>
               <ul>
                 {errors.map((d, i) => <li key={i}>{d.message}</li>)}
                 {error && <li>{error}</li>}
               </ul>
+            </div>
+          )}
+          {picked.length > 0 && !inside && (
+            <div className="row">
+              <button onClick={() => setExtracting(picked)} disabled={errors.length > 0}>Make a component from {picked.length === 1 ? "this" : `these ${picked.length}`}…</button>
             </div>
           )}
           {inst && selected ? (
@@ -328,7 +358,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
               config={inst.config}
               panel={draft.graph.layout.panels.find((p) => p.instance === selected)}
               push={push}
-              upgrade={(v) => push(...upgradeOps(draft.graph, selected, v))}
+              switchTo={(v) => push({ op: "setPackage", id: selected, package: `${inst.package.split("@")[0]}@${v}` })}
               carries={(dir, port) => (dir === "in" ? contracts.input(selected, port) : contracts.output(selected, port))}
               pickers={{ fields: fieldsOf(selected), collections: known.collections.map((c) => c.id), conditions: yesNoOutputs.filter((o) => !o.startsWith(`${selected}.`)) }}
               live={
@@ -339,8 +369,8 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
             />
           ) : (
             <>
-              <p className="muted small">Select a block to place it or change its settings. Drag from an output to an input to connect; select a link and press Delete to remove it.</p>
-              <LayoutSizes sizes={draft.graph.layout.sizes ?? {}} onApply={(sizes) => push({ op: "setLayout", sizes })} />
+              <p className="muted small">Select a block to place it or change its settings. Drag from an output to an input to connect; select a link and press Delete to remove it. Hold Shift to pick several blocks.</p>
+              {!inside && <LayoutSizes sizes={draft.graph.layout.sizes ?? {}} onApply={(sizes) => push({ op: "setLayout", sizes })} />}
             </>
           )}
           <h3>Add a block</h3>
@@ -384,13 +414,14 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
             ) : null;
           })}
           {found.length === 0 && <p className="muted small">No block matches “{query}”.</p>}
+          </>)}
         </aside>
       </div>
     </div>
   );
 };
 
-const CATEGORIES: [string, string][] = [["data", "Data"], ["transform", "Logic and transforms"], ["view", "Views and inputs"], ["action", "Actions"]];
+const CATEGORIES: [string, string][] = [["data", "Data"], ["transform", "Logic and transforms"], ["view", "Views and inputs"], ["action", "Actions"], ["component", "Components"]];
 
 /** Blocks the preview couldn't read for: what saving would have to ask for first. */
 const PreviewAccess = ({ session }: { session: Session }) => {
@@ -435,27 +466,32 @@ type InspectorProps = {
   config?: Record<string, unknown>;
   panel?: Panel;
   push: (...o: PatchOp[]) => void;
-  upgrade: (version: string) => void;
+  switchTo: (version: string) => void;
   carries: (dir: "in" | "out", port: string) => string | undefined;
   pickers: Pickers;
   live: { session: Session; edited: boolean; preview?: boolean } | null;
 };
 
-const Inspector = ({ id, packageKey, config, panel, push, upgrade, carries, pickers, live }: InspectorProps) => {
+const Inspector = ({ id, packageKey, config, panel, push, switchTo, carries, pickers, live }: InspectorProps) => {
   const region = panel?.region;
   const manifest = packages.get(packageKey);
-  const newer = upgradesFor(packageKey, packages);
+  const [, version = ""] = packageKey.split("@");
+  const versions = versionsOf(packageKey, packages);
   const place = (to: string) =>
     push(...(region ? [{ op: "removePanel", instance: id } as const] : []), ...(to ? [{ op: "addPanel", instance: id, region: to as Region } as const] : []));
   return (
     <div className="inspect">
       <h3>{id}</h3>
       <p className="muted small">{packageKey}</p>
-      {newer[0] && (
-        <p className="small">
-          {newer[0]} of this block is available. <button className="link" onClick={() => upgrade(newer[0]!)}>Upgrade</button>
-        </p>
+      {versions.length > 1 && (
+        <label>
+          Version
+          <select value={version} onChange={(e) => switchTo(e.target.value)}>
+            {[...new Set([version, ...versions])].map((v) => <option key={v} value={v}>{v}{v === versions[0] ? " (newest)" : ""}</option>)}
+          </select>
+        </label>
       )}
+      {manifest?.documentation && <details className="config"><summary className="small">How to use it</summary><p className="small prose">{manifest.documentation}</p></details>}
       <label>
         Place in
         <select value={region ?? ""} onChange={(e) => place(e.target.value)}>

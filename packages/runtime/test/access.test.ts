@@ -1,14 +1,16 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Graph } from "@matter/protocol";
 import { describeGrant, hostGrants } from "../src/access.js";
 import { MemoryRevisionStore } from "../src/store.js";
 import { createApp, previewProposal } from "../src/commit.js";
-import cases from "../../protocol/fixtures/grant-cases.json" with { type: "json" };
 import { packages, researchGraph, researchGrants } from "../../../tests/fixtures/research.js";
+
+const cases: { name: string; graph: Graph; grants: string[]; expected: string[] }[] = JSON.parse(readFileSync(new URL("../../protocol/fixtures/grant-cases.json", import.meta.url), "utf8")).cases;
 
 describe("host grant derivation", () => {
   it("matches the shared cases the Rust host runs", () => {
-    for (const c of cases.cases) expect(hostGrants(c.graph as Graph, c.grants), c.name).toEqual(c.expected);
+    for (const c of cases) expect(hostGrants(c.graph, c.grants), c.name).toEqual(c.expected);
   });
 
   it("describes scopes the way the native dialog does", () => {
