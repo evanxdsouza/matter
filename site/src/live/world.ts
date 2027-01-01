@@ -18,6 +18,7 @@ type Args = {
   appId: string; id: string; name: string; collectionId: string; schema: string; version: number;
   values: Record<string, unknown>; query: Query; doc: SchemaDefinition; messages: Turn[];
   revision: Revision; expectedHeadId: string | null; grants: string[];
+  new: { revision: Revision; grants: string[]; name: string; schemas: SchemaDefinition[]; collections: { id: string; name: string; schema: string }[] };
 };
 
 const refuse = (code: string, message: string) => ({ code, message });
@@ -86,6 +87,13 @@ const createWorld = () => {
   };
   const everything = () => [...collections.values()].reduce((n, c) => n + c.rows.length, 0);
 
+  const collect = (a: Pick<Args, "appId" | "id" | "name" | "schema">) => {
+    const now = new Date().toISOString();
+    const info: CollectionInfo = { id: a.id, name: a.name, schema: a.schema, records: 0, flagged: 0, createdAt: now, updatedAt: now, boundTo: null };
+    collections.set(`${a.appId}/${a.id}`, { info, rows: [] });
+    return info;
+  };
+
   const commands: Record<string, (a: Args) => unknown> = {
     health_check: () => ({ ok: true, problems: [] }),
     packages_list: () => [],
@@ -113,12 +121,14 @@ const createWorld = () => {
       return schemaRef(a.doc);
     },
     collections_list: (a) => [...collections].filter(([key]) => key.startsWith(`${a.appId}/`)).map(([, c]) => c.info),
-    collection_create: (a) => {
-      const now = new Date().toISOString();
-      const info: CollectionInfo = { id: a.id, name: a.name, schema: a.schema, records: 0, flagged: 0, createdAt: now, updatedAt: now, boundTo: null };
-      collections.set(`${a.appId}/${a.id}`, { info, rows: [] });
-      return info;
+    collection_create: collect,
+    app_create: async ({ new: { revision, grants, name, schemas: docs, collections: lists } }) => {
+      await revisions.commit(revision, null, new Set(grants));
+      apps.set(revision.appId, name);
+      for (const doc of docs) schemas.set(schemaRef(doc), doc);
+      for (const c of lists) collect({ ...c, appId: revision.appId });
     },
+    files_release: () => undefined,
     records_query: query,
     data_query: query,
     record_create: create,
