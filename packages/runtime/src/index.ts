@@ -12,3 +12,4 @@ export * from "./testing.js";
 export * from "./bundle.js";
 export * from "./extract.js";
 export { asText } from "./general.js";
+export * from "./evolution/index.js";

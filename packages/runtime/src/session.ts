@@ -8,10 +8,11 @@ import {
   expandGraph,
   validateGraph,
   validatePayload,
+  type Crossing,
   type ActionResult,
   type Dataset,
   type Diagnostic,
-  type Endpoint,
+  type Reached,
   type Graph,
   type GraphContext,
   type Manifest,
@@ -93,6 +94,8 @@ export type BlockContext = {
   request(port: string, payload: unknown, cause?: Meta): Promise<ActionResult>;
   /** Async work keyed by `key`: a newer task with the same key supersedes this one, whose `done` never runs. */
   task<T>(key: string, work: (signal: AbortSignal) => Promise<T>, done: (r: Settled<T>) => void): void;
+  /** Drops the task under `key`, running or waiting: what it was for is gone. */
+  cancel(key: string): void;
   /** State a view shows that isn't a port, such as the records a list displays. */
   show(state: PortState): void;
   log(level: "info" | "error" | "denied", code: string, message: string): void;
@@ -171,6 +174,10 @@ const sameState = (a: PortState | undefined, b: PortState) => {
 const asHostError = (e: unknown): HostError =>
   typeof e === "object" && e !== null && "code" in e && "message" in e ? { code: String(e.code), message: String(e.message) } : { code: "FAILED", message: e instanceof Error ? e.message : String(e) };
 const fail = (code: string, message: string): ActionResult => ({ ok: false, code, message });
+const deeper = (a: Meta | undefined, b: Meta | undefined) => (!a || (b && b.chain > a.chain) ? b : a);
+/** A public port a connection passes, with the contract its component promised there. */
+type Gate = { name: string; kind: PortKind; ref: string };
+type Wire = { instance: string; port: string; gates: Gate[] };
 
 type Node = {
   id: string;
@@ -184,6 +191,8 @@ type Node = {
   dirty: Set<string>;
   tasks: Map<string, AbortController>;
   busy: AbortController | null;
+  acting: Meta | undefined; // the action behind `busy`, for what it does after an await
+  cause: Meta | undefined; // what made this block dirty, if an event or action did
   error: string | null;
   starting: boolean;
   lastRun: number | null;
@@ -209,14 +218,16 @@ export type Session = ReturnType<typeof createSession>;
 export const createSession = ({ graph: placed, packages, implementations, host, mode = "live", context = {} }: SessionOptions) => {
   const validation = validateGraph(placed, packages, context);
   // From here on `graph` is the opened-up one. Component ids still work in the public functions below.
-  const { graph, components } = validation.ok ? expandGraph(placed, packages) : { graph: placed, components: new Map<string, never>() };
+  const { graph, components, through } = validation.ok ? expandGraph(placed, packages) : { graph: placed, components: new Map<string, never>(), through: [] };
   const problems: Diagnostic[] = validation.diagnostics.filter((d) => d.severity === "error");
   const contracts = effectiveContracts(graph, packages, context);
   const nodes = new Map<string, Node>();
-  const wires = new Map<string, { instance: string; port: string }[]>();
+  const wires = new Map<string, Wire[]>();
   const watchers = new Map<string, Set<() => void>>();
   const listeners = new Map<string, Set<(s: PortState | unknown) => void>>();
-  const queue: { instance: string; port: string; payload: unknown; meta: Meta }[] = [];
+  const queue: (Wire & { payload: unknown; meta: Meta })[] = [];
+  // Who last wrote each collection from here, so the reload it causes counts as a consequence.
+  const writers = new Map<string, Meta>();
   const pending = new Set<Promise<void>>();
   // Async work beyond capacity waits here, at most one entry per (block, key): the newest request.
   type Job = { node: Node; key: string; ctl: AbortController; seq: number; run: () => Promise<void> };
@@ -234,6 +245,29 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
   let ids = 0;
   // The event or action being handled right now, so whatever a handler sets off counts as its consequence.
   let current: Meta | undefined;
+  const during = <T>(meta: Meta | undefined, fn: () => T): T => {
+    const before = current;
+    current = meta;
+    try {
+      return fn();
+    } finally {
+      current = before;
+    }
+  };
+
+  // Opening a component up must not loosen it: its public ports keep checking what passes.
+  const gatesOf = (crossed: readonly Crossing[]): Gate[] =>
+    crossed.flatMap(({ id, dir, port }) => {
+      const p = components.get(id)?.manifest.ports[dir]?.[port];
+      return p ? [{ name: `${id}.${port}`, kind: p.type, ref: p.schema }] : [];
+    });
+  const refusedAt = (gates: readonly Gate[], payload: unknown): string | undefined => {
+    for (const g of gates) {
+      const [wrong] = validatePayload(g.kind, g.ref, payload, host.schema);
+      if (wrong) return `${g.name} doesn't carry this: ${wrong.path || "/"} ${wrong.message}`;
+    }
+    return undefined;
+  };
 
   const kindOf = (n: Node, dir: "inputs" | "outputs", port: string): PortKind | undefined => n.manifest.ports[dir]?.[port]?.type;
   const touch = (n: Node) => changed.add(n.id);
@@ -271,8 +305,14 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
           next = { status: "failed", error: why };
         }
       }
+      const wall = next.status === "ready" ? refusedAt(to.gates, next.value) : undefined;
+      if (wall) {
+        record(target, "error", "CONNECTION_REJECTED", wall);
+        next = { status: "failed", error: wall };
+      }
       if (sameState(target.inputs.get(to.port), next)) continue;
       target.inputs.set(to.port, next);
+      target.cause = deeper(target.cause, current ?? from.acting);
       target.dirty.add(to.port);
       touch(target);
     }
@@ -343,17 +383,10 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
       actionTimes.push(now);
       const ctl = new AbortController();
       n.busy = ctl;
+      n.acting = meta;
       touch(n);
       try {
-        const before = current;
-        current = meta;
-        let running: Promise<ActionResult>;
-        try {
-          running = n.impl.perform(n.ctx, port, payload, meta, ctl.signal);
-        } finally {
-          current = before;
-        }
-        const r = await running;
+        const r = await during(meta, () => n.impl.perform!(n.ctx, port, payload, meta, ctl.signal));
         if (disposed || ctl.signal.aborted) return fail("CANCELLED", "the app was closed or changed while this ran");
         return validatePayload("event", "matter.result@1", r, host.schema).length ? fail("INVALID_RESULT", `${n.id} returned something that isn't a result`) : r;
       } catch (e) {
@@ -361,6 +394,7 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
         return fail(err.code, err.message);
       } finally {
         n.busy = null;
+        n.acting = undefined;
         touch(n);
         schedule();
       }
@@ -383,6 +417,8 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
     const to = wires.get(`${n.id}.${port}`)?.[0];
     const target = to && nodes.get(to.instance);
     if (!to || !target) return Promise.resolve(fail("NOT_CONNECTED", `${n.id}.${port} isn't connected to an action`));
+    const wall = refusedAt(to.gates, payload);
+    if (wall) return Promise.resolve(fail("INVALID_PAYLOAD", wall));
     return perform(target, to.port, payload, meta);
   };
 
@@ -395,14 +431,20 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
       if (!caps.has(cap)) throw { code: "GRANT_MISSING", message: `${n.manifest.id} doesn't declare ${cap}` };
       if (cap !== "collection.read" && mode === "preview") throw { code: "PREVIEW", message: "previews never write" };
     };
+    const target = collectionTarget(graph, local);
+    const writing = () => {
+      need("collection.write");
+      const meta = current ?? n.acting;
+      if (meta) writers.set(target.join("/"), meta);
+    };
     // The collection is fixed by this block's own config: data arriving on a port can't redirect it.
     return {
       collection: local,
-      target: collectionTarget(graph, local),
+      target,
       query: async (q) => (need("collection.read"), host.query(n.id, local, q)),
-      create: async (values) => (need("collection.write"), host.create(n.id, local, values)),
-      update: async (id, values, version) => (need("collection.write"), host.update(n.id, local, id, values, version)),
-      remove: async (id, version) => (need("collection.write"), host.remove(n.id, local, id, version)),
+      create: async (values) => (writing(), host.create(n.id, local, values)),
+      update: async (id, values, version) => (writing(), host.update(n.id, local, id, values, version)),
+      remove: async (id, version) => (writing(), host.remove(n.id, local, id, version)),
     };
   };
 
@@ -429,8 +471,8 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
       pinnedSchema: () => (typeof n.config.collectionId === "string" ? context.pins?.get(n.config.collectionId) : undefined),
       input: (port) => self().inputs.get(port) ?? unset,
       publish: (port, state) => publish(self(), port, state),
-      emit: (port, payload, cause) => emit(self(), port, payload, newMeta(n.id, cause ?? current)),
-      request: (port, payload, cause) => request(self(), port, payload, newMeta(n.id, cause ?? current)),
+      emit: (port, payload, cause) => emit(self(), port, payload, newMeta(n.id, cause ?? current ?? self().acting)),
+      request: (port, payload, cause) => request(self(), port, payload, newMeta(n.id, cause ?? current ?? self().acting)),
       task: (key, work, done) => {
         const node = self();
         if (disposed) return;
@@ -443,13 +485,14 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
           return;
         }
         const ctl = new AbortController();
+        const cause = current ?? node.acting;
         node.tasks.set(key, ctl);
         touch(node);
         const run = () => {
           inFlight++;
           let started: ReturnType<typeof work>;
           try {
-            started = work(ctl.signal);
+            started = during(cause, () => work(ctl.signal));
           } catch (e) {
             started = Promise.reject(e);
           }
@@ -460,7 +503,7 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
               if (node.tasks.get(key) === ctl) node.tasks.delete(key);
               if (r === STALE) return;
               touch(node);
-              done(r);
+              during(cause, () => done(r));
               flushNow();
             })
             .finally(() => {
@@ -475,6 +518,14 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
         if (inFlight < RUNTIME_LIMITS.concurrentTasks) return void run();
         if (!waiting.some((j) => j.node === node)) record(node, "info", "TASK_QUEUED", `waiting for one of ${RUNTIME_LIMITS.concurrentTasks} slots`);
         waiting.push(job);
+      },
+      cancel: (key) => {
+        const node = self();
+        node.tasks.get(key)?.abort();
+        node.tasks.delete(key);
+        const queued = waiting.findIndex((j) => j.node === node && j.key === key);
+        if (queued >= 0) waiting.splice(queued, 1);
+        touch(node);
       },
       show: (state) => {
         const node = self();
@@ -533,10 +584,14 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
           if (!n.dirty.size) continue;
           if (++steps > RUNTIME_LIMITS.stepsPerFlush) throw new Error("runaway");
           const ports = [...n.dirty];
+          const cause = n.cause;
           n.dirty.clear();
+          n.cause = undefined;
           progressed = true;
-          if (n.impl.compute) runCompute(n);
-          else if (n.impl.update) guarded(n, "update", () => n.impl.update!(n.ctx, ports));
+          during(cause, () => {
+            if (n.impl.compute) runCompute(n);
+            else if (n.impl.update) guarded(n, "update", () => n.impl.update!(n.ctx, ports));
+          });
         }
         if (progressed) continue;
         const e = queue.shift();
@@ -547,17 +602,13 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
         if (kindOf(n, "inputs", e.port) !== "event" || !n.impl.event) continue;
         // The receiving side decides what it takes: generic records sent on can still be the wrong family here.
         const ref = contracts.input(n.id, e.port);
-        const refused = ref ? validatePayload("event", ref, e.payload, host.schema) : [];
-        if (refused.length) {
-          record(n, "error", "CONNECTION_REJECTED", `${e.meta.source}'s event isn't something ${e.port} takes: ${refused[0]!.path || "/"} ${refused[0]!.message}`);
+        const [wrong] = ref ? validatePayload("event", ref, e.payload, host.schema) : [];
+        const refused = wrong ? `${e.meta.source}'s event isn't something ${e.port} takes: ${wrong.path || "/"} ${wrong.message}` : refusedAt(e.gates, e.payload);
+        if (refused) {
+          record(n, "error", "CONNECTION_REJECTED", refused);
           continue;
         }
-        current = e.meta;
-        try {
-          guarded(n, `event ${e.port}`, () => n.impl.event!(n.ctx, e.port, e.payload, e.meta));
-        } finally {
-          current = undefined;
-        }
+        during(e.meta, () => guarded(n, `event ${e.port}`, () => n.impl.event!(n.ctx, e.port, e.payload, e.meta)));
       }
     } catch (e) {
       if (!(e instanceof Error && e.message === "runaway")) throw e;
@@ -610,16 +661,16 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
       const manifest = packages.get(inst.package)!;
       const base = {
         id, manifest, impl: resolved.ok ? resolved.impl : {}, config: structuredClone(inst.config ?? {}),
-        inputs: new Map(), outputs: new Map(), shown: unset, dirty: new Set<string>(), tasks: new Map(), busy: null,
+        inputs: new Map(), outputs: new Map(), shown: unset, dirty: new Set<string>(), tasks: new Map(), busy: null, acting: undefined, cause: undefined,
         error: resolved.ok ? null : `${resolved.code}: ${resolved.message}`, starting: false, lastRun: null, lastResult: null, log: [],
       } satisfies Omit<Node, "ctx">;
       nodes.set(id, { ...base, ctx: contextFor(base) });
     }
-    for (const e of graph.edges) {
-      if (!nodes.has(e.from.instance) || !nodes.has(e.to.instance)) continue;
+    graph.edges.forEach((e, i) => {
+      if (!nodes.has(e.from.instance) || !nodes.has(e.to.instance)) return;
       const key = `${e.from.instance}.${e.from.port}`;
-      wires.set(key, [...(wires.get(key) ?? []), e.to]);
-    }
+      wires.set(key, [...(wires.get(key) ?? []), { ...e.to, gates: gatesOf(through[i] ?? []) }]);
+    });
     const indegree = new Map([...nodes.keys()].map((id) => [id, 0]));
     const next = new Map<string, string[]>();
     for (const e of graph.edges) {
@@ -659,11 +710,22 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
 
   // A component is addressed by its public ports; these find the blocks behind them.
   const leaves = (instance: string) => (components.has(instance) ? [...nodes.keys()].filter((id) => id.startsWith(`${instance}/`)) : [instance]);
-  const behind = (instance: string, dir: "inputs" | "outputs", port: string): Endpoint[] => {
+  const behind = (instance: string, dir: "inputs" | "outputs", port: string): Reached[] => {
     const c = components.get(instance);
-    if (!c) return [{ instance, port }];
+    if (!c) return [{ instance, port, through: [] }];
     const hit = Object.hasOwn(c[dir], port) ? c[dir][port] : undefined;
     return hit ? [hit].flat() : [];
+  };
+  // What the outside sees of an inner output. Checked once per state, since views ask on every draw.
+  const passed = new WeakMap<PortState, PortState>();
+  const outward = (state: PortState, gates: readonly Gate[]): PortState => {
+    if (state.status !== "ready" || !gates.length) return state;
+    const known = passed.get(state);
+    if (known) return known;
+    const wall = refusedAt(gates, state.value);
+    const seen: PortState = wall ? { status: "failed", error: wall } : state;
+    passed.set(state, seen);
+    return seen;
   };
   const overall = (instance: string): Lifecycle => {
     const all = leaves(instance).flatMap((id) => (nodes.get(id) ? [lifecycle(nodes.get(id)!)] : []));
@@ -697,7 +759,8 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
     },
     output(instance: string, port: string): PortState {
       const [e] = behind(instance, "outputs", port);
-      return (e && nodes.get(e.instance)?.outputs.get(e.port)) ?? unset;
+      const state = e && nodes.get(e.instance)?.outputs.get(e.port);
+      return state ? outward(state, gatesOf(e.through)) : unset;
     },
     shown: (instance: string): PortState => nodes.get(instance)?.shown ?? unset,
     lifecycle: overall,
@@ -724,11 +787,19 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
       const n = node(e.instance);
       const key = `${n.id}.${port}`;
       const set = listeners.get(key) ?? new Set();
-      set.add(fn);
-      listeners.set(key, set);
       const kind = kindOf(n, "outputs", port);
-      if (kind === "value" || kind === "query") fn(n.outputs.get(port) ?? unset);
-      return () => void set.delete(fn);
+      const gates = gatesOf(e.through);
+      const state = kind === "value" || kind === "query";
+      const hear = (s: PortState | unknown) => {
+        if (state) return fn(outward(s as PortState, gates));
+        const wall = refusedAt(gates, s);
+        if (wall) record(n, "error", "INVALID_PAYLOAD", wall);
+        else fn(s);
+      };
+      set.add(hear);
+      listeners.set(key, set);
+      if (state) hear(n.outputs.get(port) ?? unset);
+      return () => void set.delete(hear);
     },
 
     /** A view reporting a person's input on one of its block's view outputs. */
@@ -744,15 +815,11 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
       if (kind === "action") {
         const meta = newMeta(instance);
         if (!n.impl.view) return request(n, port, payload, meta);
-        const before = current;
-        current = meta;
         try {
-          return Promise.resolve(n.impl.view(n.ctx, port, payload) ?? fail("NOTHING_SENT", `${instance} didn't send ${port}`));
+          return Promise.resolve(during(meta, () => n.impl.view!(n.ctx, port, payload)) ?? fail("NOTHING_SENT", `${instance} didn't send ${port}`));
         } catch (e) {
           const err = asHostError(e);
           return Promise.resolve(fail(err.code, err.message));
-        } finally {
-          current = before;
         }
       }
       if (kind === "event") emit(n, port, payload, newMeta(instance));
@@ -768,12 +835,16 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
     async send(instance: string, port: string, payload: unknown = {}): Promise<ActionResult | undefined> {
       if (disposed) return fail("CANCELLED", "the app was closed or changed");
       const ends = behind(instance, "inputs", port);
+      const meta = newMeta("user"); // one press, however many blocks it reaches
       let result: ActionResult | undefined;
       for (const e of ends) {
         const n = node(e.instance);
         const kind = kindOf(n, "inputs", e.port);
-        if (kind === "action") result = await perform(n, e.port, payload, newMeta("user"));
-        else if (kind === "event") queue.push({ ...e, payload, meta: newMeta("user") });
+        const gates = gatesOf(e.through);
+        const wall = refusedAt(gates, payload);
+        if (wall) return fail("INVALID_PAYLOAD", wall);
+        if (kind === "action") result = await perform(n, e.port, payload, meta);
+        else if (kind === "event") queue.push({ instance: e.instance, port: e.port, gates, payload, meta });
         else return fail("PORT_UNKNOWN", `${port} isn't an event or action of ${instance}`);
       }
       if (!ends.length) return fail("PORT_UNKNOWN", `${instance} has no input ${port}`);
@@ -798,6 +869,8 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
         if (kind !== "value" && kind !== "query") throw new Error(`${port} isn't a value or query input of ${instance}`);
         const problems = validatePayload(kind, contracts.input(n.id, e.port)!, value, host.schema);
         if (problems.length) throw new Error(`${port}: ${problems[0]!.path || "/"} ${problems[0]!.message}`);
+        const wall = refusedAt(gatesOf(e.through), value);
+        if (wall) throw new Error(wall);
         n.inputs.set(e.port, { status: "ready", value });
         n.dirty.add(e.port);
         touch(n);
@@ -808,11 +881,14 @@ export const createSession = ({ graph: placed, packages, implementations, host, 
     /** A committed change to a collection, from the host. Blocks reading that collection reload. */
     invalidate(change: { owner: string; collection: string } | { all: true }) {
       if (disposed) return;
+      const key = "all" in change ? "" : `${change.owner}/${change.collection}`;
+      const cause = writers.get(key);
+      writers.delete(key);
       for (const n of nodes.values()) {
         const local = n.config.collectionId;
         if (!n.impl.invalidate || typeof local !== "string") continue;
         const [owner, collection] = collectionTarget(graph, local);
-        if ("all" in change || (change.owner === owner && change.collection === collection)) guarded(n, "invalidate", () => n.impl.invalidate!(n.ctx));
+        if ("all" in change || (change.owner === owner && change.collection === collection)) during(cause, () => guarded(n, "invalidate", () => n.impl.invalidate!(n.ctx)));
       }
       flushNow();
     },

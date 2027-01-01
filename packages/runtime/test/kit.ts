@@ -2,7 +2,7 @@
 import { expandGraph, validateGraph, type Graph, type Manifest, type SchemaDefinition } from "@matter/protocol";
 import { hostGrants } from "../src/access.js";
 import { libraryImplementations, libraryManifests } from "../src/library.js";
-import { createInterpreter } from "../src/sandbox.js";
+import { createInterpreter, type Sandbox } from "../src/sandbox.js";
 import { createSession, type BlockImplementation, type HostCall, type SessionOptions } from "../src/session.js";
 import { createWorld } from "./fake-host.js";
 
@@ -52,11 +52,11 @@ export const sandbox = createInterpreter();
 export const start = (
   world: ReturnType<typeof createWorld>,
   g: Graph,
-  opts: { packages?: Map<string, Manifest>; impls?: [string, BlockImplementation][]; grants?: Set<string>; mode?: SessionOptions["mode"]; context?: SessionOptions["context"]; delay?: (op: string) => Promise<void>; outside?: (call: HostCall, signal: AbortSignal) => unknown } = {},
+  opts: { packages?: Map<string, Manifest>; impls?: [string, BlockImplementation][]; grants?: Set<string>; mode?: SessionOptions["mode"]; context?: SessionOptions["context"]; delay?: (op: string) => Promise<void>; outside?: (call: HostCall, signal: AbortSignal) => unknown; sandbox?: Sandbox } = {},
 ) => {
   const packages = opts.packages ?? library;
   let current = g;
-  const host = world.hostFor(() => current, opts.grants ?? approved(g, packages), { delay: opts.delay, packages, sandbox, outside: opts.outside });
+  const host = world.hostFor(() => current, opts.grants ?? approved(g, packages), { delay: opts.delay, packages, sandbox: opts.sandbox ?? sandbox, outside: opts.outside });
   const session = createSession({ graph: g, packages, implementations: new Map([...libraryImplementations, ...(opts.impls ?? [])]), host, mode: opts.mode, context: opts.context });
   const unwatch = world.watch((c) => session.invalidate(c));
   return { session, host, stop: () => (unwatch(), session.dispose()), swap: (next: Graph) => (current = next) };

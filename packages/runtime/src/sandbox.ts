@@ -2,6 +2,7 @@
 // the JavaScript language and nothing else. One JSON string goes in, one comes out, and every call
 // gets a new interpreter. Use `createInterpreter` behind a worker (`pooledSandbox`) anywhere a
 // person is waiting: its own time limit can't stop native work such as filling a huge array.
+import { byteLength } from "@matter/protocol";
 import type { QuickJSWASMModule } from "quickjs-emscripten-core";
 
 export const SANDBOX_LIMITS = {
@@ -18,6 +19,11 @@ export type SandboxCall = { source: string; fn: "run" | "onEvent" | "onAction"; 
 export type Sandbox = { run(call: SandboxCall, signal?: AbortSignal): Promise<unknown> };
 
 const problem = (code: string, message: string) => ({ code, message });
+const packed = ({ fn, args }: SandboxCall) => {
+  const json = JSON.stringify({ fn, args });
+  if (byteLength(json) > SANDBOX_LIMITS.bytes) throw problem("SANDBOX_INPUT", `this component was given more than ${SANDBOX_LIMITS.bytes} bytes to work on`);
+  return json;
+};
 
 // Calls the function the code defined and hands back JSON. `missing` tells an absent hook from a failing one.
 const DRIVER = `(() => {
@@ -37,8 +43,7 @@ export const createInterpreter = (limits: { ms: number } = SANDBOX_LIMITS): Sand
 
   return {
     async run({ source, fn, args }) {
-      const call = JSON.stringify({ fn, args });
-      if (call.length > SANDBOX_LIMITS.bytes) throw problem("SANDBOX_INPUT", `this component was given more than ${SANDBOX_LIMITS.bytes} bytes to work on`);
+      const call = packed({ source, fn, args });
       const quickjs = await (loading ??= load());
       const runtime = quickjs.newRuntime();
       runtime.setMemoryLimit(SANDBOX_LIMITS.memory);
@@ -71,7 +76,7 @@ export const createInterpreter = (limits: { ms: number } = SANDBOX_LIMITS): Sand
         const out = evaluate(DRIVER, "matter.js");
         const json = vm.typeof(out) === "string" ? vm.getString(out) : "";
         out.dispose();
-        if (json.length > SANDBOX_LIMITS.bytes) throw problem("SANDBOX_OUTPUT", `this component's code returned more than ${SANDBOX_LIMITS.bytes} bytes`);
+        if (byteLength(json) > SANDBOX_LIMITS.bytes) throw problem("SANDBOX_OUTPUT", `this component's code returned more than ${SANDBOX_LIMITS.bytes} bytes`);
         let reply: { missing?: true; value?: unknown };
         try {
           reply = JSON.parse(json) as typeof reply;
@@ -112,46 +117,67 @@ export const answer = async (interpreter: Sandbox, call: SandboxCall): Promise<S
 /** Runs each call in a worker that is killed if it overstays, whatever the code inside is doing. */
 export const pooledSandbox = (spawn: () => WorkerLike, limits: { hardMs: number } = SANDBOX_LIMITS): Sandbox & { close(): void } => {
   const idle: WorkerLike[] = [];
-  const busy = new Set<WorkerLike>();
-  const queue: (() => void)[] = [];
+  const running = new Set<() => void>(); // how to stop each call that has a worker
+  const queue: { begin: () => void; quit: () => void }[] = [];
+  const gone = () => problem("CANCELLED", "the app was closed or changed");
   const next = () => {
-    if (queue.length && busy.size < SANDBOX_LIMITS.workers) queue.shift()!();
+    while (queue.length && running.size < SANDBOX_LIMITS.workers) queue.shift()!.begin();
   };
   return {
     run: (call, signal) =>
       new Promise((resolve, reject) => {
+        packed(call); // throws here, before a worker gets a copy
+        if (signal?.aborted) return reject(gone());
         const begin = () => {
-          if (signal?.aborted) return reject(problem("CANCELLED", "the app was closed or changed")), next();
-          const worker = idle.pop() ?? spawn();
-          busy.add(worker);
+          signal?.removeEventListener("abort", waiting.quit);
+          let worker: WorkerLike;
+          try {
+            worker = idle.pop() ?? spawn();
+          } catch (e) {
+            return reject(problem("SANDBOX_ERROR", e instanceof Error ? e.message : String(e)));
+          }
           const finish = (keep: boolean, settle: () => void) => {
             clearTimeout(timer);
-            signal?.removeEventListener("abort", abort);
+            signal?.removeEventListener("abort", stop);
             worker.onmessage = worker.onerror = null;
-            busy.delete(worker);
+            running.delete(stop);
             if (keep) idle.push(worker);
             else worker.terminate();
             settle();
             next();
           };
-          const abort = () => finish(false, () => reject(problem("CANCELLED", "the app was closed or changed")));
+          const stop = () => finish(false, () => reject(gone()));
           const timer = setTimeout(() => finish(false, () => reject(problem("SANDBOX_TIMEOUT", "this component's code wouldn't stop, so it was shut down"))), limits.hardMs);
-          signal?.addEventListener("abort", abort);
+          running.add(stop);
+          signal?.addEventListener("abort", stop);
           worker.onmessage = ({ data }) => {
             const r = data as SandboxReply; // our own worker file wrote it
             finish(true, () => (r.ok ? resolve(r.value) : reject(r.error)));
           };
           worker.onerror = (e) => finish(false, () => reject(problem("SANDBOX_ERROR", e.message ?? "the sandbox stopped")));
-          worker.postMessage(call);
+          try {
+            worker.postMessage(call);
+          } catch (e) {
+            finish(false, () => reject(problem("SANDBOX_INPUT", e instanceof Error ? e.message : String(e))));
+          }
+        };
+        const waiting = {
+          begin,
+          quit: () => {
+            queue.splice(queue.indexOf(waiting), 1);
+            reject(gone());
+          },
         };
         if (queue.length >= SANDBOX_LIMITS.queued) return reject(problem("SANDBOX_BUSY", "too much component code is waiting to run"));
-        queue.push(begin);
+        queue.push(waiting);
+        signal?.addEventListener("abort", waiting.quit, { once: true });
         next();
       }),
     close() {
-      for (const w of [...idle, ...busy]) w.terminate();
+      for (const w of [...queue]) w.quit();
+      for (const stop of [...running]) stop();
+      for (const w of idle) w.terminate();
       idle.length = 0;
-      busy.clear();
     },
   };
 };

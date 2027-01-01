@@ -9,7 +9,7 @@ export type TestKit = { packages: PackageIndex; implementations: ImplementationI
 
 const TEST_MS = 10_000;
 
-const same = (a: unknown, b: unknown): boolean => {
+export const same = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
   const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];

@@ -14,3 +14,6 @@ export const digest = async (value: unknown): Promise<string> => {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(value)));
   return "sha256:" + Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 };
+
+/** Size as it's stored and sent: UTF-8 bytes, not characters. */
+export const byteLength = (text: string) => new TextEncoder().encode(text).length;

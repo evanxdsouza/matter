@@ -91,8 +91,7 @@ export const generalImplementations: [string, BlockImplementation][] = [
   }],
   ["builtin:documentText", {
     update: (ctx) => {
-      // No file any more: an empty task under the same key drops whatever is still being read.
-      if (!arrived(ctx, "file", ["text", "info"])) return ctx.task("read", async () => null, () => undefined);
+      if (!arrived(ctx, "file", ["text", "info"])) return ctx.cancel("read");
       const file = input<{ assetId: string; mime: string; name: string }>(ctx, "file")!;
       ctx.publish("text", { status: "loading" });
       ctx.task("read", (signal) => ctx.host("document.extract", file, signal) as Promise<{ text: string; info: unknown }>, (r) => {

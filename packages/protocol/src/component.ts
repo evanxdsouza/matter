@@ -1,5 +1,6 @@
 // Components (matter/v2, docs/phase12/ARCHITECTURE.md): what one is, what's wrong with one, and
 // how a graph that uses them becomes the flat graph a session runs. Pure; installs nothing.
+import { byteLength } from "./digest.js";
 import { schemaCheck, type SchemaProblem } from "./schema.js";
 import { CAPABILITY, configDefaults, PACKAGE_ID, packageRef, portMap, SEMVER, type Manifest } from "./manifest.js";
 import type { Diagnostic, Edge, Endpoint, Graph, Instance, PackageIndex } from "./graph.js";
@@ -196,9 +197,11 @@ export const componentProblems = (input: unknown): Diagnostic[] => {
   const entry = m.entry.type === "composite" ? checkComposite(m.entry) : m.entry.type === "sandboxed" ? checkSandboxed(m.entry) : [{ path: "/type", message: "is composite or sandboxed" }];
   if (entry.length) return shape(entry, "/entry");
   const out: Diagnostic[] = [];
-  if (new TextEncoder().encode(JSON.stringify(m)).length > COMPONENT_LIMITS.manifestBytes) out.push(error("MANIFEST_TOO_LARGE", `a component is at most ${COMPONENT_LIMITS.manifestBytes} bytes`));
+  if (byteLength(JSON.stringify(m)) > COMPONENT_LIMITS.manifestBytes) out.push(error("MANIFEST_TOO_LARGE", `a component is at most ${COMPONENT_LIMITS.manifestBytes} bytes`));
   if (m.runtime !== COMPONENT_RUNTIME) out.push(error("RUNTIME_UNSUPPORTED", `${m.id} is made for component runtime ${m.runtime}; this Matter has ${COMPONENT_RUNTIME}`, "/runtime"));
   if (m.entry.type === "sandboxed") {
+    // The host counts bytes too; the schema above can only count characters.
+    if (byteLength(m.entry.source) > COMPONENT_LIMITS.source) out.push(error("MANIFEST_INVALID", `/entry/source is at most ${COMPONENT_LIMITS.source} bytes`, "/entry/source"));
     // Code computes, blocks act. Anything else would need a door out of the sandbox.
     if (m.capabilities?.length) out.push(error("SANDBOX_CAPABILITY", "sandboxed code can't be given access; put it in a component next to the block that has it", "/capabilities"));
     if (Object.keys(m.dependencies ?? {}).length) out.push(error("MANIFEST_INVALID", "sandboxed code has no dependencies", "/dependencies"));
@@ -229,12 +232,17 @@ export const componentProblems = (input: unknown): Diagnostic[] => {
 
 // ---------- expansion ----------
 
+/** A component's public port that a connection passes through. `id` is the component's flat id. */
+export type Crossing = { id: string; dir: "inputs" | "outputs"; port: string };
+/** A port inside, and the public ports on the way to it, outermost first. */
+export type Reached = Endpoint & { through: Crossing[] };
+
 /** What a component instance stands for once its graph is opened up. Endpoints are in the flat graph. */
 export type Expanded = {
   manifest: Manifest;
   config: Record<string, unknown>;
-  inputs: Record<string, Endpoint[]>;
-  outputs: Record<string, Endpoint>;
+  inputs: Record<string, Reached[]>;
+  outputs: Record<string, Reached>;
   inside: string[]; // direct children, as flat ids
 };
 
@@ -243,6 +251,8 @@ export type Expansion = {
   components: Map<string, Expanded>; // every composite, nested ones included, by flat id
   /** For each flat edge, where the person can find it in the graph they edit. */
   origin: string[];
+  /** For each flat edge, the public ports it passes. Each one's contract still applies. */
+  through: Crossing[][];
   diagnostics: Diagnostic[];
 };
 
@@ -258,6 +268,7 @@ export const expandGraph = (graph: Graph, packages: PackageIndex): Expansion => 
   const instances: Record<string, Instance> = {};
   const edges: Edge[] = [];
   const origin: string[] = [];
+  const through: Crossing[][] = [];
   const components = new Map<string, Expanded>();
   const diagnostics: Diagnostic[] = [];
   let full = false;
@@ -295,10 +306,10 @@ export const expandGraph = (graph: Graph, packages: PackageIndex): Expansion => 
       const own = { ...configDefaults(m), ...config };
       open(`${id}/`, g, own, [...trail, inst.package]);
       const lowered: Expanded = { manifest: m, config: own, inputs: {}, outputs: {}, inside: Object.keys(g.instances).map((i) => `${id}/${i}`) };
-      for (const [p, ends] of Object.entries(g.expose.inputs ?? {})) lowered.inputs[p] = ends.flatMap((e) => lower(`${id}/`, e, "inputs"));
+      for (const [p, ends] of Object.entries(g.expose.inputs ?? {})) lowered.inputs[p] = ends.flatMap((e) => lower(`${id}/`, e, "inputs")).map((r) => ({ ...r, through: [{ id, dir: "inputs" as const, port: p }, ...r.through] }));
       for (const [p, e] of Object.entries(g.expose.outputs ?? {})) {
         const [hit] = lower(`${id}/`, e, "outputs");
-        if (hit) lowered.outputs[p] = hit;
+        if (hit) lowered.outputs[p] = { ...hit, through: [{ id, dir: "outputs", port: p }, ...hit.through] };
       }
       components.set(id, lowered);
     }
@@ -311,21 +322,22 @@ export const expandGraph = (graph: Graph, packages: PackageIndex): Expansion => 
           full = true;
           return;
         }
-        edges.push({ id: `${scope}${e.id}${n ? `#${n}` : ""}`, from: src, to });
+        edges.push({ id: `${scope}${e.id}${n ? `#${n}` : ""}`, from: { instance: src.instance, port: src.port }, to: { instance: to.instance, port: to.port } });
+        through.push([...src.through, ...to.through]);
         origin.push(scope ? `/instances/${scope.split("/")[0]}` : `/edges/${i}`);
       });
     });
   };
-  const lower = (scope: string, e: Endpoint, dir: "inputs" | "outputs"): Endpoint[] => {
+  const lower = (scope: string, e: Endpoint, dir: "inputs" | "outputs"): Reached[] => {
     const id = scope + e.instance;
     const c = components.get(id);
-    if (!c) return [{ instance: id, port: e.port }];
+    if (!c) return [{ instance: id, port: e.port, through: [] }];
     if (dir === "inputs") return Object.hasOwn(c.inputs, e.port) ? c.inputs[e.port]! : [];
     return Object.hasOwn(c.outputs, e.port) ? [c.outputs[e.port]!] : [];
   };
 
   open("", graph, null, []);
-  return { graph: { ...graph, instances, edges }, components, origin, diagnostics };
+  return { graph: { ...graph, instances, edges }, components, origin, through, diagnostics };
 };
 
 /** The packages `ref` needs, itself included, each after what it depends on. Undefined if one is missing. */

@@ -1,4 +1,5 @@
 // App graph contract + deterministic validator (blueprint section 12).
+import { byteLength } from "./digest.js";
 import { schemaCheck, type SchemaProblem } from "./schema.js";
 import { manifestSchema, type Manifest, type PortKind } from "./manifest.js";
 import { checkSchemaDefinition, familyOf } from "./data.js";
@@ -234,7 +235,7 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
   });
 
   // 1. Document shape and size limits.
-  if (JSON.stringify(input ?? null).length > LIMITS.bytes) {
+  if (byteLength(JSON.stringify(input ?? null)) > LIMITS.bytes) {
     err("GRAPH_TOO_LARGE", `graph exceeds ${LIMITS.bytes} bytes`);
     return done();
   }

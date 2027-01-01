@@ -25,7 +25,8 @@ const check = schemaCheck({
 });
 
 // `tail` keeps one component's calls in order, so an event never works from state a run is about to replace.
-type Live = { state: Record<string, unknown>; tail: Promise<unknown>; calls: number };
+// `inputs` counts arrivals, so a late answer can tell whether it was worked out from what's there now.
+type Live = { state: Record<string, unknown>; tail: Promise<unknown>; calls: number; inputs: number };
 const live = new WeakMap<BlockContext, Live>();
 
 const sourceOf = (ctx: BlockContext) => (ctx.manifest.entry.type === "sandboxed" ? ctx.manifest.entry.source : "");
@@ -48,23 +49,27 @@ const call = (ctx: BlockContext, fn: SandboxCall["fn"], extra: unknown[], inputs
   const turn = st.tail.then(async () => {
     if (signal.aborted) throw { code: "CANCELLED", message: "the app was closed or changed" } satisfies HostError;
     if (!ctx.sandbox) throw { code: "UNSUPPORTED", message: "packaged code can't run here" } satisfies HostError;
-    const r = await ctx.sandbox.run({ source: sourceOf(ctx), fn, args: [...extra, { inputs, config: ctx.config, state: st.state }] }, signal);
+    const seen = st.state;
+    const r = await ctx.sandbox.run({ source: sourceOf(ctx), fn, args: [...extra, { inputs, config: ctx.config, state: seen }] }, signal);
     const problems = check(r ?? {});
     if (problems.length) throw { code: "SANDBOX_OUTPUT", message: `this component's code returned something Matter can't use: ${problems[0]!.path || "/"} ${problems[0]!.message}` } satisfies HostError;
     const out = (r ?? {}) as Returned; // `check` just passed it
     // Only state the component declared; a stray key would be lost in the view and live on unseen.
     const extraKey = Object.keys(out.state ?? {}).find((k) => !(k in (ctx.manifest.state ?? {})));
     if (extraKey) throw { code: "SANDBOX_OUTPUT", message: `this component's code set ${extraKey}, which isn't in its state` } satisfies HostError;
-    if (!signal.aborted) st.state = { ...st.state, ...out.state }; // a superseded run changes nothing
+    if (signal.aborted) return out; // a superseded run changes nothing
+    // A key the person changed meanwhile is theirs: the code was working from the old value.
+    st.state = { ...st.state, ...Object.fromEntries(Object.entries(out.state ?? {}).filter(([k]) => st.state[k] === seen[k])) };
     return out;
   });
   st.tail = turn.catch(() => undefined); // the caller reports it; the next call still gets its turn
   return turn;
 };
 
-const apply = (ctx: BlockContext, r: Returned) => {
+// `current`: the inputs this was worked out from are still the ones there are.
+const apply = (ctx: BlockContext, r: Returned, current: boolean) => {
   const outs = ports(ctx, "outputs");
-  for (const [name, value] of Object.entries(r.outputs ?? {})) {
+  for (const [name, value] of Object.entries((current && r.outputs) || {})) {
     if (!outs.includes(name)) ctx.log("error", "PORT_UNKNOWN", `its code set ${name}, which isn't one of its outputs`);
     else if (!ctx.publish(name, { status: "ready", value })) ctx.publish(name, { status: "failed", error: `its code gave ${name} something that port can't carry` });
   }
@@ -72,17 +77,21 @@ const apply = (ctx: BlockContext, r: Returned) => {
   for (const e of r.emit ?? []) ctx.emit(e.port, e.payload ?? {});
 };
 
-const failAll = (ctx: BlockContext, e: HostError) => {
+const failAll = (ctx: BlockContext, e: HostError, current: boolean) => {
   ctx.log("error", e.code, e.message);
-  for (const name of ports(ctx, "outputs")) ctx.publish(name, { status: "failed", error: e.message });
+  if (current) for (const name of ports(ctx, "outputs")) ctx.publish(name, { status: "failed", error: e.message });
 };
 
-const settle = (ctx: BlockContext) => (r: Settled<Returned>) => (r.ok ? apply(ctx, r.value) : failAll(ctx, r.error));
+const stillCurrent = (ctx: BlockContext, inputs: number) => live.get(ctx)?.inputs === inputs && "inputs" in gather(ctx);
+const settle = (ctx: BlockContext, inputs: number) => (r: Settled<Returned>) => (r.ok ? apply(ctx, r.value, stillCurrent(ctx, inputs)) : failAll(ctx, r.error, stillCurrent(ctx, inputs)));
 
 const run = (ctx: BlockContext) => {
   const g = gather(ctx);
-  if ("waiting" in g) return ports(ctx, "outputs").forEach((name) => ctx.publish(name, g.waiting));
-  ctx.task("run", (signal) => call(ctx, "run", [], g.inputs, signal), settle(ctx));
+  if ("waiting" in g) {
+    ctx.cancel("run"); // it was working from inputs that are gone
+    return ports(ctx, "outputs").forEach((name) => ctx.publish(name, g.waiting));
+  }
+  ctx.task("run", (signal) => call(ctx, "run", [], g.inputs, signal), settle(ctx, live.get(ctx)!.inputs));
 };
 
 // A press while an input is still loading works with what there is.
@@ -93,22 +102,28 @@ const sofar = (ctx: BlockContext) => {
 
 export const sandboxedBlock: BlockImplementation = {
   start(ctx) {
-    live.set(ctx, { state: structuredClone(ctx.manifest.state ?? {}), tail: Promise.resolve(), calls: 0 });
+    live.set(ctx, { state: structuredClone(ctx.manifest.state ?? {}), tail: Promise.resolve(), calls: 0, inputs: 0 });
     ctx.show({ status: "ready", value: live.get(ctx)!.state });
     run(ctx);
   },
-  update: run,
+  update(ctx) {
+    live.get(ctx)!.inputs++;
+    run(ctx);
+  },
   event(ctx, port, payload) {
     const inputs = sofar(ctx);
+    const arrivals = live.get(ctx)!.inputs;
     // Its own key each time: a second click isn't a newer version of the first one.
     ctx.task(`event${live.get(ctx)!.calls++}`, (signal) => call(ctx, "onEvent", [port, payload], inputs, signal), (r) => {
-      settle(ctx)(r);
+      settle(ctx, arrivals)(r);
       if (r.ok && r.value.state) run(ctx);
     });
   },
   async perform(ctx, port, payload, _meta, signal) {
+    const arrivals = live.get(ctx)!.inputs;
     const r = await call(ctx, "onAction", [port, payload], sofar(ctx), signal);
-    apply(ctx, r);
+    if (signal.aborted) return { ok: false, code: "CANCELLED", message: "the app was closed or changed while this ran" };
+    apply(ctx, r, stillCurrent(ctx, arrivals));
     if (r.state) run(ctx);
     return r.result ?? { ok: true };
   },

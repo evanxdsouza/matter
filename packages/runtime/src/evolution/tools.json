@@ -1,0 +1,87 @@
+[
+  {
+    "name": "find_components",
+    "description": "Search the components and blocks that already exist, installed or ready to install, by what they do. Always do this before making anything new.",
+    "input": {
+      "type": "object", "additionalProperties": false, "required": ["query"],
+      "properties": { "query": { "type": "string", "minLength": 2, "maxLength": 200, "description": "What it should do, in a few words, e.g. \"count words\"" } }
+    }
+  },
+  {
+    "name": "read_components",
+    "description": "The whole manifest of up to six components: ports, settings, inner graph or code, view, documentation and tests.",
+    "input": {
+      "type": "object", "additionalProperties": false, "required": ["packages"],
+      "properties": { "packages": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "maxLength": 160, "description": "A package key, e.g. matter.item-list@1.0.0" } } }
+    }
+  },
+  {
+    "name": "draft_component",
+    "description": "Hand over a new component, or the next version of one the person owns. It is checked, its tests are run, and it is tried with awkward input. You get the results. It isn't installed.",
+    "input": {
+      "type": "object", "additionalProperties": false, "required": ["because", "manifest"],
+      "properties": {
+        "because": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Why nothing that exists does this, naming what came closest." },
+        "manifest": { "type": "object", "description": "The whole matter/v2 component manifest, tests included.", "required": ["apiVersion", "kind", "runtime", "id", "version", "title", "description", "ports", "entry", "tests"] }
+      }
+    }
+  },
+  {
+    "name": "propose_evolution",
+    "description": "Hand over the whole change to the app at once. It is validated, tried on a copy of the app with sample data, checked by the host, and only then shown to the person. Returns problems to fix, or that it is waiting for them.",
+    "input": {
+      "type": "object", "additionalProperties": false, "required": ["limitation", "summary", "ops", "checks"],
+      "properties": {
+        "limitation": { "type": "string", "minLength": 1, "maxLength": 500, "description": "What the app can't do today, in one sentence for the person." },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500, "description": "What it will do afterwards, in one or two sentences for the person. No block or port names." },
+        "ops": {},
+        "removes": {
+          "type": "array", "maxItems": 20, "description": "Every block these ops take away. Only what the person asked to lose, or what its replacement fully covers.",
+          "items": { "type": "object", "additionalProperties": false, "required": ["block", "because"], "properties": { "block": { "type": "string" }, "because": { "type": "string", "minLength": 1, "maxLength": 300 } } }
+        },
+        "schemas": { "type": "array", "maxItems": 4, "description": "New kinds of record, only if the person wants to keep a list: whole matter/schema/v1 documents.", "items": { "type": "object" } },
+        "lists": {
+          "type": "array", "maxItems": 4, "description": "New lists to make, each holding one kind of record. Lists the app already has are never changed.",
+          "items": { "type": "object", "additionalProperties": false, "required": ["id", "name", "schema"], "properties": { "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" }, "name": { "type": "string", "minLength": 1, "maxLength": 80 }, "schema": { "type": "string", "description": "An exact version, e.g. acme.task@1.0.0" } } }
+        },
+        "checks": {
+          "type": "array", "maxItems": 12, "description": "How to tell the changed app works, tried on a copy with the sample answers you give. Cover the new behaviour, and the old behaviour it sits beside.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "expect"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "host": {
+                "type": "array", "maxItems": 20, "description": "Sample answers from outside. Operations: net.fetch gives {text, status, type, url}; file.pick gives {assetId, mime, name}; document.extract gives {text, info}; file.export gives {name}; state.get gives a value; ai.generate gives {text}.",
+                "items": { "type": "object", "additionalProperties": false, "required": ["operation"], "properties": { "operation": { "type": "string" }, "result": {}, "error": { "type": "object", "additionalProperties": false, "required": ["code", "message"], "properties": { "code": { "type": "string" }, "message": { "type": "string" } } } } }
+              },
+              "lists": { "type": "object", "maxProperties": 8, "description": "Sample records by list name.", "additionalProperties": { "type": "array", "maxItems": 50, "items": { "type": "object" } } },
+              "act": {
+                "type": "array", "maxItems": 20, "description": "What a person does, in order. set: types or picks, filling a block's output. press: presses a button, or sends to an event or action input. change: sets one key of a component's state from its view. A block inside a component is outer/inner.",
+                "items": { "type": "object", "additionalProperties": false, "required": ["do", "at"], "properties": { "do": { "enum": ["set", "press", "change"] }, "at": { "type": "string", "pattern": "^[^.]+\\.[a-zA-Z][a-zA-Z0-9_]*$", "description": "block.port, or block.key for change" }, "value": {} } }
+              },
+              "expect": { "type": "object", "maxProperties": 20, "description": "block.port to the exact value it must hold afterwards.", "propertyNames": { "pattern": "^[^.]+\\.[a-zA-Z][a-zA-Z0-9_]*$" }, "additionalProperties": true },
+              "error": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Words that must appear in a block's error, when failing clearly is the point." }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "ask_person",
+    "description": "Ask the person one short question, only when the answer changes what you would build and you can't choose sensibly yourself.",
+    "input": { "type": "object", "additionalProperties": false, "required": ["question"], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 400 } } }
+  },
+  {
+    "name": "cannot_do",
+    "description": "Say that Matter can't do this, when it needs access no block has. Never propose something that only pretends to.",
+    "input": {
+      "type": "object", "additionalProperties": false, "required": ["missing", "reason", "instead"],
+      "properties": {
+        "missing": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The ability that doesn't exist, e.g. \"sending email\"" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Why, in plain words for the person." },
+        "instead": { "type": "string", "minLength": 1, "maxLength": 500, "description": "The nearest thing Matter can do, or what the person could do instead." }
+      }
+    }
+  }
+]
