@@ -2,11 +2,12 @@
 // away with the demo. The app above it is the real one and can't tell the difference.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { applyDefaults, schemaRef, validateRecord, type SchemaDefinition } from "@matter/protocol";
-import { MemoryRevisionStore, RevisionConflict, runQuery, type Query, type Revision } from "@matter/runtime";
-import type { Reply, Turn } from "../../../apps/desktop/src/agent";
+import { digest, applyDefaults, packageRef, schemaRef, validateRecord, type SchemaDefinition } from "@matter/protocol";
+import { MemoryRevisionStore, RevisionConflict, runQuery, type Bundle, type HostChange, type Query, type Revision } from "@matter/runtime";
+import type { Reply } from "../../../apps/desktop/src/agent";
 import type { AppSummary } from "../../../apps/desktop/src/apps";
-import type { BackupInfo, CollectionInfo, DataRecord } from "../../../apps/desktop/src/host";
+import type { InstalledPackage } from "../../../apps/desktop/src/builtins";
+import type { BackupInfo, CollectionInfo, DataRecord, ModelStatus } from "../../../apps/desktop/src/host";
 import note from "../../../apps/desktop/src/schemas/matter.note.json";
 import source from "../../../apps/desktop/src/schemas/matter.source.json";
 import task from "../../../apps/desktop/src/schemas/matter.task.json";
@@ -16,7 +17,7 @@ type Collection = { info: CollectionInfo; rows: { record: DataRecord; created: n
 // What the app sends with each command; every command reads only its own.
 type Args = {
   appId: string; id: string; name: string; collectionId: string; schema: string; version: number;
-  values: Record<string, unknown>; query: Query; doc: SchemaDefinition; messages: Turn[];
+  values: Record<string, unknown>; query: Query; doc: SchemaDefinition; bundle: Bundle; change: HostChange;
   revision: Revision; expectedHeadId: string | null; grants: string[];
   new: { revision: Revision; grants: string[]; name: string; schemas: SchemaDefinition[]; collections: { id: string; name: string; schema: string }[] };
 };
@@ -30,7 +31,8 @@ const createWorld = () => {
   const schemas = new Map([note, source, task].map((s) => [schemaRef(s as unknown as SchemaDefinition), s as unknown as SchemaDefinition]));
   const collections = new Map<string, Collection>(); // "app/collection"
   let ticks = 0;
-  /** What the assistant answers with, one per step. The demo writes these; no model is called. */
+  const installed = new Map<string, InstalledPackage>();
+  /** What the model answers with, one per step. The demo writes these; no model is called. */
   const replies: Reply[] = [];
 
   const grab = ({ appId, collectionId }: Args) => {
@@ -94,9 +96,24 @@ const createWorld = () => {
     return info;
   };
 
+  const install = (added: Bundle["packages"]) => {
+    for (const { digest, manifest } of added) {
+      const key = packageRef(manifest);
+      installed.set(key, { key, digest, manifest, source: "made", installedAt: new Date().toISOString() });
+    }
+  };
+  // The app has checked the change by now. The real host checks it all again; this one only saves it.
+  const evolve = async ({ change: c }: Args): Promise<Revision> => {
+    install(c.packages);
+    const next: Revision = { id: crypto.randomUUID(), appId: c.appId, parentId: c.baseId, graph: c.graph, digest: await digest(c.graph), author: "user", reason: c.summary, createdAt: new Date().toISOString() };
+    await revisions.commit(next, c.baseId, await revisions.grants(c.appId)); // the demo's change asks for nothing new
+    return next;
+  };
+
   const commands: Record<string, (a: Args) => unknown> = {
     health_check: () => ({ ok: true, problems: [] }),
-    packages_list: () => [],
+    packages_list: () => [...installed.values()],
+    bundle_install: ({ bundle }) => install(bundle.packages),
     apps_list: () =>
       Promise.all(
         [...apps].sort(([, a], [, b]) => a.localeCompare(b)).map(async ([id, name]): Promise<AppSummary> => {
@@ -142,8 +159,15 @@ const createWorld = () => {
       Array.from({ length: 7 }, (_, i) => ({ name: String(i), createdAt: Math.floor((Date.now() - (i + 1) * DAY) / 1000), automatic: true, records: everything() - Math.ceil(i / 2) })),
     backup_create: () => ({ path: "", records: everything(), assets: 0 }),
     workspace_export: () => ({ path: "~/Documents/Matter export", records: everything(), assets: 0 }),
-    assistant_status: () => true,
-    assistant_step: () => replies.shift() ?? { content: [], stop_reason: "end_turn" },
+    model_status: (): ModelStatus => ({ connected: true, provider: "anthropic", model: "claude-opus-5-6", endpoint: null, models: [] }),
+    evolution_step: async () => {
+      await new Promise((done) => setTimeout(done, 900)); // or the steps go by too fast to read
+      return replies.shift() ?? { content: [], stop_reason: "end_turn" };
+    },
+    evolution_check: ({ change }) => ({ seal: "demo", access: [], drops: [], installs: change.packages.map((p) => packageRef(p.manifest)), alsoUsed: [] }),
+    evolution_apply: evolve,
+    evolution_history: () => [],
+    capability_cancel: () => undefined,
   };
 
   return {

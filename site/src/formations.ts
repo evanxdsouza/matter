@@ -126,7 +126,7 @@ export const FORMATIONS: Formation[] = [
   frame("research", "_2 B3 _1 Y4 _1 Y2 _2 R4", "_2 R4 Y4 R4 Y4", "_2.5 R3 Y3 R3 Y3 R3", ["B3", "B3", "B3", "B3", "B3", "B3"], ["Y3", "Y3", "R3"]),
   frame("apps", "_2 Y2 _1 R2 _4 B2 _1 M2", "_1 M4 W4 M4 W4 M2", "_2 M4 M4 M4 M4", ["Y3", "R3", "Y3", "R3"], ["B3", "R3", "B3", "R3"]),
   frame("compose", "_3 M4 _1 Y4 _1 R2 _1 G2", "_2 M4 Y4 M4 Y4", "_1.5 Y4 Y3 M4 Y3 R3", ["M4", "M4"], ["Y3", "Y3", "Y3", "W3", "W3", "W3"]),
-  frame("assistant", "_4 Y4 _3 G4", "_1 M4 M4 M4 M4 M2", "_2 M4 W3 M4 W3 M2", ["B3", "M4", "B3", "M4", "B3"], ["Y3", "Y3", "Y3"]),
+  frame("evolve", "_4 Y4 _3 G4", "_1 M4 M4 M4 M4 M2", "_2 M4 W3 M4 W3 M2", ["B3", "M4", "B3", "M4", "B3"], ["Y3", "Y3", "Y3"]),
   // seven green studs for the seven backups
   frame("history", "_4 R3 _5 B3", "_6.5 G1 G1 G1 G1 G1 G1 G1", "_2.5 R3 Y3 B3 Y3 R3", ["R3", "B3", "R3", "B3", "R3"], ["B3", "R3", "B3", "R3", "B3"]),
   frame("local", "_3 W3 _2 G2 _2 W3", "_1 M4 M4 M4 M4 M2", "_2 M4 M4 M4 M4", ["M4", "M4", "M4", "M4"], ["M4", "M4", "M4", "M4"]),
@@ -145,7 +145,7 @@ export const LOOKS: Look[] = [
   { side: 1, bg: "#fdf6e3" }, // research
   { side: 0, bg: "#fcefea" }, // apps
   { side: 1, bg: "#eaf5ef" }, // compose
-  { side: 0, bg: "#e9f4f8" }, // assistant
+  { side: 0, bg: "#e9f4f8" }, // evolve
   { side: 1, bg: "#fcf2e6" }, // history
   { side: 0, bg: "#eff5e9" }, // local
   { side: 1, bg: "#ebf2fc" }, // waitlist

@@ -4,10 +4,12 @@ import { blankGraph, createAppFromGraph, graphFromTemplate } from "../../../apps
 import { packages } from "../../../apps/desktop/src/builtins";
 import { saveDraft } from "../../../apps/desktop/src/draft";
 import { appLibrary, dataHost, revisionStore, schemaHost } from "../../../apps/desktop/src/host";
+import { installFor, refreshPackages } from "../../../apps/desktop/src/install";
 import { templates } from "../../../apps/desktop/src/templates";
 import { applyPatch } from "@matter/runtime";
 import type { Graph } from "@matter/protocol";
 import type { freshWorld } from "./world";
+import { ASKED, replies } from "./evolve";
 import { $, type Take } from "./hand";
 
 type World = ReturnType<typeof freshWorld>;
@@ -232,32 +234,36 @@ export const LIVE: Record<string, LiveScene> = {
     },
   },
 
-  assistant: {
+  evolve: {
     before: async (world) => {
-      const appId = await stories();
-      const graph = (await revisionStore.head(appId))!.graph;
-      const [list] = await dataHost(appId).collections();
-      const doc = (await schemaHost.list()).find((s) => s.ref === list!.schema)!.doc;
-      const count = extrasFor(graph, { id: list!.id, name: list!.name, doc }).find((x) => x.id === "count")!;
-      const ops = count.options.find((o) => o.label === "Status is Published")!.ops;
-      world.replies.push(
-        { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "propose_change", input: { reason: "Add a card that counts your published stories.", ops } }] },
-        { stop_reason: "end_turn", content: [{ type: "text", text: "Here's a card that counts published stories. Approve it and it goes on the right." }] },
-      );
+      const appId = "app-text-bench";
+      const graph = graphFromTemplate(templates.find((t) => t.id === "text-bench")!, appId);
+      await refreshPackages(); // the last run's component goes, as its Mac did
+      await installFor(graph);
+      await createAppFromGraph(revisionStore, packages, graph);
+      await appLibrary.rename(appId, "Text bench");
+      world.replies.push(...replies());
       return appId;
     },
     act: async (hand) => {
       await hand.wait(500);
-      await hand.click(tab("Assistant"), 1);
-      await hand.type($(".ask textarea"), "Show how many stories I've published", 1.3);
-      await hand.click($(".ask button"), 1.3);
-      await hand.find($(".review"));
-      hand.beat();
-      await hand.wait(2200);
-      await hand.click($(".review .primary"), 1.3);
+      await hand.click(tab("Evolve"), 1);
+      await hand.type($(".evolve textarea"), ASKED, 1.3);
+      await hand.click($(".evolve-card .primary"), 1.3);
       hand.beat();
       hand.wide();
-      await hand.wait(3000);
+      await hand.find($(".answers"));
+      hand.beat();
+      await hand.wait(2600);
+      (await hand.find($(".trial"))).scrollIntoView();
+      await hand.wait(1800);
+      await hand.click($(".decide .primary"), 1.3);
+      hand.beat();
+      hand.wide();
+      await hand.type($('.panel textarea'), "The last bus leaves at two, and the first one at five.", 1.2);
+      hand.beat();
+      hand.wide();
+      await hand.wait(2600);
     },
   },
 

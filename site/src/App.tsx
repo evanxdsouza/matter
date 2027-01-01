@@ -32,16 +32,18 @@ const SCENES: Scene[] = [
   {
     id: "research",
     align: "left",
-    chips: [["Sources", "B"], ["Reader", "M"], ["Notes", "Y"], ["Tasks", "R"]],
-    title: "The Research Workspace template",
+    chips: [["Research Workspace", "B"], ["Document workspace", "M"], ["Feed reader", "Y"], ["Text bench", "R"]],
+    title: "Start from a ready-made app",
     body: (
       <>
         <p>
-          The first template is built for reading. Import PDFs and Matter keeps its own copy, so your originals are
-          never changed. Select a passage in the Reader to quote it into a note, and the note remembers the source and
-          the page it came from.
+          Research Workspace is built for reading. Import PDFs and Matter keeps its own copy, so your originals are
+          never changed. Select a passage to quote it into a note, and the note remembers the source and the page.
         </p>
-        <p>Tasks sit beside your notes, with due dates.</p>
+        <p>
+          There are three more: Document workspace reads a PDF or text file and saves your edited copy, Feed reader
+          follows one site, and Text bench cleans up whatever you paste. Each is only blocks, so you can change it.
+        </p>
       </>
     ),
   },
@@ -57,9 +59,9 @@ const SCENES: Scene[] = [
           any kind of data. A student planner and a CRM are the same blocks, wired differently.
         </p>
         <p>
-          Each app has a Data tab where you define your own kind of data from plain fields: text, numbers, dates,
-          yes/no, choices, lists and links. Matter builds the forms from that definition, and every app keeps its own
-          records.
+          An app that keeps a list has a Data tab, where you say what to write down: text, numbers, dates, yes/no,
+          choices, lists and links. Matter builds the forms from that, and every app keeps its own records. Some
+          apps keep nothing at all.
         </p>
       </>
     ),
@@ -67,31 +69,36 @@ const SCENES: Scene[] = [
   {
     id: "compose",
     align: "left",
-    title: "Wiring blocks in Compose",
+    title: "Wire blocks together, or make your own",
     body: (
       <>
         <p>
-          Add, remove, wire and move blocks on one canvas. Every port shows its kind and what it carries. A connection
-          that can't work is refused, and Compose tells you why.
+          In Compose, blocks sit on one canvas. Every port shows what it carries. A connection that can't work is
+          refused, and Compose tells you why.
         </p>
         <p>
-          Select a block to change its settings, see what it's doing right now, or upgrade it to a newer version.{" "}
-          <kbd className="font-sans">⌘Z</kbd> undoes.
+          Select a few blocks to turn them into one you can use anywhere, or write one in a little JavaScript. Blocks
+          with code run sealed off from your files, your data and the web.
         </p>
       </>
     ),
   },
   {
-    id: "assistant",
+    id: "evolve",
     align: "right",
-    title: "An assistant that can only propose",
+    title: "Say what it should do differently",
     body: (
       <>
         <p>
-          Connect an Anthropic API key and ask for layout changes in plain words, like a second notes panel. The
-          assistant drafts a proposal, and you approve or decline it. Nothing changes before you do.
+          When an app falls short, tell Matter what you need. It looks for a block that already does it, makes one if
+          nothing does, and tests the change on sample data. You see what changes, what stays and what access it needs
+          before you approve it.
         </p>
-        <p>It sees your layout, not the contents of your notes, and it has no way to commit a change itself.</p>
+        <p>
+          Don't like it? Turn it down, or undo just that change later. Evolve uses your own model: Anthropic, or any
+          server that works like OpenAI's, including one on your Mac. It sees how the app is built, not your entries or
+          files.
+        </p>
       </>
     ),
   },
@@ -99,12 +106,12 @@ const SCENES: Scene[] = [
     id: "history",
     align: "left",
     figure: ["7", "daily backups kept on disk"],
-    title: "History and daily backups",
+    title: "Undo one change, or go back to any version",
     body: (
       <>
         <p>
-          Every saved layout is kept, and History restores any of them. Your data is backed up once a day, and the last
-          seven backups stay on disk.
+          Every saved layout is kept, and History restores any of them. A change made with Evolve can be undone on its
+          own, keeping the ones after it. Your data is backed up once a day, and the last seven backups stay on disk.
         </p>
         <p>If Matter ever opens to a repair screen, pick the newest backup. The damaged copy is kept too.</p>
       </>
@@ -122,8 +129,9 @@ const SCENES: Scene[] = [
           the network, and there is no telemetry, analytics or crash reporting.
         </p>
         <p>
-          Only the assistant talks to the internet, only to Anthropic, and only when you send it a message. Export
-          writes a plain folder with workspace.json, your PDFs and notes.md, readable without Matter.
+          Matter itself goes online for two things: the model you connect, when you ask it something, and a web address
+          you've allowed an app to load. Export writes a plain folder with workspace.json, your PDFs and notes.md,
+          readable without Matter.
         </p>
       </>
     ),
@@ -193,8 +201,8 @@ function Hero() {
           Build your own Mac apps from blocks
         </h1>
         <p className="mt-6 max-w-[30rem] text-lg leading-relaxed text-muted md:text-xl">
-          Matter is a local-first app builder. Arrange blocks in Compose, start from a template or a blank app, and
-          keep every record on your own computer.
+          Put blocks together, start from a ready-made app, or make a block of your own. When an app falls short, say
+          what it should do differently. Your data stays on your computer.
         </p>
         <div className="mt-9 flex flex-wrap items-center gap-3">
           <a href="#waitlist" className="brick-button">
@@ -205,7 +213,7 @@ function Hero() {
           </a>
         </div>
         <p className="mt-6 text-sm text-muted">
-          Beta for macOS 12 or later on Apple Silicon. The window here is the real app, running on sample data.
+          Beta for macOS 12 or later on Apple Silicon. The window here is the real app on sample data, with the model's answers written in advance.
         </p>
       </div>
     </section>
