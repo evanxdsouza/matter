@@ -3,7 +3,8 @@
 import type { Template } from "../apps";
 import documents from "./documents.json";
 import feeds from "./feeds.json";
+import plainWords from "./plain-words.json";
 import research from "./research.json";
 import textBench from "./text-bench.json";
 
-export const templates: Template[] = [research, documents, feeds, textBench] as Template[];
+export const templates: Template[] = [research, documents, feeds, textBench, plainWords] as Template[];

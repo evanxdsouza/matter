@@ -6,6 +6,7 @@ import { Cover, tint } from "./bricks";
 import { useEdition } from "./edition";
 import { Icon } from "./icons";
 import { Maker } from "./Maker";
+import { ModelButton } from "./Model";
 import { STARTERS, type Starter } from "./simple";
 import { appLibrary, errorText, isHostError, newAppStore, revisionStore } from "./host";
 import { installFor } from "./install";
@@ -152,6 +153,7 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
         <p className="brand">matter.</p>
         {apps.length ? <Greeting person={person} onRename={onRename} /> : <h1>{person ? `Let's make your first app, ${person}` : "Let's make your first app"}</h1>}
         {apps.length === 0 && <p className="lede">Start from nothing, from blocks{ours ? `, from one of the apps below, ${ours.lede}` : ", or from one of the apps below"}.</p>}
+        <ModelButton />
       </header>
       {note && <p className="message" role="status">{note}</p>}
       {error && <p className="message error" role="alert">{error}</p>}

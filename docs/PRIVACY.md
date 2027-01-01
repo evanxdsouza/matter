@@ -1,6 +1,6 @@
 # What leaves your Mac
 
-Short answer: nothing, unless you allow an app to load a web address.
+Short answer: nothing, unless you allow an app to load a web address, or connect an AI model and press a button that asks it.
 
 ## Stored locally
 
@@ -11,7 +11,8 @@ Everything lives in `~/Library/Application Support/dev.matter.community/` unless
 | Records, layouts, history, grants, installed packages, components you're working on, and what a block was allowed to remember | `matter.sqlite` |
 | Imported PDFs, named by their SHA-256 | `assets/` |
 | Backups: one a day automatically (the last seven are kept), plus any you make | `backups/` |
-| The name and email you signed up with. There's no online account; nothing sends them | the window's own storage (`~/Library/WebKit/dev.matter.community/`) |
+| Your name, if you typed one. There's no account | the window's own storage (`~/Library/WebKit/dev.matter.community/`) |
+| Your model key, its address and the model's name, if you connect one | the macOS Keychain (`dev.matter.community` / `anthropic-api-key` and `model-choice`), never the database |
 
 Export (rail → Export) writes a plain folder you can read without Matter: `workspace.json`, your PDFs, and `notes.md`.
 
@@ -21,11 +22,19 @@ A block that loads from the web asks first, naming the site. It can then make pl
 
 Files you pick stay on your Mac. A block gets a stand-in for the file, never its path, and the stand-in stops working when you close the app.
 
-This build has no model provider. A block made to ask one is refused, and nothing is sent.
+## Sent to your AI model, only if you connect one
+
+You bring your own key. It goes to Anthropic, or to the server whose address you typed and approved, and nowhere else. If that server is on this Mac, nothing leaves it.
+
+- A block that uses the model asks for access first. It sends the text wired into it, and its own instructions, when you press its button. That text can be anything you connected, so look at what's wired in.
+- Nothing else is sent: not your other apps, entries or files.
+- If you haven't given Matter a key, and this Mac already has Anthropic credentials set up for developers (`ANTHROPIC_API_KEY`, or an `ant auth login` profile), Matter uses those.
+
+Your provider keeps requests under its own rules, and bills you for them. **AI key → Forget every key** removes yours from the Keychain.
 
 ## Enforced, not just promised
 
-- **The page can't reach the network.** The window's content security policy allows connections only to Matter's own host, so a bug in the interface or a crafted PDF can't send your data anywhere. Only the Rust host talks to the internet, and only to addresses you allowed a block to load. It refuses addresses on your own machine or network, and redirects to a site you didn't allow. Test: `privacy::the_page_cannot_reach_the_network`.
+- **The page can't reach the network.** The window's content security policy allows connections only to Matter's own host, so a bug in the interface or a crafted PDF can't send your data anywhere. Only the Rust host talks to the internet: to the model you connected, and to addresses you allowed a block to load. For a block, it refuses addresses on your own machine or network, and redirects to a site you didn't allow. Test: `privacy::the_page_cannot_reach_the_network`.
 - **The window gets no plugin powers** (no file system, shell or HTTP access). Every read and write goes through Matter's own commands, which check the block's grants. Test: `privacy::the_window_gets_no_plugin_powers`.
 - **Code in a package is sealed off.** A component can contain JavaScript. It runs in an interpreter with no network, files, storage, page or Matter commands, and a component with code can't ask for any of those. See [ARCHITECTURE.md](phase12/ARCHITECTURE.md), section 5, which also says what this doesn't promise.
 - **No telemetry, analytics or crash reporting.** Failures are printed to the terminal only, and contain no record contents.

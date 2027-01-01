@@ -1,10 +1,11 @@
-// What a new download opens to: sign up, then one look at how apps are made. Picking the first
-// app is the library's job, and the tour takes over inside it.
+// What a new download opens to: your own AI key, if you have one, then one look at how apps are made.
+// There's no account. Picking the first app is the library's job, and the tour takes over inside it.
 import { useEffect, useRef, useState } from "react";
 import type { Template } from "./apps";
 import { Cover, tint } from "./bricks";
+import { Connect, useModel } from "./Model";
 
-export type Profile = { name: string; email: string };
+export type Profile = { name: string };
 
 const KINDS = [
   ["--blue", "Data", "holds your records"],
@@ -14,19 +15,19 @@ const KINDS = [
   ["--red", "Action", "changes or saves records"],
 ] as const;
 
-export const Welcome = ({ example, onDone }: { example?: Template; onDone: (p: Profile) => void }) => {
-  const [profile, setProfile] = useState<Profile>({ name: "", email: "" });
-  const [signedUp, setSignedUp] = useState(false);
+export const Welcome = ({ example, onDone }: { example?: Template; onDone: () => void }) => {
+  const [ready, setReady] = useState(false);
+  const model = useModel();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (signedUp) heading.current?.focus();
-  }, [signedUp]);
+    if (ready) heading.current?.focus();
+  }, [ready]);
 
   return (
     <main className="welcome">
       <section className="welcome-side" data-tauri-drag-region>
         <p className="brand">matter.</p>
-        {signedUp ? (
+        {ready ? (
           <div className="welcome-step">
             <h1 ref={heading} tabIndex={-1}>Everything is a block</h1>
             <p className="lede">An app is a few blocks on a baseplate. You say what you need, and Matter puts them together for you.</p>
@@ -36,33 +37,20 @@ export const Welcome = ({ example, onDone }: { example?: Template; onDone: (p: P
               ))}
             </ul>
             <p className="muted">When blocks need your records or files, Matter asks you first.</p>
-            <button className="primary" onClick={() => onDone(profile)}>Build my first app</button>
+            <button className="primary" onClick={() => onDone()}>Build my first app</button>
           </div>
         ) : (
-          <form
-            className="welcome-step"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setProfile({ name: profile.name.trim(), email: profile.email.trim() });
-              setSignedUp(true);
-            }}
-          >
+          <div className="welcome-step">
             <h1>Build the app you wish existed</h1>
-            <p className="lede">Sign up, and you'll have your first one running in a few minutes.</p>
-            <label>
-              Name
-              <input autoComplete="name" required pattern=".*\S.*" title="Your name" maxLength={80} autoFocus value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
-            </label>
-            <label>
-              Email
-              <input type="email" autoComplete="email" required maxLength={254} value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
-            </label>
-            <button className="primary">Sign up</button>
-            <p className="muted small">Your details are saved on this Mac and aren't sent anywhere.</p>
-          </form>
+            <p className="lede">Paste your AI key and start. No account, no sign-up.</p>
+            {model.error && <p className="error" role="alert">{model.error}</p>}
+            {model.status && <Connect key={String(model.status.connected)} status={model.status} onDone={(s) => (s.connected ? setReady(true) : model.set(s))} />}
+            <button onClick={() => setReady(true)}>Start without AI</button>
+            <p className="muted small">Only the parts that ask a model need a key. You can add one later.</p>
+          </div>
         )}
       </section>
-      <div className="welcome-plate" data-tauri-drag-region><Cover key={String(signedUp)} graph={example?.graph} named={signedUp} /></div>
+      <div className="welcome-plate" data-tauri-drag-region><Cover key={String(ready)} graph={example?.graph} named={ready} /></div>
     </main>
   );
 };

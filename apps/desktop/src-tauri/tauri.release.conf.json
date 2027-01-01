@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "macOS": { "signingIdentity": "-" },
+    "resources": { "target/legal/LICENSE.txt": "LICENSE.txt", "target/legal/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt" }
+  }
+}

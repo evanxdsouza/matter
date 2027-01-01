@@ -157,3 +157,11 @@ export const dataHost = (appId: string) => ({
   migrate: (collectionId: string, preview: MigrationPreview) =>
     invoke<MigrationPreview | null>("migration_apply", { appId, collectionId, target: preview.to, expectedFrom: preview.from, expectedFingerprint: preview.fingerprint }),
 });
+
+export type ModelStatus = { connected: boolean; provider: "anthropic" | "compatible"; model: string; endpoint: string | null; models: string[] };
+export const modelHost = {
+  status: () => invoke<ModelStatus>("model_status"),
+  // A new address is confirmed natively. An empty key keeps the one already given for that address.
+  connect: (ask: { provider: ModelStatus["provider"]; model?: string; endpoint?: string; key?: string }) => invoke<ModelStatus>("model_connect", { ask }),
+  forget: () => invoke<void>("model_forget"),
+};

@@ -13,7 +13,6 @@ Matter is a whole app by itself. Another build can add to it without changing it
 | Part | What it adds |
 |---|---|
 | `start` | One more way to make an app, beside the ones that are always there |
-| `hasModel` | This build's host answers `ai.generate`. Without it, blocks that ask a model aren't offered |
 | `useWorkspace(tools)` | A tab, a tool button, a page and a side panel in an open app. `tools` has the app's saved version, its live session, and ways to move between pages and say what happened |
 | `useHistory(tools)` | Something under each version in History |
 
@@ -32,7 +31,8 @@ matter_desktop_lib::run(tauri::generate_context!(), edition)
 | Part | What it adds |
 |---|---|
 | `commands`, `handler` | More commands the window can call. The handler is asked first, so don't reuse one of the host's names |
-| `generate` | The answer to `ai.generate`. It runs only after the host has checked that the block holds that grant |
+
+`matter_desktop_lib::inference::send` asks the model the person connected, with their key. The key itself stays in the host.
 
 From a command, `State<Host>` gives four things:
 

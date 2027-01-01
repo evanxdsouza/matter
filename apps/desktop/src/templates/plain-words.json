@@ -1,0 +1,78 @@
+{
+  "format": 1,
+  "id": "plain-words",
+  "name": "Plain words",
+  "description": "Paste anything hard to read and your AI says it simply. Needs your own AI key.",
+  "graph": {
+    "instances": {
+      "paste": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Paste or type",
+          "placeholder": "A letter, a contract, a page of homework",
+          "rows": 14
+        }
+      },
+      "ask": {
+        "package": "matter.ask-model@1.0.0",
+        "config": {
+          "label": "Say it simply",
+          "instructions": "Explain this text to someone who knows nothing about the subject. Start with what it means in one sentence, then the points that matter, in short plain sentences. Say so if something in it is unclear. Plain text, no Markdown."
+        }
+      },
+      "answer": {
+        "package": "matter.text-view@1.0.0",
+        "config": {
+          "empty": "The answer shows up here."
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "paste.text-ask.text",
+        "from": {
+          "instance": "paste",
+          "port": "text"
+        },
+        "to": {
+          "instance": "ask",
+          "port": "text"
+        }
+      },
+      {
+        "id": "ask.answer-answer.text",
+        "from": {
+          "instance": "ask",
+          "port": "answer"
+        },
+        "to": {
+          "instance": "answer",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "paste",
+          "region": "left",
+          "title": "Text"
+        },
+        {
+          "instance": "ask",
+          "region": "main",
+          "title": "Ask"
+        },
+        {
+          "instance": "answer",
+          "region": "main",
+          "title": "In plain words",
+          "size": "large"
+        }
+      ],
+      "sizes": {
+        "left": 420
+      }
+    }
+  }
+}

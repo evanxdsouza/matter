@@ -33,8 +33,8 @@ describe("what ships", () => {
     }
   });
 
-  it("offers three apps with no list, no schema and no record anywhere", () => {
-    for (const id of ["documents", "feeds", "text-bench"]) {
+  it("offers four apps with no list, no schema and no record anywhere", () => {
+    for (const id of ["documents", "feeds", "text-bench", "plain-words"]) {
       const g = graphFromTemplate(template(id), "a");
       expect(validateGraph(g, packages).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
       expect(usesData(g, packages)).toBe(false);
@@ -47,6 +47,27 @@ describe("what ships", () => {
     expect(missingFor(template("feeds").graph, builtIn)).toEqual(["examples.feed-parser@1.0.0", "examples.feed-source@1.0.0", "examples.article@1.0.0"]);
     expect(missingFor(template("feeds").graph, packages)).toEqual([]);
     expect(() => missingFor({ instances: { x: { package: "gone.x@1.0.0" } } }, builtIn)).toThrow("gone.x@1.0.0");
+  });
+});
+
+describe("plain words", () => {
+  it("sends the text only when asked, and shows the answer or what went wrong", async () => {
+    const sent: unknown[] = [];
+    let connected = false;
+    const { session, stop } = open(graphFromTemplate(template("plain-words"), "a"), (c) => {
+      sent.push(c.args);
+      if (!connected) throw Object.assign(new Error("no model is connected: add an API key"), { code: "NOT_FOUND" });
+      return { text: "You owe nothing." };
+    });
+    await session.dispatch("paste", "text", "The balance is nil.");
+    await session.idle();
+    expect(sent).toEqual([]);
+    expect(await session.invoke("ask", "ask")).toMatchObject({ ok: false, message: "no model is connected: add an API key" });
+    connected = true;
+    expect(await session.invoke("ask", "ask")).toMatchObject({ ok: true });
+    expect(sent.at(-1)).toMatchObject({ text: "The balance is nil." });
+    expect(value(session.input("answer", "text"))).toBe("You owe nothing.");
+    stop();
   });
 });
 

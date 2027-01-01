@@ -19,9 +19,11 @@ mod phase13;
 mod assets;
 mod broker;
 pub mod changes;
+mod compatible;
 mod components;
 mod db;
 mod export;
+pub mod inference;
 mod packages;
 mod recovery;
 mod research_export;
@@ -33,7 +35,6 @@ use rusqlite::Connection;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Mutex;
 use tauri::{
     ipc::{Invoke, Response},
@@ -41,20 +42,16 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-/// Answers `ai.generate`: the request's arguments in, the block's result out.
-pub type Generate = fn(serde_json::Value) -> Pin<Box<dyn Future<Output = Result<serde_json::Value>> + Send>>;
-
 /// What an edition of Matter brings to this host. The community edition brings nothing.
 pub struct Edition {
     /// Commands `handler` answers. It's asked before the host, so don't reuse one of the host's names.
     pub commands: &'static [&'static str],
     pub handler: fn(Invoke<Wry>) -> bool,
-    pub generate: Generate,
 }
 
 impl Default for Edition {
     fn default() -> Self {
-        Edition { commands: &[], handler: |_| false, generate: |_| Box::pin(async { Err(HostError::Inference("this edition of Matter has no model provider".into())) }) }
+        Edition { commands: &[], handler: |_| false }
     }
 }
 
@@ -65,7 +62,6 @@ pub struct Host {
     backups: PathBuf,
     handles: broker::Handles,
     running: broker::Running,
-    generate: Generate,
 }
 
 impl Host {
@@ -296,7 +292,7 @@ async fn capability_request(
             Ok(serde_json::json!({ "name": path.file_name().map(|n| n.to_string_lossy()) }))
         }
         "net.fetch" => host.running.race(&request_id, broker::fetch(&config, args)).await,
-        "ai.generate" => host.running.race(&request_id, (host.generate)(args.clone())).await,
+        "ai.generate" => host.running.race(&request_id, inference::generate(args)).await,
         // admit refuses anything it doesn't know; this is for an operation added there and not here.
         other => Err(HostError::Internal(format!("{other} has no handler"))),
     }
@@ -760,8 +756,32 @@ async fn backup_create(host: State<'_, Host>) -> Result<assets::BackupReport> {
     host.db(|c| assets::backup(c, &host.assets, &dest))
 }
 
+#[tauri::command]
+async fn model_status() -> Result<inference::Status> {
+    inference::status()
+}
+
+/// A new address is put to the person natively, so the page can't point a key somewhere by itself.
+#[tauri::command]
+async fn model_connect(app: AppHandle, ask: inference::Connect) -> Result<inference::Status> {
+    inference::connect(&ask, |address| {
+        app.dialog()
+            .message(format!("Matter will send your key, and whatever you ask the model, to:\n\n{address}\n\nOnly allow an address you trust."))
+            .title("Use this model server?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Use it".into(), "Cancel".into()))
+            .blocking_show()
+    })
+}
+
+#[tauri::command]
+async fn model_forget() -> Result<()> {
+    inference::forget()
+}
+
 pub fn run(context: tauri::Context<Wry>, edition: Edition) {
-    let Edition { commands, handler, generate } = edition;
+    let Edition { commands, handler } = edition;
+    inference::SERVICE.get_or_init(|| context.config().identifier.clone());
     let own: fn(Invoke<Wry>) -> bool = tauri::generate_handler![
         apps_list,
         app_rename,
@@ -809,6 +829,9 @@ pub fn run(context: tauri::Context<Wry>, edition: Edition) {
         sources_import,
         asset_read,
         backup_create,
+        model_status,
+        model_connect,
+        model_forget,
     ];
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -819,7 +842,7 @@ pub fn run(context: tauri::Context<Wry>, edition: Edition) {
             std::fs::create_dir_all(&assets)?;
             std::fs::create_dir_all(&backups)?;
             let conn = db::open(&data.join("matter.sqlite"))?;
-            app.manage(Host { conn: Mutex::new(conn), assets, backups, handles: Default::default(), running: Default::default(), generate });
+            app.manage(Host { conn: Mutex::new(conn), assets, backups, handles: Default::default(), running: Default::default() });
             // Daily safety net, off the startup path. A failure is logged, never fatal.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

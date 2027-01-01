@@ -1,10 +1,18 @@
 # Matter Community
 
-A local-first platform for making your own desktop software from blocks. Put blocks together, turn what you made into a block of its own, write a little code when no block does the job, and use the result in any app. An app can keep lists, or keep nothing at all: read a document, follow a feed, work on text. Your data stays on your computer unless you allow an app to reach out. There's no account, and nothing here needs a service to run.
+A local-first platform for making your own desktop software from blocks. Put blocks together, turn what you made into a block of its own, write a little code when no block does the job, and use the result in any app. An app can keep lists, or keep nothing at all: read a document, follow a feed, work on text. Your data stays on your computer unless you allow an app to reach out. There's no account and no sign-up. Bring your own AI key if you want blocks that ask a model; everything else works without one.
 
 **Status: beta.** macOS 12+ on Apple Silicon. Your data is backed up daily, but keep your own copy of anything you can't lose (rail → Export).
 
 **Licence:** [GNU AGPL, version 3](LICENSE) (`AGPL-3.0-only`), copyright 2026–2027 Evan Xavier. You can use, change and share it. If you share a changed version, or let people use one over a network, you have to offer them its source under the same licence. It covers the files in this version, not ones that were here before the licence was added.
+
+## Get it
+
+Download the `.dmg` from [Releases](https://github.com/evanxdsouza/matter/releases), open it, and drag Matter Community to Applications.
+
+The beta isn't signed with an Apple Developer ID yet, so macOS refuses to open it the first time. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once.
+
+On the first screen, paste your AI key (Anthropic, OpenAI, or a server that works like OpenAI's), or start without one. **Plain words**, one of the ready-made apps, puts the key to use. To change what it asks, open Change → Advanced and edit the block's instructions.
 
 ## Build it
 
@@ -18,10 +26,10 @@ npm install
 cd apps/desktop && npm run tauri dev
 ```
 
-Release build (writes the `.dmg` to `apps/desktop/src-tauri/target/release/bundle/dmg/`):
+Release build, with every licence notice inside (writes the `.dmg` to `apps/desktop/src-tauri/target/release/bundle/dmg/`):
 
 ```bash
-cd apps/desktop && npm run tauri build
+npm run release -w apps/desktop
 ```
 
 Tests. The Rust ones need the window built first (`npm run build -w apps/desktop`):
@@ -36,6 +44,7 @@ npm test && (cd apps/desktop/src-tauri && cargo test)
 - **Change it.** Change adds a list, search box, filter, count, total, form or note with no wiring. Compose (Change → Advanced) is the whole canvas: every port shows what it carries, and a connection that can't work is refused with the reason.
 - **Make a block.** In the workshop, build one from other blocks or from a little JavaScript, say what goes in and out, try it, test it and save a version. Or select blocks in Compose and choose **Make a component from…**. Code runs sealed off, with no access to your files, the web or your data.
 - **Share a block.** Export it as a file. Opening one in Catalogue shows what's inside, what it will ask for and its test results before anything is installed. See [docs/packages](docs/packages/README.md).
+- **Ask a model.** The Ask a Model block sends the text you connect to it, when you press its button, with your own key. The key stays in the macOS Keychain.
 - **Keep data.** Lists have typed fields, forms, search, filters, sorting and migrations between versions. See [docs/data/SCHEMAS.md](docs/data/SCHEMAS.md).
 - **Stay in charge of access.** A block that reads files, loads a web address or remembers something asks first, in a system dialog that names exactly what. Installing a block never gives it access.
 - **Go back.** Every saved layout is kept. Restore any of them, or a backup. Backups run once a day and the last seven are kept.
@@ -49,7 +58,7 @@ Your data is in `~/Library/Application Support/dev.matter.community/`. [docs/PRI
 | `packages/protocol` | Graph and manifest contracts, validation, digests |
 | `packages/runtime` | Patches, previews, commits, rollback, the execution session, components, the sandbox and the generic block library |
 | `apps/desktop/src` | The interface: blocks, Change, Compose, Data, History, Catalogue, the workshop |
-| `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, the web, backups |
+| `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, the web, the model connection, backups |
 | `examples/components` | Components as folders, the ones the ready-made apps use |
 | `docs/` | Design decisions, data, runtime, the package format, privacy |
 

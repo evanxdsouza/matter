@@ -2,7 +2,6 @@
 // own `Edition` to `App`. An edition is given what's here and no more: saving still goes through the
 // host, which checks access for itself (see docs/EXTENDING.md).
 import { createContext, useContext, type ReactNode } from "react";
-import type { Manifest } from "@matter/protocol";
 import type { Revision, Session } from "@matter/runtime";
 import type { Mode } from "./Tour";
 
@@ -36,19 +35,14 @@ export type HistoryTools = {
 export type Edition = {
   /** Another way to make an app, next to the ones that are always there. */
   start?: { title: string; hint: string; icon: ReactNode; lede: string };
-  /** This build's host answers `ai.generate`. Without it, blocks that ask a model aren't offered. */
-  hasModel: boolean;
   useWorkspace: (tools: WorkspaceTools) => Additions;
   /** What to show under each version in History. */
   useHistory: (tools: HistoryTools) => (r: Revision) => ReactNode;
 };
 
 const nothing = () => null;
-export const community: Edition = { hasModel: false, useWorkspace: () => ({}), useHistory: () => nothing };
+export const community: Edition = { useWorkspace: () => ({}), useHistory: () => nothing };
 
 const Current = createContext(community);
 export const EditionProvider = Current.Provider;
 export const useEdition = () => useContext(Current);
-
-/** Whether a block can do its job in this build, so it's worth offering. */
-export const works = (edition: Edition, m: Manifest) => edition.hasModel || !m.capabilities?.includes("ai.generate");

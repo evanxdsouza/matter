@@ -13,6 +13,7 @@ import { Change } from "./Change";
 import { Compose } from "./Compose";
 import { community, EditionProvider, useEdition, type Edition } from "./edition";
 import { History } from "./History";
+import { ModelButton } from "./Model";
 import { DataManager } from "./data/DataManager";
 import { Cover } from "./bricks";
 import { Icon } from "./icons";
@@ -29,7 +30,7 @@ type Boot =
 
 const LAST_APP = "matter.lastApp";
 const PROFILE = "matter.profile";
-// Set at sign-up, cleared when the tutorial is finished or closed.
+// Set on the first run, cleared when the tutorial is finished or closed.
 const TOUR_DUE = "matter.tourDue";
 
 const savedProfile = (): Profile | null => JSON.parse(localStorage.getItem(PROFILE) ?? "null");
@@ -113,21 +114,21 @@ const Shell = ({ templates }: { templates: Template[] }) => {
       </main>
     );
   }
-  // Anyone who already has apps was here before sign-up existed; don't stop them at the door.
+  // Anyone who already has apps has been here before; don't stop them at the door.
   if (boot.state === "library" && !profile && !boot.apps.length && !boot.note) {
     return (
       <Welcome
         example={templates[0]}
-        onDone={(p) => {
+        onDone={() => {
           localStorage.setItem(TOUR_DUE, "yes");
-          saveProfile(p);
+          saveProfile({ name: "" });
         }}
       />
     );
   }
   if (boot.state === "workshop") return <Workshop onOpenApp={(id) => void open(id)} onBack={() => void showLibrary()} />;
   if (boot.state === "library") {
-    const rename = (name: string) => saveProfile({ email: "", ...profile, name });
+    const rename = (name: string) => saveProfile({ name });
     return <Library person={profile?.name} onRename={rename} apps={boot.apps} templates={templates} note={boot.note} onOpen={(id, way) => void open(id, way)} onWorkshop={() => setBoot({ state: "workshop" })} onChanged={showLibrary} />;
   }
   return (
@@ -229,6 +230,7 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
         </div>
         <div className="tabs">
           {tool}
+          <ModelButton className="tab" />
           <button className="tab" onClick={() => (setMode("app"), setTour(startTour()))}><Icon name="tutorial" />Tutorial</button>
         </div>
         <div className="rail-foot">
