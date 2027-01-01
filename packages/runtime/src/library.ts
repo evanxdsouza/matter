@@ -322,6 +322,8 @@ type FormState = {
   /** The record changed after editing began; saving will be refused, not merged. */
   stale: boolean;
   result: ActionResult | null;
+  /** The submit still running, and the entries it took. */
+  sending?: { draft: Record<string, unknown>; reply: Promise<ActionResult> };
 };
 const forms = new WeakMap<BlockContext, FormState>();
 
@@ -388,7 +390,7 @@ const formLoad = (ctx: BlockContext, st: FormState) => {
   const rec = ctx.input("record");
   const record = rec.status === "ready" ? (rec.value as RecordValue | null) : null;
   if (!isEdit(ctx)) return;
-  if (!record) return void Object.assign(st, { draft: {}, base: null, dirty: false, stale: false });
+  if (!record) return void Object.assign(st, { draft: {}, base: null, dirty: false, stale: false, result: null });
   const doc = formSchema(ctx);
   if (st.base?.id === record.id && st.dirty) {
     // Someone else's change mid-edit: keep the person's words, and say the save will be refused.
@@ -437,6 +439,8 @@ const formImpl: BlockImplementation = {
       formShow(ctx, st);
       return;
     }
+    // Pressed twice with nothing changed in between: one save, one answer.
+    if (st.sending?.draft === st.draft) return st.sending.reply;
     const { values, errors, valid } = formShow(ctx, st);
     if (!valid) {
       const [field, message] = Object.entries(errors)[0]!;
@@ -444,15 +448,30 @@ const formImpl: BlockImplementation = {
       formShow(ctx, st);
       return Promise.resolve(st.result);
     }
-    return ctx.request("submit", isEdit(ctx) && st.base ? { values, base: st.base } : { values }).then((r) => {
+    const { draft: sent, base } = st;
+    const reply = ctx.request("submit", isEdit(ctx) && base ? { values, base } : { values }).then((r) => {
+      if (st.sending?.reply === reply) delete st.sending;
       ctx.emit("submitted", r);
       if (forms.get(ctx) !== st) return r; // reset while it ran
-      if (r.ok && isEdit(ctx)) Object.assign(st, { base: { id: st.base!.id, version: r.version ?? st.base!.version }, dirty: false, stale: false, result: r });
-      else if (r.ok) Object.assign(st, { ...formFresh(), result: r });
-      else st.result = r; // the person's entries stay, to fix and try again
+      if (isEdit(ctx) && st.base?.id !== base?.id) {
+        // Another record is in the form now. Its entries aren't this answer's to touch, but a lost save still gets said.
+        if (r.ok) return r;
+        st.result = fail(r.code, `the one you had open before wasn't saved: ${r.message}`);
+      } else if (r.ok && isEdit(ctx)) {
+        const version = r.version ?? base!.version;
+        const rec = ctx.input("record");
+        const now = rec.status === "ready" ? (rec.value as RecordValue | null) : null;
+        // What was typed while it saved is still unsaved.
+        Object.assign(st, { base: { id: base!.id, version }, dirty: st.dirty && st.draft !== sent, stale: now?.id === base!.id && now.version > version, result: r });
+      } else if (r.ok) {
+        const typedSince = Object.entries(st.draft).filter(([f, v]) => v !== sent[f]);
+        Object.assign(st, { ...formFresh(), draft: Object.fromEntries(typedSince), dirty: typedSince.length > 0, result: r });
+      } else st.result = r; // the person's entries stay, to fix and try again
       formShow(ctx, st);
       return r;
     });
+    st.sending = { draft: sent, reply };
+    return reply;
   },
 };
 

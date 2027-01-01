@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { checkEntry } from "../src/library.js";
 import { createWorld } from "./fake-host.js";
-import { assignment, contact, graph, lib, lib11, library, start, testBlock, value } from "./kit.js";
+import { assignment, contact, deferred, graph, lib, lib11, library, start, testBlock, value } from "./kit.js";
 
 const pin = "student.assignment@1.0.0";
 const pins = { pins: new Map([["homework", pin]]) };
@@ -87,6 +87,23 @@ describe("a form for creating", () => {
     stop();
   });
 
+  it("writes once when pressed twice, and keeps what's typed while it saves", async () => {
+    const { world } = planner();
+    const gate = deferred();
+    const { session, stop } = start(world, formApp(), { context: pins, delay: (op) => (op === "create" ? gate.promise : Promise.resolve()) });
+    await session.idle();
+    await session.dispatch("f", "values", { title: "Map quiz", subject: "Geography" });
+    const presses = [session.dispatch("f", "submit"), session.dispatch("f", "submit")];
+    await session.dispatch("f", "values", { title: "Next one" });
+    gate.release();
+    const [first, second] = await Promise.all(presses);
+    expect(first).toMatchObject({ ok: true });
+    expect(second).toEqual(first);
+    expect(world.records("planner", "homework").map((r) => r.values.title)).toEqual(["Essay", "Lab report", "Map quiz"]);
+    expect(shown(session, "f")).toMatchObject({ draft: { title: "Next one" }, dirty: true });
+    stop();
+  });
+
   it("doesn't write in a preview", async () => {
     const { world } = planner();
     const { session, stop } = start(world, formApp(), { context: pins, mode: "preview" });
@@ -135,6 +152,52 @@ describe("a form for editing", () => {
     expect(await session.dispatch("f", "submit")).toMatchObject({ ok: false, code: "VERSION_CONFLICT" });
     expect(world.records("planner", "homework").find((r) => r.id === essay)!.values).toMatchObject({ title: "Essay (final)", completed: true });
     expect(shown(session, "f").draft).toEqual({ title: "Essay draft 2", subject: "English" });
+    stop();
+  });
+
+  it("doesn't put one record's answer on the next one picked", async () => {
+    for (const lost of [false, true]) {
+      const { world, essay, lab } = planner();
+      const gate = deferred();
+      const { session, stop } = start(world, editApp(), { context: pins, delay: (op) => (op === "update" ? gate.promise : Promise.resolve()) });
+      await session.idle();
+      await session.dispatch("pick", "selected", { id: essay });
+      await session.idle();
+      await session.dispatch("f", "values", { title: "Essay 2" });
+      const saving = session.dispatch("f", "submit");
+      if (lost) world.personUpdate("planner", "homework", essay, { title: "Theirs", completed: false });
+      await session.dispatch("pick", "selected", { id: lab });
+      await session.dispatch("f", "values", { title: "Lab 2" });
+      gate.release();
+      expect(await saving).toMatchObject({ ok: !lost });
+      await session.idle();
+      expect(shown(session, "f")).toMatchObject({ draft: { title: "Lab 2" }, dirty: true, stale: false });
+      const { result } = shown(session, "f");
+      if (lost) expect(result).toMatchObject({ ok: false, message: expect.stringContaining("open before wasn't saved") });
+      else expect(result).toBeNull();
+      // Still the version the lab report started from, so its own save goes through.
+      expect(await session.dispatch("f", "submit")).toMatchObject({ ok: true });
+      expect(world.records("planner", "homework").find((r) => r.id === lab)!.values.title).toBe("Lab 2");
+      stop();
+    }
+  });
+
+  it("still counts what's typed during a save as unsaved", async () => {
+    const { world, essay } = planner();
+    const gate = deferred();
+    const { session, stop } = start(world, editApp(), { context: pins, delay: (op) => (op === "update" ? gate.promise : Promise.resolve()) });
+    await session.idle();
+    await session.dispatch("pick", "selected", { id: essay });
+    await session.idle();
+    await session.dispatch("f", "values", { title: "Essay 2" });
+    const saving = session.dispatch("f", "submit");
+    await session.dispatch("f", "values", { subject: "Latin" });
+    gate.release();
+    await saving;
+    await session.idle();
+    expect(shown(session, "f")).toMatchObject({ draft: { title: "Essay 2", subject: "Latin" }, dirty: true, stale: false });
+    expect(await session.dispatch("f", "submit")).toMatchObject({ ok: true });
+    expect(world.records("planner", "homework").find((r) => r.id === essay)!.values).toMatchObject({ title: "Essay 2", subject: "Latin" });
     stop();
   });
 

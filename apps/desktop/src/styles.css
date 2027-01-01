@@ -270,7 +270,7 @@ button.app-open:disabled { color: inherit; }
 .new-app { margin-top: 44px; }
 .new-app-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .new-app-head input { max-width: 260px; }
-.templates { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+.templates { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); margin-bottom: 40px; }
 .templates .app-open { grid-template-columns: 172px 1fr; gap: 16px; align-items: center; }
 .template-text { display: grid; gap: 4px; padding-right: 12px; }
 

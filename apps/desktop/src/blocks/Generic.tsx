@@ -88,6 +88,8 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
   const [order, setOrder] = useState<{ field: string; desc: boolean } | null>(null);
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [result, setResult] = useState<ActionResult | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const open = useRef<string | null>(null); // the row picked now, for a save that answers later
   if (!ds) return <Panel title={title}><Status session={session} instanceId={instanceId} empty="Connect records to show them here." /></Panel>;
   const cols = columnsOf(config, ds);
   const titleOf = titlesOf(session, ds.collection.schema);
@@ -105,6 +107,7 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
     : ds.records;
   const pick = (r: Dataset["records"][number]) => {
     setPicked(r.id);
+    open.current = r.id;
     setEdits({});
     setResult(null);
     const rec = { ...r, collection: ds.collection, ...(ds.fields ? { fields: ds.fields } : {}) } satisfies RecordValue;
@@ -112,9 +115,16 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
     if (has(manifest, "current")) void session.dispatch(instanceId, "current", { id: r.id });
   };
   const save = async (r: Dataset["records"][number]) => {
+    setSaving(r.id);
     const res = (await session.dispatch(instanceId, "edit", { values: edits, base: { id: r.id, version: r.version } })) ?? null;
+    setSaving((s) => (s === r.id ? null : s));
+    if (open.current !== r.id) {
+      if (res?.ok === false) setResult({ ...res, message: `The row you had open before wasn't saved: ${res.message}` });
+      return;
+    }
     setResult(res);
-    if (res?.ok) setEdits({});
+    // Anything typed while it saved is still unsaved.
+    if (res?.ok) setEdits((now) => Object.fromEntries(Object.entries(now).filter(([c, v]) => v !== edits[c])));
   };
   const sortBy = (field: string) => setOrder((o) => (o?.field === field ? (o.desc ? null : { field, desc: true }) : { field, desc: false }));
   return (
@@ -148,7 +158,7 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
                       </td>
                     );
                   })}
-                  {editable && <td>{editing && <button className="primary" disabled={!Object.keys(edits).length || session.mode === "preview"} onClick={() => void save(r)}>Save</button>}</td>}
+                  {editable && <td>{editing && <button className="primary" disabled={saving === r.id || !Object.keys(edits).length || session.mode === "preview"} onClick={() => void save(r)}>Save</button>}</td>}
                 </tr>
               );
             })}
