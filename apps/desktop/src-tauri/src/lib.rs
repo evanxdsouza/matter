@@ -10,9 +10,14 @@ mod hardening;
 mod phase10;
 #[cfg(test)]
 mod phase11;
+#[cfg(test)]
+mod phase12;
 mod assets;
+mod broker;
+mod components;
 mod db;
 mod export;
+mod inference;
 mod packages;
 mod recovery;
 mod research_export;
@@ -31,6 +36,8 @@ struct Host {
     conn: Mutex<Connection>,
     assets: PathBuf,
     backups: PathBuf,
+    handles: broker::Handles,
+    running: broker::Running,
 }
 
 impl Host {
@@ -80,7 +87,8 @@ fn describe(conn: &Connection, app_id: &str, grant: &str) -> Option<String> {
     let place = if owner == app_id { format!("\"{collection}\" in this app") } else { format!("\"{collection}\" from {}", app_name(owner)) };
     // Matter's own blocks in the app's own records: say it plainly. Anything installed, or reaching
     // into another app, is still named in full.
-    if owner == app_id && packages::is_built_in(package) {
+    let ours = packages::is_built_in(package) && !instance.contains('/');
+    if ours && owner == app_id {
         match capability {
             "collection.read" => return Some(format!("• see what you keep in \"{collection}\"")),
             "collection.write" => return Some(format!("• add, change and delete what you keep in \"{collection}\"")),
@@ -91,9 +99,18 @@ fn describe(conn: &Connection, app_id: &str, grant: &str) -> Option<String> {
         "collection.read" => format!("read records in {place} (read-only)"),
         "collection.write" => format!("add, change and delete records in {place}"),
         "asset.import" => "import files you pick".to_owned(),
-        "asset.read" => "open files that its app's records point to".to_owned(),
+        "asset.read" => "open files you pick here, or that this app's records point to".to_owned(),
+        "file.pick" => format!("ask you to choose a file ({})", resource.replace(',', " or ")),
+        "file.export" => "save text to a file, where you choose each time".to_owned(),
+        "net.fetch" if resource == "-" => "reach no web address yet".to_owned(),
+        "net.fetch" => format!("load from {} over the internet", resource.replace(',', ", ")),
+        "state.persist" => "remember its own data between visits".to_owned(),
+        "ai.generate" => "send text to your model provider when you press its button".to_owned(),
         other => other.to_owned(),
     };
+    if ours && !capability.starts_with("collection.") {
+        return Some(format!("• {what}"));
+    }
     Some(format!("• {instance} ({package}): {what}"))
 }
 
@@ -134,22 +151,23 @@ async fn workspace_export(app: AppHandle, host: State<'_, Host>, app_id: String)
 
 #[tauri::command]
 async fn assistant_status() -> bool {
-    assistant::connected()
+    inference::connected()
 }
 
 #[tauri::command]
 async fn assistant_connect(key: String) -> Result<()> {
-    assistant::save_key(&key)
+    inference::save_key(&key)
 }
 
 #[tauri::command]
 async fn assistant_forget() -> Result<()> {
-    assistant::forget_key()
+    inference::forget_key()
 }
 
 #[tauri::command]
-async fn assistant_step(messages: Vec<anthropic::types::beta::messages::BetaMessageParam>) -> Result<anthropic::types::beta::messages::BetaMessage> {
-    assistant::step(messages).await
+async fn assistant_step(messages: Vec<serde_json::Value>, on_text: tauri::ipc::Channel<String>) -> Result<inference::Reply> {
+    // Words as they arrive are a nicety; the reply that counts is the one returned.
+    assistant::step(messages, |text| drop(on_text.send(text.to_owned()))).await
 }
 
 #[tauri::command]
@@ -164,17 +182,103 @@ async fn package_install(host: State<'_, Host>, manifest: serde_json::Value, dig
 
 /// The host opens the picker and reads the file, so the renderer can't point it at arbitrary paths.
 #[tauri::command]
-async fn package_install_file(app: AppHandle, host: State<'_, Host>) -> Result<Option<packages::Installed>> {
+async fn package_pick_file(app: AppHandle) -> Result<Option<serde_json::Value>> {
     let Some(file) = app.dialog().file().add_filter("Matter package", &["json"]).set_title("Install a block package").blocking_pick_file() else {
         return Ok(None);
     };
     let path = file.into_path().map_err(|e| HostError::Invalid(format!("unusable file: {e}")))?;
-    if std::fs::metadata(&path)?.len() > 256 * 1024 {
-        return Err(HostError::Invalid("a package file is at most 256 KB".into()));
+    if std::fs::metadata(&path)?.len() > packages::BUNDLE_BYTES {
+        return Err(HostError::Invalid("a package file is at most 4 MB".into()));
     }
-    let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?).map_err(|e| HostError::Invalid(format!("not JSON: {e}")))?;
-    let digest = doc["digest"].as_str().ok_or_else(|| HostError::Invalid("the file has no digest".into()))?.to_string();
-    host.db(|c| packages::install(c, &doc["manifest"], &digest, "file")).map(Some)
+    serde_json::from_slice(&std::fs::read(&path)?).map(Some).map_err(|e| HostError::Invalid(format!("not JSON: {e}")))
+}
+
+/// Installs a file the person has looked over, all of it or nothing. No access comes with it.
+#[tauri::command]
+async fn bundle_install(host: State<'_, Host>, bundle: serde_json::Value, source: String) -> Result<Vec<packages::Installed>> {
+    host.db(|c| packages::install_bundle(c, &bundle, if source == "file" { "file" } else { "made here" }))
+}
+
+/// Saves a bundle where the person chooses. False if they cancel.
+#[tauri::command]
+async fn bundle_export(app: AppHandle, bundle: serde_json::Value, name: String) -> Result<bool> {
+    packages::unbundle(&bundle)?;
+    let plain: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).take(120).collect();
+    let Some(file) = app.dialog().file().add_filter("Matter package", &["json"]).set_file_name(format!("{plain}.json")).set_title("Export component").blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = file.into_path().map_err(|e| HostError::Invalid(format!("unusable file: {e}")))?;
+    let text = serde_json::to_string_pretty(&bundle).map_err(|e| HostError::Internal(e.to_string()))?;
+    broker::write_text(&path, &text)?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn drafts_list(host: State<'_, Host>) -> Result<Vec<serde_json::Value>> {
+    host.db(|c| components::drafts(c))
+}
+
+#[tauri::command]
+async fn draft_save(host: State<'_, Host>, id: String, doc: serde_json::Value) -> Result<()> {
+    host.db(|c| components::save_draft(c, &id, &doc))
+}
+
+#[tauri::command]
+async fn draft_delete(host: State<'_, Host>, id: String) -> Result<()> {
+    host.db(|c| components::delete_draft(c, &id))
+}
+
+/// A block asking for something outside its app's collections. `admit` checks it against the
+/// host's own graph and grants; only then does any dialog open or anything leave this computer.
+#[tauri::command]
+async fn capability_request(
+    app: AppHandle,
+    host: State<'_, Host>,
+    app_id: String,
+    instance: String,
+    package: String,
+    operation: String,
+    args: serde_json::Value,
+    request_id: String,
+) -> Result<serde_json::Value> {
+    let ask = broker::Ask { app: app_id, instance, package, operation, args };
+    let config = host.db(|c| broker::admit(c, &ask))?;
+    let args = &ask.args;
+    match ask.operation.as_str() {
+        "state.get" => host.db(|c| components::state_get(c, &ask.app, &ask.instance, &ask.package, args["key"].as_str().unwrap_or(""))),
+        "state.set" => host.db(|c| components::state_set(c, &ask.app, &ask.instance, &ask.package, args["key"].as_str().unwrap_or(""), &args["value"])).map(|_| serde_json::Value::Null),
+        "file.pick" => {
+            let mut dialog = app.dialog().file().set_title("Choose a file for this app");
+            for (name, extensions) in broker::kinds(&config) {
+                dialog = dialog.add_filter(name, extensions);
+            }
+            let Some(file) = dialog.blocking_pick_file() else { return Ok(serde_json::Value::Null) };
+            let path = file.into_path().map_err(|e| HostError::Invalid(format!("unusable file: {e}")))?;
+            host.handles.add(&ask.app, &path, &config)
+        }
+        "file.export" => {
+            let (name, text) = broker::export_args(args)?;
+            let Some(file) = app.dialog().file().set_file_name(name).set_title("Save from this app").blocking_save_file() else { return Ok(serde_json::Value::Null) };
+            let path = file.into_path().map_err(|e| HostError::Invalid(format!("unusable file: {e}")))?;
+            broker::write_text(&path, text)?;
+            Ok(serde_json::json!({ "name": path.file_name().map(|n| n.to_string_lossy()) }))
+        }
+        "net.fetch" => host.running.race(&request_id, broker::fetch(&config, args)).await,
+        "ai.generate" => host.running.race(&request_id, inference::generate(args)).await,
+        // admit refuses anything it doesn't know; this is for an operation added there and not here.
+        other => Err(HostError::Internal(format!("{other} has no handler"))),
+    }
+}
+
+#[tauri::command]
+async fn capability_cancel(host: State<'_, Host>, request_id: String) -> Result<()> {
+    host.running.cancel(&request_id)
+}
+
+/// Forgets the files picked in an app. The page calls it when the app closes.
+#[tauri::command]
+async fn files_release(host: State<'_, Host>, app_id: String) -> Result<()> {
+    host.handles.release(&app_id)
 }
 
 #[tauri::command]
@@ -187,6 +291,40 @@ async fn grants_list(host: State<'_, Host>, app_id: String) -> Result<Vec<String
     host.db(|c| Ok(db::grants(c, &app_id)?.into_iter().collect()))
 }
 
+/// Asks natively for whatever `revision` needs and its app doesn't hold, in a dialog the page can't
+/// draw over or answer. Returns what the person said yes to.
+fn ask_access(app: &AppHandle, host: &Host, revision: &NewRevision, grants: &[String], name: Option<&str>) -> Result<BTreeSet<String>> {
+    let (pending, asks) = host.db(|c| {
+        let flat = components::flatten(c, &revision.graph)?;
+        let pending = db::pending_grants(c, &revision.app_id, &db::grants_needed(&flat.graph, grants)?)?;
+        let lines: BTreeSet<String> = pending.iter().filter_map(|g| describe(c, &revision.app_id, g)).collect();
+        let saved = db::list_apps(c)?.into_iter().find(|a| a.id == revision.app_id).map(|a| a.name);
+        let name = saved.or(name.map(str::to_owned)).unwrap_or("This app".to_owned());
+        Ok((pending, format!("{name} wants to:\n\n{}", lines.into_iter().collect::<Vec<_>>().join("\n"))))
+    })?;
+    if pending.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let yes = app
+        .dialog()
+        .message(asks)
+        .title("Allow access?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Don't allow".into()))
+        .blocking_show();
+    if !yes {
+        return Err(HostError::GrantDenied(pending.join(", ")));
+    }
+    Ok(pending.into_iter().collect())
+}
+
+/// Makes an app with its data models, name and lists in one go, or leaves nothing behind.
+#[tauri::command]
+async fn app_create(app: AppHandle, host: State<'_, Host>, new: db::NewApp) -> Result<db::Revision> {
+    let approved = ask_access(&app, &host, &new.revision, &new.grants, new.name.as_deref())?;
+    host.db(|c| after_commit(db::create_app(c, &new, &approved), || changed_all(&app)))
+}
+
 /// New grants are confirmed in a native dialog the renderer can't draw over or click
 /// for the user; then the commit re-checks the head under the lock.
 #[tauri::command]
@@ -197,26 +335,7 @@ async fn revision_commit(
     expected_head_id: Option<String>,
     grants: Vec<String>,
 ) -> Result<db::Revision> {
-    let (pending, asks) = host.db(|c| {
-        let pending = db::pending_grants(c, &revision.app_id, &db::grants_needed(&revision.graph, &grants)?)?;
-        let lines: BTreeSet<String> = pending.iter().filter_map(|g| describe(c, &revision.app_id, g)).collect();
-        let name = db::list_apps(c)?.into_iter().find(|a| a.id == revision.app_id).map_or("This app".to_owned(), |a| a.name);
-        Ok((pending, format!("{name} wants to:\n\n{}", lines.into_iter().collect::<Vec<_>>().join("\n"))))
-    })?;
-    let mut approved = BTreeSet::new();
-    if !pending.is_empty() {
-        let yes = app
-            .dialog()
-            .message(asks)
-            .title("Allow access?")
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Don't allow".into()))
-            .blocking_show();
-        if !yes {
-            return Err(HostError::GrantDenied(pending.join(", ")));
-        }
-        approved.extend(pending);
-    }
+    let approved = ask_access(&app, &host, &revision, &grants, None)?;
     host.db(|c| db::commit_revision(c, &revision, expected_head_id.as_deref(), &grants, &approved))
 }
 
@@ -521,6 +640,9 @@ async fn sources_import(
 async fn asset_read(host: State<'_, Host>, app_id: String, instance_id: String, asset_id: String) -> Result<Response> {
     let bytes = host.db(|c| {
         db::authorize(c, &app_id, &instance_id, "asset.read", None)?;
+        if broker::Handles::is_handle(&asset_id) {
+            return host.handles.read(&app_id, &asset_id);
+        }
         if !db::asset_reachable(c, &app_id, &asset_id)? {
             return Err(HostError::GrantMissing(format!("no record in this app refers to file {asset_id}")));
         }
@@ -555,6 +677,7 @@ async fn app_delete(app: AppHandle, host: State<'_, Host>, app_id: String) -> Re
         assets::backup(c, &host.assets, &dest)?;
         db::delete_app(c, &app_id)
     })?;
+    host.handles.release(&app_id)?;
     changed_all(&app);
     Ok(true)
 }
@@ -612,7 +735,7 @@ pub fn run() {
             std::fs::create_dir_all(&assets)?;
             std::fs::create_dir_all(&backups)?;
             let conn = db::open(&data.join("matter.sqlite"))?;
-            app.manage(Host { conn: Mutex::new(conn), assets, backups });
+            app.manage(Host { conn: Mutex::new(conn), assets, backups, handles: Default::default(), running: Default::default() });
             // Daily safety net, off the startup path. A failure is logged, never fatal.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -636,7 +759,16 @@ pub fn run() {
             revision_history,
             packages_list,
             package_install,
-            package_install_file,
+            package_pick_file,
+            bundle_install,
+            bundle_export,
+            drafts_list,
+            draft_save,
+            draft_delete,
+            capability_request,
+            capability_cancel,
+            files_release,
+            app_create,
             package_uninstall,
             assistant_status,
             assistant_connect,
@@ -676,7 +808,8 @@ mod privacy {
     use serde_json::Value;
 
     // The renderer holds record text and PDFs; if it could reach the network, a bug or a
-    // malicious PDF could send them out. Only the host talks to the internet, and only to Anthropic.
+    // malicious PDF could send them out. Only the host talks to the internet: to the model provider,
+    // and to the addresses a person allowed a block to load from.
     #[test]
     fn the_page_cannot_reach_the_network() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
@@ -715,5 +848,9 @@ mod privacy {
         assert!(posing.contains("matter.peek@1.0.0"), "{posing}");
         let elsewhere = line("@scope:list:collection.write=matter.update-record@1.1.0>b/stories");
         assert!(elsewhere.contains("matter.update-record@1.1.0") && elsewhere.contains("from b"), "{elsewhere}");
+        assert_eq!(line("@scope:load:net.fetch=matter.fetch@1.0.0>https://a.example,https://b.example"), "• load from https://a.example, https://b.example over the internet");
+        // A block of ours inside someone else's component is theirs to answer for, so it's named.
+        let inside = line("@scope:feed/load:net.fetch=matter.fetch@1.0.0>https://a.example");
+        assert!(inside.contains("feed/load") && inside.contains("https://a.example"), "{inside}");
     }
 }

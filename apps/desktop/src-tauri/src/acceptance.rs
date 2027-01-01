@@ -109,7 +109,7 @@ fn a_phase8_research_store_upgrades_without_losing_anything() {
 
     let c = db::open(&path).unwrap();
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     // Every record is still there, byte for byte, in the same app and version.
     let after: Vec<(String, String, i64)> = {
         let mut s = c.prepare("SELECT id, values_json, version FROM records WHERE app_id = 'research' ORDER BY id").unwrap();

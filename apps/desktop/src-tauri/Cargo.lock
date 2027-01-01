@@ -2216,6 +2216,7 @@ version = "0.1.0"
 dependencies = [
  "anthropic",
  "keyring",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2225,6 +2226,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tempfile",
  "thiserror 2.0.27",
+ "tokio",
+ "url",
  "uuid",
 ]
 

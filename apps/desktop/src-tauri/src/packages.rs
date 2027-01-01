@@ -1,9 +1,11 @@
-//! Installed block packages (blueprint sections 21–22). A package is a manifest only: code
-//! is either built into the app or a declarative view (ADR 004), so installing runs nothing.
+//! Installed block packages (blueprint sections 21–22). A v1 package is a manifest only: code is
+//! either built into the app or a declarative view (ADR 004). A v2 package is a component, which
+//! may carry source for the sandbox (components.rs). Installing either runs nothing and grants nothing.
 //! `id@version` is immutable once installed, and the host recomputes every digest itself.
 //! A package may also bring data models (`data.provides`): plain schema documents, registered
 //! under the package's own namespace in the same transaction as the install.
 
+use crate::components;
 use crate::db::{self, HostError, Result, WORKSPACE};
 use crate::schemas;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -38,9 +40,11 @@ fn text<'a>(m: &'a Value, k: &str) -> Option<&'a str> {
 // The renderer runs the full JSON Schema check; this is the part that must hold even if it didn't.
 fn check_shape(m: &Value) -> Result<String> {
     let bad = |why: &str| Err(HostError::Invalid(format!("not a Matter package: {why}")));
-    if text(m, "apiVersion") != Some("matter/v1") {
-        return bad("apiVersion must be matter/v1");
-    }
+    let v2 = match text(m, "apiVersion") {
+        Some("matter/v1") => false,
+        Some("matter/v2") => true,
+        _ => return bad("apiVersion must be matter/v1 or matter/v2"),
+    };
     let id = text(m, "id").unwrap_or("");
     let id_ok = id.len() <= 128
         && id.split('.').count() >= 2
@@ -54,11 +58,19 @@ fn check_shape(m: &Value) -> Result<String> {
     if parts.len() != 3 || parts.iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
         return bad("version must be x.y.z");
     }
+    let size = serde_json::to_vec(m).map(|v| v.len()).unwrap_or(usize::MAX);
+    if v2 {
+        if size > components::MANIFEST_BYTES {
+            return bad("component is larger than 1 MB");
+        }
+        components::check_manifest(m)?;
+        return Ok(format!("{id}@{version}"));
+    }
     match m.get("entry").and_then(|e| text(e, "type")) {
         Some("builtin") | Some("declarative") => {}
         _ => return bad("entry must be builtin or declarative; Matter doesn't run package code"),
     }
-    if serde_json::to_vec(m).map(|v| v.len()).unwrap_or(usize::MAX) > 256 * 1024 {
+    if size > 256 * 1024 {
         return bad("manifest is larger than 256 KB");
     }
     if let Some(data) = m.get("data") {
@@ -99,6 +111,54 @@ fn check_data(id: &str, data: &Value) -> Result<()> {
 }
 
 pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, source: &str) -> Result<Installed> {
+    let tx = conn.unchecked_transaction()?;
+    let key = install_in(&tx, manifest, expected_digest, source)?;
+    tx.commit()?;
+    list(conn)?.into_iter().find(|p| p.key == key).ok_or_else(|| HostError::Internal("install vanished".into()))
+}
+
+pub const BUNDLE_BYTES: u64 = 4_000_000;
+
+/// The packages of a bundle file, or of an old one-package file, in the order they're listed.
+pub fn unbundle(doc: &Value) -> Result<Vec<(Value, String)>> {
+    let bad = || HostError::Invalid("that isn't a Matter package file".into());
+    let entries = if doc["format"] == "matter/bundle/v1" {
+        doc["packages"].as_array().filter(|p| !p.is_empty() && p.len() <= 64).ok_or_else(bad)?.iter().collect()
+    } else {
+        vec![doc]
+    };
+    entries.into_iter().map(|p| Ok((p.get("manifest").ok_or_else(bad)?.clone(), p["digest"].as_str().ok_or_else(bad)?.to_owned()))).collect()
+}
+
+/// Installs every package in a bundle or none of them. Each is checked against what's already in
+/// the transaction, so one that comes before what it needs waits; if nothing more fits, the first
+/// reason is the answer. Two that need each other therefore never install.
+pub fn install_bundle(conn: &Connection, doc: &Value, source: &str) -> Result<Vec<Installed>> {
+    let mut left = unbundle(doc)?;
+    let tx = conn.unchecked_transaction()?;
+    let mut keys = vec![];
+    while !left.is_empty() {
+        let (mut stuck, mut why, before) = (vec![], None, left.len());
+        for (manifest, digest) in left {
+            let missing = components::dependencies(&manifest).into_iter().find(|d| !matches!(self::manifest(&tx, d), Ok(Some(_))));
+            match missing {
+                Some(d) => {
+                    why.get_or_insert_with(|| HostError::Invalid(format!("{} needs {d}, which isn't in the file or installed", manifest["id"].as_str().unwrap_or("a package"))));
+                    stuck.push((manifest, digest));
+                }
+                None => keys.push(install_in(&tx, &manifest, &digest, source)?),
+            }
+        }
+        if stuck.len() == before {
+            return Err(why.unwrap_or_else(|| HostError::Internal("the bundle didn't install".into())));
+        }
+        left = stuck;
+    }
+    tx.commit()?;
+    Ok(list(conn)?.into_iter().filter(|p| keys.contains(&p.key)).collect())
+}
+
+fn install_in(tx: &Connection, manifest: &Value, expected_digest: &str, source: &str) -> Result<String> {
     let key = check_shape(manifest)?;
     if is_built_in(&key) {
         return Err(HostError::VersionConflict(format!("{key} is built into Matter; publish your package under its own id")));
@@ -107,8 +167,7 @@ pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, sourc
     if digest != expected_digest {
         return Err(HostError::Invalid(format!("{key} failed its integrity check: expected {expected_digest}, got {digest}")));
     }
-    // All or nothing: a schema conflict or a missing requirement leaves no package and no schemas behind.
-    let tx = conn.unchecked_transaction()?;
+    // All in the caller's transaction: a schema conflict or a missing requirement leaves nothing behind.
     let existing: Option<String> = tx
         .query_row("SELECT digest FROM packages WHERE workspace_id = ?1 AND key = ?2", params![WORKSPACE, key], |r| r.get(0))
         .optional()?;
@@ -124,15 +183,17 @@ pub fn install(conn: &Connection, manifest: &Value, expected_digest: &str, sourc
     }
     let owner = format!("package:{}", manifest["id"].as_str().unwrap_or(""));
     for doc in manifest["data"]["provides"].as_array().into_iter().flatten() {
-        schemas::register(&tx, doc, &owner)?;
+        schemas::register(tx, doc, &owner)?;
     }
     for family in required_families(manifest) {
-        if schemas::newest(&tx, &family)?.is_none() {
+        if schemas::newest(tx, &family)?.is_none() {
             return Err(HostError::Invalid(format!("{key} needs data of type {family}, which isn't installed")));
         }
     }
-    tx.commit()?;
-    list(conn)?.into_iter().find(|p| p.key == key).ok_or_else(|| HostError::Internal("install vanished".into()))
+    if manifest["apiVersion"] == "matter/v2" {
+        components::check_inside(tx, &key, manifest)?;
+    }
+    Ok(key)
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<Installed>> {
@@ -198,7 +259,7 @@ pub struct Requirement {
 /// What every block in `graph` expects from the collections its settings name.
 pub fn collection_requirements(conn: &Connection, graph: &Value) -> Result<Vec<Requirement>> {
     let mut out = vec![];
-    for (instance, inst) in graph["instances"].as_object().into_iter().flatten() {
+    for (instance, inst) in components::flatten(conn, graph)?.graph["instances"].as_object().into_iter().flatten() {
         let package = inst["package"].as_str().unwrap_or("");
         let Some(m) = manifest(conn, package)? else { continue };
         for (key, family) in m["data"]["collections"].as_object().into_iter().flatten() {
@@ -217,11 +278,15 @@ pub fn collection_requirements(conn: &Connection, graph: &Value) -> Result<Vec<R
 pub fn uninstall(conn: &Connection, key: &str) -> Result<()> {
     for app in db::list_apps(conn)? {
         if let Some(head) = db::head(conn, &app.id)? {
-            let used = head.graph["instances"].as_object().is_some_and(|i| i.values().any(|inst| inst["package"] == key));
-            if used {
-                return Err(HostError::Invalid(format!("{key} is used by your workspace; remove its blocks in Compose first")));
+            for inst in head.graph["instances"].as_object().into_iter().flat_map(|i| i.values()) {
+                if components::contains(conn, inst["package"].as_str().unwrap_or(""), key)? {
+                    return Err(HostError::Invalid(format!("{key} is used by your workspace; remove its blocks in Compose first")));
+                }
             }
         }
+    }
+    if let Some(p) = list(conn)?.into_iter().find(|p| components::dependencies(&p.manifest).iter().any(|d| d == key)) {
+        return Err(HostError::Invalid(format!("{} is made with {key}; uninstall that first", p.key)));
     }
     let n = conn.execute("DELETE FROM packages WHERE workspace_id = ?1 AND key = ?2", params![WORKSPACE, key])?;
     if n == 0 {

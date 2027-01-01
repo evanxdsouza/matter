@@ -31,6 +31,15 @@ pub enum HostError {
     VersionConflict(String),
     #[error("{0}")]
     AssetRejected(String),
+    /// Allowed in general, but not this address or this file.
+    #[error("{0}")]
+    ScopeMismatch(String),
+    #[error("{0}")]
+    Network(String),
+    #[error("{0}")]
+    Inference(String),
+    #[error("{0}")]
+    Cancelled(String),
     #[error("{0}")]
     Internal(String),
     #[error("storage: {0}")]
@@ -50,6 +59,10 @@ impl HostError {
             Self::Invalid(_) => "INVALID",
             Self::VersionConflict(_) => "VERSION_CONFLICT",
             Self::AssetRejected(_) => "ASSET_REJECTED",
+            Self::ScopeMismatch(_) => "SCOPE_MISMATCH",
+            Self::Network(_) => "NETWORK",
+            Self::Inference(_) => "INFERENCE",
+            Self::Cancelled(_) => "CANCELLED",
             Self::Internal(_) => "INTERNAL",
             Self::Storage(_) => "STORAGE",
             Self::Io(_) => "IO",
@@ -151,6 +164,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(crate::packages::SCHEMA)?;
     conn.execute_batch(crate::schemas::SCHEMA)?;
+    conn.execute_batch(crate::components::SCHEMA)?;
     own_collections_by_app(conn)?;
     conn.execute_batch("CREATE INDEX IF NOT EXISTS records_by_collection ON records(workspace_id, app_id, collection_id, created_at);")?;
     conn.execute(
@@ -165,6 +179,10 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     }
     if version < 4 {
         scoped_grants(conn)?;
+    }
+    if version < 5 {
+        // v5 only adds tables (kept state, component drafts), so there's nothing to move.
+        conn.execute_batch("PRAGMA user_version = 5;")?;
     }
     Ok(())
 }
@@ -426,10 +444,18 @@ pub fn pending_grants(conn: &Connection, app_id: &str, wanted: &[String]) -> Res
     Ok(wanted.iter().filter(|g| !held.contains(*g)).cloned().collect())
 }
 
-/// Compare-and-set commit of a new head revision plus its full grant set.
-/// `approved` must cover every grant the app doesn't already hold.
-pub fn commit_revision(
-    conn: &mut Connection,
+/// `commit_in` in a transaction of its own.
+pub fn commit_revision(conn: &mut Connection, rev: &NewRevision, expected_head: Option<&str>, wanted: &[String], approved: &BTreeSet<String>) -> Result<Revision> {
+    let tx = conn.transaction()?;
+    let done = commit_in(&tx, rev, expected_head, wanted, approved)?;
+    tx.commit()?;
+    Ok(done)
+}
+
+/// Compare-and-set commit of a new head revision plus its full grant set, inside the caller's
+/// transaction. `approved` must cover every grant the app doesn't already hold.
+pub fn commit_in(
+    tx: &Connection,
     rev: &NewRevision,
     expected_head: Option<&str>,
     wanted: &[String],
@@ -450,42 +476,41 @@ pub fn commit_revision(
         .get("revision")
         .and_then(Value::as_i64)
         .ok_or_else(|| HostError::Invalid("graph.revision must be an integer".into()))?;
-    let instances = rev
-        .graph
-        .get("instances")
-        .and_then(Value::as_object)
-        .ok_or_else(|| HostError::Invalid("graph.instances must be an object".into()))?;
+    if !rev.graph["instances"].is_object() {
+        return Err(HostError::Invalid("graph.instances must be an object".into()));
+    }
+    let flat = crate::components::flatten(tx, &rev.graph)?;
     for g in wanted.iter().filter(|g| !g.starts_with('@')) {
-        let instance = g.split_once(':').map(|(i, _)| i).unwrap_or("");
-        if !instances.contains_key(instance) {
+        let (instance, capability) = g.split_once(':').unwrap_or((g, ""));
+        if flat.graph["instances"].get(instance).is_none() {
             return Err(HostError::Invalid(format!("grant {g} names no instance in this graph")));
         }
+        crate::components::check_declared(tx, &flat, instance, capability)?;
     }
     for (local, target) in bindings(&rev.graph)? {
         if target.app == rev.app_id {
             return Err(HostError::Invalid(format!("binding {local} points at its own app; use the collection name directly")));
         }
-        if !app_exists(conn, &target.app)? {
+        if !app_exists(tx, &target.app)? {
             return Err(HostError::Invalid(format!("binding {local} points at {}, which doesn't exist", target.app)));
         }
-        if collection_schema(conn, &target.app, &target.collection)?.is_none() {
+        if collection_schema(tx, &target.app, &target.collection)?.is_none() {
             return Err(HostError::Invalid(format!("binding {local}: {} has no collection {}", target.app, target.collection)));
         }
         // Binding over a collection this app already owns would hide those records, not merge them.
-        if collection_schema(conn, &rev.app_id, &local)?.is_some() {
+        if collection_schema(tx, &rev.app_id, &local)?.is_some() {
             return Err(HostError::Invalid(format!("this app already has its own {local}; bind under another name")));
         }
     }
 
-    check_families(conn, &rev.app_id, &rev.graph)?;
+    check_families(tx, &rev.app_id, &rev.graph)?;
 
     // The host, not the page, decides what a grant covers: each binding target and each block's
     // package version and collection is its own grant, so changing any of them asks again and
     // removing one revokes access.
-    let wanted = grants_needed(&rev.graph, wanted)?;
+    let wanted = grants_needed(&flat.graph, wanted)?;
     let wanted = &wanted[..];
 
-    let tx = conn.transaction()?;
     let current: Option<Option<String>> = tx
         .query_row("SELECT head_revision_id FROM apps WHERE id = ?1 AND workspace_id = ?2", [&rev.app_id, WORKSPACE], |r| r.get(0))
         .optional()?;
@@ -530,8 +555,45 @@ pub fn commit_revision(
     for g in wanted {
         tx.execute("INSERT OR IGNORE INTO grants (app_id, grant_key) VALUES (?1, ?2)", [&rev.app_id, g])?;
     }
+    get_revision(tx, &rev.id)?.ok_or_else(|| HostError::Internal("revision vanished after commit".into()))
+}
+
+/// A new app and everything it starts with.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewApp {
+    pub revision: NewRevision,
+    pub grants: Vec<String>,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub schemas: Vec<Value>,
+    #[serde(default)]
+    pub collections: Vec<NewCollection>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NewCollection {
+    pub id: String,
+    pub name: String,
+    pub schema: String,
+}
+
+/// Makes the whole app or none of it: a name that's refused or a list that can't be made leaves
+/// no half-made app, and no data model nobody asked for.
+pub fn create_app(conn: &mut Connection, new: &NewApp, approved: &BTreeSet<String>) -> Result<Revision> {
+    let tx = conn.transaction()?;
+    for doc in &new.schemas {
+        crate::schemas::register(&tx, doc, "user")?;
+    }
+    let made = commit_in(&tx, &new.revision, None, &new.grants, approved)?;
+    if let Some(name) = &new.name {
+        rename_app(&tx, &made.app_id, name)?;
+    }
+    for c in &new.collections {
+        create_collection(&tx, &made.app_id, &c.id, &c.name, &c.schema)?;
+    }
     tx.commit()?;
-    get_revision(conn, &rev.id)?.ok_or_else(|| HostError::Internal("revision vanished after commit".into()))
+    Ok(made)
 }
 
 pub struct Binding {
@@ -563,7 +625,8 @@ pub fn binding_grants(graph: &Value) -> Result<Vec<String>> {
     Ok(bindings(graph)?.iter().map(|(local, b)| binding_grant(local, b)).collect())
 }
 
-/// What a commit of `graph` needs: the page's instance grants, the host's scope for each of
+/// `graph` is opened up (components::flatten), so blocks inside components have keys of their own.
+/// What a commit of it needs: the page's instance grants, the host's scope for each of
 /// them, and the host's binding grants. Anything `@` the page sends is ignored and re-derived.
 pub fn grants_needed(graph: &Value, wanted: &[String]) -> Result<Vec<String>> {
     let mut all: Vec<String> = wanted.iter().filter(|g| !g.starts_with('@')).cloned().collect();
@@ -594,7 +657,7 @@ pub fn scope_grant(graph: &Value, grant: &str) -> Result<Option<String>> {
             let (owner, name) = target_in(graph, local)?;
             format!("{owner}/{name}")
         }
-        _ => "-".to_owned(),
+        _ => crate::broker::resource(&inst["config"], capability),
     };
     Ok(Some(format!("@scope:{instance}:{capability}={package}>{resource}")))
 }
@@ -686,6 +749,7 @@ pub fn delete_app(conn: &mut Connection, app_id: &str) -> Result<()> {
     tx.execute("DELETE FROM record_issues WHERE record_id IN (SELECT id FROM records WHERE workspace_id = ?1 AND app_id = ?2)", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM records WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM collections WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
+    tx.execute("DELETE FROM component_state WHERE app_id = ?1", [app_id])?;
     tx.execute("DELETE FROM grants WHERE app_id = ?1", [app_id])?;
     tx.execute("UPDATE apps SET head_revision_id = NULL WHERE id = ?1", [app_id])?;
     tx.execute("DELETE FROM revisions WHERE app_id = ?1", [app_id])?;
@@ -698,7 +762,8 @@ pub fn delete_app(conn: &mut Connection, app_id: &str) -> Result<()> {
 /// collection its config binds it to.
 pub fn authorize(conn: &Connection, app_id: &str, instance: &str, capability: &str, collection: Option<&str>) -> Result<()> {
     let head = head(conn, app_id)?.ok_or_else(|| HostError::NotFound(format!("no app {app_id}")))?;
-    let inst = head
+    let flat = crate::components::flatten(conn, &head.graph)?;
+    let inst = flat
         .graph
         .get("instances")
         .and_then(|i| i.get(instance))
@@ -715,11 +780,11 @@ pub fn authorize(conn: &Connection, app_id: &str, instance: &str, capability: &s
         }
     }
     // The config is only what the block asks for; the scope is what the person said yes to.
-    let scope = scope_grant(&head.graph, &key)?.unwrap_or_default();
+    let scope = scope_grant(&flat.graph, &key)?.unwrap_or_default();
     if !held.contains(&scope) {
         return Err(HostError::GrantMissing(format!("{instance}'s access changed since it was allowed ({scope}); save the layout again to be asked")));
     }
-    Ok(())
+    crate::components::check_declared(conn, &flat, instance, capability)
 }
 
 // ---------- records ----------
@@ -959,7 +1024,7 @@ fn insert_collection(conn: &Connection, app: &str, id: &str, name: &str, schema:
 }
 
 /// An explicit, empty collection in `app`, pinned to one exact registered schema version.
-pub fn create_collection(conn: &mut Connection, app: &str, id: &str, name: &str, schema: &str) -> Result<Collection> {
+pub fn create_collection(conn: &Connection, app: &str, id: &str, name: &str, schema: &str) -> Result<Collection> {
     if crate::schemas::split_ref(schema).is_none() {
         return Err(HostError::Invalid(format!("pin an exact version like acme.task@1.0.0, not {schema}")));
     }
@@ -1028,7 +1093,7 @@ pub fn delete_collection(conn: &mut Connection, app: &str, id: &str) -> Result<(
         return Err(HostError::NotFound(format!("this app has no collection {id} of its own")));
     }
     if let Some(h) = head(conn, app)? {
-        let shown = h.graph["instances"].as_object().is_some_and(|i| i.values().any(|inst| inst["config"]["collectionId"] == id));
+        let shown = crate::components::flatten(conn, &h.graph)?.graph["instances"].as_object().is_some_and(|i| i.values().any(|inst| inst["config"]["collectionId"] == id));
         if shown {
             return Err(HostError::Invalid(format!("this list is on your app's screen; take it off in Change first")));
         }
@@ -1730,7 +1795,7 @@ pub(crate) mod tests {
         let kept = list_records(&c, "research", "notes").unwrap();
         assert_eq!((kept.len(), kept[0].version, kept[0].values["content"].as_str()), (1, 3, Some("kept")));
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 4);
+        assert_eq!(v, 5);
         let fk_errors: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(fk_errors, 0);
         migrate(&c).unwrap(); // and running it again changes nothing

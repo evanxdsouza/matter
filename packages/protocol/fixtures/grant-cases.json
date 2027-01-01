@@ -4,16 +4,45 @@
     {
       "name": "own collection, file capability, and a binding",
       "graph": {
-        "schemaVersion": 1, "appId": "planner", "revision": 3,
+        "schemaVersion": 1,
+        "appId": "planner",
+        "revision": 3,
         "instances": {
-          "q": { "package": "matter.collection-query@1.0.0", "config": { "collectionId": "homework" } },
-          "done": { "package": "matter.update-record@1.0.0", "config": { "collectionId": "shared", "set": { "completed": true } } },
-          "reader": { "package": "matter.pdf-viewer@1.0.0" }
+          "q": {
+            "package": "matter.collection-query@1.0.0",
+            "config": {
+              "collectionId": "homework"
+            }
+          },
+          "done": {
+            "package": "matter.update-record@1.0.0",
+            "config": {
+              "collectionId": "shared",
+              "set": {
+                "completed": true
+              }
+            }
+          },
+          "reader": {
+            "package": "matter.pdf-viewer@1.0.0"
+          }
         },
-        "edges": [], "layout": { "panels": [] },
-        "bindings": { "shared": { "app": "school", "collection": "assignments" } }
+        "edges": [],
+        "layout": {
+          "panels": []
+        },
+        "bindings": {
+          "shared": {
+            "app": "school",
+            "collection": "assignments"
+          }
+        }
       },
-      "grants": ["q:collection.read", "done:collection.write", "reader:asset.read"],
+      "grants": [
+        "q:collection.read",
+        "done:collection.write",
+        "reader:asset.read"
+      ],
       "expected": [
         "q:collection.read",
         "done:collection.write",
@@ -27,12 +56,105 @@
     {
       "name": "keys sent by the page with @ are ignored and re-derived",
       "graph": {
-        "schemaVersion": 1, "appId": "crm", "revision": 1,
-        "instances": { "q": { "package": "matter.collection-query@1.0.0", "config": { "collectionId": "contacts" } } },
-        "edges": [], "layout": { "panels": [] }
+        "schemaVersion": 1,
+        "appId": "crm",
+        "revision": 1,
+        "instances": {
+          "q": {
+            "package": "matter.collection-query@1.0.0",
+            "config": {
+              "collectionId": "contacts"
+            }
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
       },
-      "grants": ["q:collection.read", "@scope:q:collection.read=matter.collection-query@1.0.0>other/secrets"],
-      "expected": ["q:collection.read", "@scope:q:collection.read=matter.collection-query@1.0.0>crm/contacts"]
+      "grants": [
+        "q:collection.read",
+        "@scope:q:collection.read=matter.collection-query@1.0.0>other/secrets"
+      ],
+      "expected": [
+        "q:collection.read",
+        "@scope:q:collection.read=matter.collection-query@1.0.0>crm/contacts"
+      ]
+    },
+    {
+      "name": "web addresses become sorted origins, files the kinds allowed",
+      "graph": {
+        "schemaVersion": 1,
+        "appId": "reader",
+        "revision": 1,
+        "instances": {
+          "load": {
+            "package": "matter.fetch@1.0.0",
+            "config": {
+              "url": "https://Feeds.example.com:443/a?b=c#d",
+              "alsoAllow": [
+                "https://cdn.example.com/",
+                "http://plain.example.com",
+                "https://u:p@secret.example.com",
+                "nonsense"
+              ]
+            }
+          },
+          "odd": {
+            "package": "matter.fetch@1.0.0",
+            "config": {
+              "url": "https://example.com:8443/x"
+            }
+          },
+          "none": {
+            "package": "matter.fetch@1.0.0",
+            "config": {}
+          },
+          "any": {
+            "package": "matter.file-picker@1.0.0"
+          },
+          "pdf": {
+            "package": "matter.file-picker@1.0.0",
+            "config": {
+              "accept": [
+                "pdf"
+              ]
+            }
+          },
+          "in/side": {
+            "package": "matter.kept-value@1.0.0",
+            "config": {
+              "key": "k"
+            }
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
+      },
+      "grants": [
+        "load:net.fetch",
+        "odd:net.fetch",
+        "none:net.fetch",
+        "any:file.pick",
+        "pdf:file.pick",
+        "in/side:state.persist"
+      ],
+      "expected": [
+        "load:net.fetch",
+        "odd:net.fetch",
+        "none:net.fetch",
+        "any:file.pick",
+        "pdf:file.pick",
+        "in/side:state.persist",
+        "@scope:load:net.fetch=matter.fetch@1.0.0>https://cdn.example.com,https://feeds.example.com",
+        "@scope:odd:net.fetch=matter.fetch@1.0.0>https://example.com:8443",
+        "@scope:none:net.fetch=matter.fetch@1.0.0>-",
+        "@scope:any:file.pick=matter.file-picker@1.0.0>pdf,text",
+        "@scope:pdf:file.pick=matter.file-picker@1.0.0>pdf",
+        "@scope:in/side:state.persist=matter.kept-value@1.0.0>-"
+      ]
     }
   ]
 }
