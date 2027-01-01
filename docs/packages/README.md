@@ -4,7 +4,7 @@ There are two kinds. **Components** (`matter/v2`) are what the workshop makes: b
 
 ## Components
 
-The easiest way to make one is in the app: All apps → **Make a block**, or select blocks in Compose → **Make a component from…**. By hand, it's a folder with a `component.json` and, for code, a `main.js`; `examples/components/` has six.
+The easiest way to make one is in the app: All apps → **Make a block**, or select blocks in Compose → **Make a component from…**. By hand, it's a folder with a `component.json` and, for code, a `main.js`; `examples/components/` has six. Evolve writes one when nothing that exists does the job; it goes through the same checks and a few more ([phase13/EVOLUTION.md](../phase13/EVOLUTION.md)).
 
 ```json
 {

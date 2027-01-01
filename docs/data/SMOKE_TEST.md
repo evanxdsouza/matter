@@ -53,6 +53,20 @@ What has been seen so far is in [NATIVE.md](../phase12/NATIVE.md).
 27. **Versions.** Start the next version, change it, save. In the app, pick the new version in Compose, save, then go back.
 28. **Assistant** (needs your own key). Ask for a block that counts vowels. It shows code, tests and access before Install. Decline: nothing is installed.
 
+## Phase 13: evolution
+
+What has been seen so far is in [NATIVE.md](../phase13/NATIVE.md). Needs a model: your own key, or a server on this Mac that can call tools.
+
+29. **Connect.** In a Text bench, Evolve → connect. With an OpenAI-style server, a **native** dialog names the address. Say no: nothing is kept. Say yes: it's connected. Anthropic has no address to ask about.
+30. **Ask.** "Convert this CSV into JSON and let me choose columns". Steps appear as they finish. Go to Workspace and back: it carried on.
+31. **Review.** It says what changes, what stays, what's new, the access in plain words, the test results, and how to undo it. The sample shows the new app. Your app hasn't changed.
+32. **Access.** Approve. If it needs new access, a **native** dialog names it. Don't allow: same version, no new component in the Catalogue, and the proposal is still there. Approve again and Allow: the new version opens.
+33. **Use it.** Paste real CSV and save the JSON. Quit and reopen: it still works.
+34. **Say no, and stop.** Ask for something else and turn it down. Ask again and press Stop while it works. Both times the version number stays.
+35. **Can't be done.** Ask it to send an email. It says it can't, and offers another way.
+36. **Undo.** Make a second change, then History → Undo just this on the first. Only the first goes. Entries stay.
+37. **Out of date.** With a proposal open, change the app in Compose and save. The proposal says it no longer fits.
+
 ## Record the result
 
 Add to PHASES.md: the date, the build commit, macOS version, which steps passed, and anything that didn't.

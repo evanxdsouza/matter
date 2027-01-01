@@ -366,3 +366,51 @@ Run on 2027-01-01:
 2. Try component proposals with a real key, and a second provider.
 3. Write the host's side of the evolution proposal (ARCHITECTURE section 14): it must work out the access itself.
 4. Decide on a licence and what is open. Nothing has been chosen or split.
+
+## What Phase 13 delivers
+
+Design: [docs/phase13/EVOLUTION.md](docs/phase13/EVOLUTION.md), [ADR 016](docs/adr/016-evolution.md).
+
+- **Evolve:** say what an app should do differently. Matter reads how it's built, looks for something that does it, makes a component if nothing does, tests it, and shows one change to approve, turn down or send back.
+- **A component has to earn it:** its own tests, the same tests against a hollow copy, awkward input, and the old version's tests if it's an upgrade. What fails goes back to the model, within limits.
+- **Trying it** happens on recorded answers only, both in the checks and in the sample on the review page.
+- **The host decides:** it works out the access itself, seals the exact change that was reviewed, and saves all of it in one transaction or none of it.
+- **Undo one change** and keep the later ones. Where that can't be done, it says what's in the way.
+- **A second kind of provider:** any server with OpenAI's chat completions, next to Anthropic. New addresses are approved natively, and a key stays with its address.
+- **Runtime, from the audit:** two components can't set each other off forever through a later answer; old runs can't overwrite newer ones; limits count UTF-8 bytes; cancelled calls leave the queue; a component's public ports are checked after it's opened up.
+
+### Phase 13 tests
+
+Run on 2027-01-01:
+
+| Command | Result |
+|---|---|
+| `npm run typecheck`, and the same for `apps/desktop` | clean |
+| `npx vitest run` | 36 files, 444 passed |
+| `npm run build --workspace apps/desktop` | built; no `eval` in the bundle |
+| `cd apps/desktop/src-tauri && cargo test` | 134 passed, 1 ignored (needs the internet; not run this time) |
+
+Scenarios A to G of the plan are in `tests/phase13.test.ts`, on the real templates with scripted model answers. What the host promises is in `src-tauri/src/phase13.rs`.
+
+### Phase 13 limitations
+
+1. **No real model has been used.** How often one writes a component that passes is unknown.
+2. **Evolution hasn't been seen in the real window.** It was seen in a browser with a stand-in host. See [NATIVE.md](docs/phase13/NATIVE.md).
+3. The model writes most of a component's tests. The extra checks catch careless code, not every wrong answer.
+4. Port schemas are matched in the page, and test results are kept as the page reported them. Neither can add access.
+5. Finding a component that exists is by words, not meaning.
+6. An evolution can add lists, but can't change the shape of records you have.
+7. Undo leaves added lists, records and installed components in place.
+8. A running change is lost if the app is closed. Drafts that were kept are in the workshop.
+9. A key pasted into an ordinary text setting isn't recognised, and would be sent to the model.
+10. Prices are list prices written into the app in December 2026, and only for Anthropic models.
+11. CI hasn't run on this branch.
+
+### Before Phase 14
+
+1. Smoke test steps 17–37, with a person at the dialogs.
+2. Run scenarios A to G with a real model from each kind of provider, and count how often they pass.
+3. Decide who a component comes from: signing, names, and who may publish under one. Today a package has a digest and no author.
+4. Decide how a bad version is taken back once other people have it.
+5. Have someone else review the sandbox before strangers' code is a click away.
+6. Decide on a licence and what is open. Still nothing chosen.

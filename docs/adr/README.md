@@ -19,6 +19,7 @@ Taken from the blueprint (section 36). These hold until a new ADR replaces one.
 | 013 | Blocks run in an execution session; one contract registry for built-in and installed blocks | [013-functional-runtime.md](013-functional-runtime.md) |
 | 014 | Interaction state lives in the session; only a person's press writes; partial data never answers for the whole | [014-interactive-apps.md](014-interactive-apps.md) |
 | 015 | Components are the unit of making; code computes and never holds access; collections are optional | [015-blocks-and-clay.md](015-blocks-and-clay.md) |
+| 016 | An app changes by proposal: the engine drafts, the host re-derives, the person approves, one transaction applies | [016-evolution.md](016-evolution.md) |
 
 ## Choices made in Phase 0 that the blueprint left open
 
