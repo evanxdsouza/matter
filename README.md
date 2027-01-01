@@ -4,7 +4,7 @@ A local-first platform for making your own desktop software from blocks. Put blo
 
 **Status: beta.** macOS 12+ on Apple Silicon. Your data is backed up daily, but keep your own copy of anything you can't lose (rail → Export).
 
-**Licence:** none has been chosen yet, so no rights are granted beyond reading this. That will change before a public release.
+**Licence:** [GNU AGPL, version 3](LICENSE) (`AGPL-3.0-only`), copyright 2026–2027 Evan Xavier. You can use, change and share it. If you share a changed version, or let people use one over a network, you have to offer them its source under the same licence. It covers the files in this version, not ones that were here before the licence was added.
 
 ## Build it
 
