@@ -134,19 +134,25 @@ pub fn unbundle(doc: &Value) -> Result<Vec<(Value, String)>> {
 /// the transaction, so one that comes before what it needs waits; if nothing more fits, the first
 /// reason is the answer. Two that need each other therefore never install.
 pub fn install_bundle(conn: &Connection, doc: &Value, source: &str) -> Result<Vec<Installed>> {
-    let mut left = unbundle(doc)?;
     let tx = conn.unchecked_transaction()?;
+    let keys = install_all(&tx, unbundle(doc)?, source)?;
+    tx.commit()?;
+    Ok(list(conn)?.into_iter().filter(|p| keys.contains(&p.key)).collect())
+}
+
+/// `install_bundle` inside the caller's transaction.
+pub fn install_all(tx: &Connection, mut left: Vec<(Value, String)>, source: &str) -> Result<Vec<String>> {
     let mut keys = vec![];
     while !left.is_empty() {
         let (mut stuck, mut why, before) = (vec![], None, left.len());
         for (manifest, digest) in left {
-            let missing = components::dependencies(&manifest).into_iter().find(|d| !matches!(self::manifest(&tx, d), Ok(Some(_))));
+            let missing = components::dependencies(&manifest).into_iter().find(|d| !matches!(self::manifest(tx, d), Ok(Some(_))));
             match missing {
                 Some(d) => {
                     why.get_or_insert_with(|| HostError::Invalid(format!("{} needs {d}, which isn't in the file or installed", manifest["id"].as_str().unwrap_or("a package"))));
                     stuck.push((manifest, digest));
                 }
-                None => keys.push(install_in(&tx, &manifest, &digest, source)?),
+                None => keys.push(install_in(tx, &manifest, &digest, source)?),
             }
         }
         if stuck.len() == before {
@@ -154,8 +160,7 @@ pub fn install_bundle(conn: &Connection, doc: &Value, source: &str) -> Result<Ve
         }
         left = stuck;
     }
-    tx.commit()?;
-    Ok(list(conn)?.into_iter().filter(|p| keys.contains(&p.key)).collect())
+    Ok(keys)
 }
 
 fn install_in(tx: &Connection, manifest: &Value, expected_digest: &str, source: &str) -> Result<String> {

@@ -12,10 +12,14 @@ mod phase10;
 mod phase11;
 #[cfg(test)]
 mod phase12;
+#[cfg(test)]
+mod phase13;
 mod assets;
 mod broker;
+mod compatible;
 mod components;
 mod db;
+mod evolution;
 mod export;
 mod inference;
 mod packages;
@@ -150,24 +154,60 @@ async fn workspace_export(app: AppHandle, host: State<'_, Host>, app_id: String)
 }
 
 #[tauri::command]
-async fn assistant_status() -> bool {
-    inference::connected()
+async fn model_status() -> Result<inference::Status> {
+    inference::status()
+}
+
+/// A new address is put to the person natively, so the page can't point a key somewhere by itself.
+#[tauri::command]
+async fn model_connect(app: AppHandle, ask: inference::Connect) -> Result<inference::Status> {
+    inference::connect(&ask, |address| {
+        app.dialog()
+            .message(format!("Matter will send your key, and whatever you ask the model, to:\n\n{address}\n\nOnly allow an address you trust."))
+            .title("Use this model server?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Use it".into(), "Cancel".into()))
+            .blocking_show()
+    })
 }
 
 #[tauri::command]
-async fn assistant_connect(key: String) -> Result<()> {
-    inference::save_key(&key)
-}
-
-#[tauri::command]
-async fn assistant_forget() -> Result<()> {
-    inference::forget_key()
+async fn model_forget() -> Result<()> {
+    inference::forget()
 }
 
 #[tauri::command]
 async fn assistant_step(messages: Vec<serde_json::Value>, on_text: tauri::ipc::Channel<String>) -> Result<inference::Reply> {
     // Words as they arrive are a nicety; the reply that counts is the one returned.
     assistant::step(messages, |text| drop(on_text.send(text.to_owned()))).await
+}
+
+#[tauri::command]
+async fn evolution_step(host: State<'_, Host>, messages: Vec<serde_json::Value>, request_id: String, on_text: tauri::ipc::Channel<String>) -> Result<inference::Reply> {
+    host.running.race(&request_id, evolution::step(messages, |text| drop(on_text.send(text.to_owned())))).await
+}
+
+/// What a change would really do, worked out here and then undone. Nothing is saved.
+#[tauri::command]
+async fn evolution_check(host: State<'_, Host>, change: evolution::Change) -> Result<evolution::Report> {
+    host.db(|c| evolution::check(c, &change, describe))
+}
+
+/// Saves the change `seal` names, whole. New access is asked for natively, in the host's own words,
+/// and everything is worked out again after the answer.
+#[tauri::command]
+async fn evolution_apply(app: AppHandle, host: State<'_, Host>, change: evolution::Change, seal: String) -> Result<db::Revision> {
+    let (report, name) = host.db(|c| {
+        let name = db::list_apps(c)?.into_iter().find(|a| a.id == change.app_id).map_or("This app".to_owned(), |a| a.name);
+        Ok((evolution::recheck(c, &change, &seal, describe)?, name))
+    })?;
+    let approved = confirm_access(&app, &name, report.pending, &report.access.iter().map(|l| format!("• {l}")).collect::<Vec<_>>())?;
+    host.db(|c| after_commit(evolution::apply(c, &change, &seal, &approved, describe), || changed_all(&app)))
+}
+
+#[tauri::command]
+async fn evolution_history(host: State<'_, Host>, app_id: String) -> Result<Vec<evolution::Past>> {
+    host.db(|c| evolution::history(c, &app_id))
 }
 
 #[tauri::command]
@@ -294,20 +334,23 @@ async fn grants_list(host: State<'_, Host>, app_id: String) -> Result<Vec<String
 /// Asks natively for whatever `revision` needs and its app doesn't hold, in a dialog the page can't
 /// draw over or answer. Returns what the person said yes to.
 fn ask_access(app: &AppHandle, host: &Host, revision: &NewRevision, grants: &[String], name: Option<&str>) -> Result<BTreeSet<String>> {
-    let (pending, asks) = host.db(|c| {
+    let (pending, lines, name) = host.db(|c| {
         let flat = components::flatten(c, &revision.graph)?;
         let pending = db::pending_grants(c, &revision.app_id, &db::grants_needed(&flat.graph, grants)?)?;
         let lines: BTreeSet<String> = pending.iter().filter_map(|g| describe(c, &revision.app_id, g)).collect();
         let saved = db::list_apps(c)?.into_iter().find(|a| a.id == revision.app_id).map(|a| a.name);
-        let name = saved.or(name.map(str::to_owned)).unwrap_or("This app".to_owned());
-        Ok((pending, format!("{name} wants to:\n\n{}", lines.into_iter().collect::<Vec<_>>().join("\n"))))
+        Ok((pending, lines.into_iter().collect::<Vec<_>>(), saved.or(name.map(str::to_owned)).unwrap_or("This app".to_owned())))
     })?;
+    confirm_access(app, &name, pending, &lines)
+}
+
+fn confirm_access(app: &AppHandle, name: &str, pending: Vec<String>, lines: &[String]) -> Result<BTreeSet<String>> {
     if pending.is_empty() {
         return Ok(BTreeSet::new());
     }
     let yes = app
         .dialog()
-        .message(asks)
+        .message(format!("{name} wants to:\n\n{}", lines.join("\n")))
         .title("Allow access?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Don't allow".into()))
@@ -770,10 +813,14 @@ pub fn run() {
             files_release,
             app_create,
             package_uninstall,
-            assistant_status,
-            assistant_connect,
-            assistant_forget,
+            model_status,
+            model_connect,
+            model_forget,
             assistant_step,
+            evolution_step,
+            evolution_check,
+            evolution_apply,
+            evolution_history,
             workspace_export,
             grants_list,
             revision_commit,

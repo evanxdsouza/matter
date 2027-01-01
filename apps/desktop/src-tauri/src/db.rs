@@ -165,6 +165,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(crate::packages::SCHEMA)?;
     conn.execute_batch(crate::schemas::SCHEMA)?;
     conn.execute_batch(crate::components::SCHEMA)?;
+    conn.execute_batch(crate::evolution::SCHEMA)?;
     own_collections_by_app(conn)?;
     conn.execute_batch("CREATE INDEX IF NOT EXISTS records_by_collection ON records(workspace_id, app_id, collection_id, created_at);")?;
     conn.execute(
@@ -180,9 +181,9 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     if version < 4 {
         scoped_grants(conn)?;
     }
-    if version < 5 {
-        // v5 only adds tables (kept state, component drafts), so there's nothing to move.
-        conn.execute_batch("PRAGMA user_version = 5;")?;
+    if version < 6 {
+        // v5 (kept state, component drafts) and v6 (evolutions) only add tables, so there's nothing to move.
+        conn.execute_batch("PRAGMA user_version = 6;")?;
     }
     Ok(())
 }
@@ -571,7 +572,7 @@ pub struct NewApp {
     pub collections: Vec<NewCollection>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NewCollection {
     pub id: String,
     pub name: String,
@@ -751,6 +752,8 @@ pub fn delete_app(conn: &mut Connection, app_id: &str) -> Result<()> {
     tx.execute("DELETE FROM collections WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM component_state WHERE app_id = ?1", [app_id])?;
     tx.execute("DELETE FROM grants WHERE app_id = ?1", [app_id])?;
+    tx.execute("UPDATE evolutions SET undoes = NULL WHERE app_id = ?1", [app_id])?; // they point at each other
+    tx.execute("DELETE FROM evolutions WHERE app_id = ?1", [app_id])?;
     tx.execute("UPDATE apps SET head_revision_id = NULL WHERE id = ?1", [app_id])?;
     tx.execute("DELETE FROM revisions WHERE app_id = ?1", [app_id])?;
     tx.execute("DELETE FROM apps WHERE id = ?1", [app_id])?;
@@ -1809,7 +1812,7 @@ pub(crate) mod tests {
         let kept = list_records(&c, "research", "notes").unwrap();
         assert_eq!((kept.len(), kept[0].version, kept[0].values["content"].as_str()), (1, 3, Some("kept")));
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 5);
+        assert_eq!(v, 6);
         let fk_errors: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(fk_errors, 0);
         migrate(&c).unwrap(); // and running it again changes nothing

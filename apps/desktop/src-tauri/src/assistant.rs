@@ -6,6 +6,19 @@ use crate::db::{HostError, Result};
 use crate::inference::{self, Reply, Request, Tool};
 use serde_json::Value;
 
+/// How a component is put together. Shared with evolution.rs, so the two can't teach it differently.
+pub const MAKING: &str = "There are \
+two kinds, and you must say which one you made. A composite has entry {type: \"composite\", graph: {instances, edges, \
+expose: {inputs, outputs}}} and only arranges blocks that exist; it can't do anything they can't. A sandboxed one \
+has entry {type: \"sandboxed\", language: \"javascript\", source} and computes something new: source defines \
+run({inputs, config, state}), and onEvent(port, payload, now) or onAction(port, payload, now) for event and action \
+inputs; each returns {outputs, state, emit: [{port, payload}], result}. Its code is plain JavaScript with no imports, \
+network, files, timers or page, and about a second to finish, so it can hold no capabilities. To work on \
+something from outside, make the code one component and put it in a composite beside the block that has the access. \
+List every package a composite uses in dependencies with its exact version, and its blocks' capabilities in \
+capabilities. Look at an installed one first by calling read_workspace with its package. Always include tests that \
+give inputs and the exact outputs to expect.";
+
 const SYSTEM: &str = "You help someone shape one of their Matter apps. Matter is a local desktop platform where \
 each app is a graph of blocks wired together by typed ports and placed in panels (left, main, right, bottom). \
 Apps can be about anything; don't assume what this one is for, read it.
@@ -35,17 +48,8 @@ To change the app, call propose_change with patch ops; it is checked and shown t
 declines it. You can't apply changes, run actions or touch records yourself, and nothing changes until they \
 approve. If a proposal comes back with problems, fix them and propose again.
 
-When no installed block does the job, call propose_component with a new component: a matter/v2 manifest. There are \
-two kinds, and you must say which one you made. A composite has entry {type: \"composite\", graph: {instances, edges, \
-expose: {inputs, outputs}}} and only arranges blocks that exist; it can't do anything they can't. A sandboxed one \
-has entry {type: \"sandboxed\", language: \"javascript\", source} and computes something new: source defines \
-run({inputs, config, state}), and onEvent(port, payload, now) or onAction(port, payload, now) for event and action \
-inputs; each returns {outputs, state, emit: [{port, payload}], result}. Its code is plain JavaScript with no imports, \
-network, files, timers or page, and about a second to finish, so it can hold no capabilities. To work on \
-something from outside, make the code one component and put it in a composite beside the block that has the access. \
-List every package a composite uses in dependencies with its exact version, and its blocks' capabilities in \
-capabilities. Look at an installed one first by calling read_workspace with its package. Always include tests that \
-give inputs and the exact outputs to expect. The component is checked and its tests run, then the person reads it \
+When no installed block does the job, call propose_component with a new component: a matter/v2 manifest. {MAKING} \
+The component is checked and its tests run, then the person reads it \
 and decides whether to install it. Installing gives it no access and doesn't put it in the app: once it's installed, \
 use propose_change for that. Never claim it was tested beyond what the result says.
 
@@ -58,18 +62,18 @@ fn tools() -> Result<Vec<Tool>> {
         .map_err(|e| HostError::Internal(format!("proposal schema: {e}")))?;
     Ok(vec![
         Tool {
-            name: "read_workspace",
-            description: "The current workspace graph (blocks, links, panels) and the installed block packages with their ports and settings. With `package`, that one package's whole manifest instead: its inner graph or code, view, dependencies and tests.",
+            name: "read_workspace".into(),
+            description: "The current workspace graph (blocks, links, panels) and the installed block packages with their ports and settings. With `package`, that one package's whole manifest instead: its inner graph or code, view, dependencies and tests.".into(),
             input: serde_json::json!({ "type": "object", "properties": { "package": { "type": "string", "description": "An installed package key, e.g. matter.fetch@1.0.0" } } }),
         },
         Tool {
-            name: "propose_change",
-            description: "Propose a change to the workspace. It is validated and shown to the person, who approves or declines it. Returns problems to fix, or that it is waiting for them.",
+            name: "propose_change".into(),
+            description: "Propose a change to the workspace. It is validated and shown to the person, who approves or declines it. Returns problems to fix, or that it is waiting for them.".into(),
             input: propose,
         },
         Tool {
-            name: "propose_component",
-            description: "Propose a new component. It is validated, its tests are run, and it is shown to the person, who decides whether to install it. Returns problems to fix, or that it is waiting for them.",
+            name: "propose_component".into(),
+            description: "Propose a new component. It is validated, its tests are run, and it is shown to the person, who decides whether to install it. Returns problems to fix, or that it is waiting for them.".into(),
             input: serde_json::json!({
                 "type": "object", "required": ["reason", "manifest"], "additionalProperties": false,
                 "properties": {
@@ -82,7 +86,7 @@ fn tools() -> Result<Vec<Tool>> {
 }
 
 pub async fn step(messages: Vec<Value>, on_text: impl FnMut(&str)) -> Result<Reply> {
-    inference::send(Request { system: SYSTEM.into(), messages, tools: tools()?, output: None, max_tokens: 16000 }, on_text).await
+    inference::send(Request { system: SYSTEM.replace("{MAKING}", MAKING), messages, tools: tools()?, output: None, max_tokens: 16000 }, on_text).await
 }
 
 #[cfg(test)]
