@@ -163,6 +163,9 @@ mod tests {
         let mut conn = db::open(Path::new(&path)).unwrap();
         for i in 0.. {
             commit_next(&mut conn, i);
+            if i == 0 {
+                fs::write(Path::new(&path).with_extension("landed"), "").unwrap();
+            }
         }
         true
     }
@@ -174,9 +177,11 @@ mod tests {
         }
         let tmp = tempdir().unwrap();
         let path = tmp.path().join("matter.sqlite");
+        let landed = path.with_extension("landed");
         let me = std::env::current_exe().unwrap();
         let mut last = 0;
         for round in 0..5u64 {
+            let _ = fs::remove_file(&landed);
             let mut child = std::process::Command::new(&me)
                 .args(["--exact", "recovery::tests::force_quit_mid_commit_keeps_the_last_committed_graph", "--nocapture", "--test-threads=1"])
                 .env("MATTER_HAMMER_DB", &path)
@@ -184,7 +189,12 @@ mod tests {
                 .stderr(std::process::Stdio::null())
                 .spawn()
                 .unwrap();
-            std::thread::sleep(Duration::from_millis(250 + round * 90));
+            // A slow machine can need a while to get going, so the clock starts at the first commit.
+            let patience = std::time::Instant::now() + Duration::from_secs(30);
+            while !landed.exists() && std::time::Instant::now() < patience {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::thread::sleep(Duration::from_millis(50 + round * 90));
             child.kill().unwrap(); // SIGKILL: no destructors, no clean shutdown
             child.wait().unwrap();
 
