@@ -41,7 +41,7 @@ expose: {inputs, outputs}}} and only arranges blocks that exist; it can't do any
 has entry {type: \"sandboxed\", language: \"javascript\", source} and computes something new: source defines \
 run({inputs, config, state}), and onEvent(port, payload, now) or onAction(port, payload, now) for event and action \
 inputs; each returns {outputs, state, emit: [{port, payload}], result}. Its code is plain JavaScript with no imports, \
-network, files, clock, timers or page, and about a second to finish, so it can hold no capabilities. To work on \
+network, files, timers or page, and about a second to finish, so it can hold no capabilities. To work on \
 something from outside, make the code one component and put it in a composite beside the block that has the access. \
 List every package a composite uses in dependencies with its exact version, and its blocks' capabilities in \
 capabilities. Look at an installed one first by calling read_workspace with its package. Always include tests that \

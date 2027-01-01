@@ -482,4 +482,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "two");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left behind");
     }
+
+    /// Needs the internet, so it only runs when asked for:
+    /// MATTER_FEED=https://example.com/feed cargo test a_real_feed -- --ignored --nocapture
+    #[test]
+    #[ignore = "goes to the network"]
+    fn a_real_feed_loads_through_the_same_door() {
+        let url = std::env::var("MATTER_FEED").expect("set MATTER_FEED");
+        let page = tauri::async_runtime::block_on(fetch(&json!({ "url": url }), &json!({ "url": url }))).unwrap();
+        assert_eq!(page["status"], 200);
+        let text = page["text"].as_str().unwrap();
+        assert!(text.contains("<rss") || text.contains("<feed"), "not a feed: {}", page["type"]);
+        if let Ok(path) = std::env::var("MATTER_FEED_OUT") {
+            std::fs::write(path, text).unwrap();
+        }
+    }
 }
