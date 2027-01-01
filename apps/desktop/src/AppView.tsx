@@ -13,6 +13,8 @@ import { Tasks } from "./blocks/Tasks";
 import { Citations } from "./blocks/Citations";
 import { declarativeView } from "./blocks/Declarative";
 import { genericViews, inspectView } from "./blocks/Generic";
+import { generalViews } from "./blocks/General";
+import { ComponentView } from "./blocks/Component";
 import { implementations, openSession } from "./runtime";
 import { gridFor, REGIONS } from "./layout";
 import { fills, tint, tintOf } from "./bricks";
@@ -24,12 +26,16 @@ const handlers = new Map<string, ComponentType<BlockProps>>([
   ["notesBySource", Notes],
   ["tasks", Tasks],
   ["citations", Citations],
+  ...generalViews,
 ]);
 
-// Built-in handlers by name; declarative entries get one of the app's fixed views. A block the
+// Built-in handlers by name; declarative entries get one of the app's fixed views, and components
+// draw theirs from data. A block the
 // session runs but that has nothing to draw shows what it's doing.
 export const blockFor = (m: Manifest): ComponentType<BlockProps> | undefined =>
-  m.entry.type === "builtin" ? handlers.get(m.entry.handler) ?? genericViews.get(m.entry.handler) ?? inspectView : declarativeView(m.entry.view);
+  m.entry.type === "builtin" ? handlers.get(m.entry.handler) ?? genericViews.get(m.entry.handler) ?? inspectView
+  : m.entry.type === "declarative" ? declarativeView(m.entry.view)
+  : ComponentView;
 
 /** One session per graph: a new graph, or leaving, disposes the old one, and its late replies go nowhere. */
 export const useSession = (graph: Graph | null, mode: "live" | "preview" = "live") => {

@@ -3,8 +3,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Dataset, Graph, RecordEnvelope, SchemaDefinition } from "@matter/protocol";
-import { collectionSource, createSession, libraryImplementations, type BlockImplementation, type HostAdapter, type Query, type Session } from "@matter/runtime";
-import { packages } from "./builtins";
+import { collectionSource, createSession, libraryImplementations, pooledSandbox, type BlockImplementation, type HostAdapter, type Query, type Session, type WorkerLike } from "@matter/runtime";
+import { packages, type FileRef } from "./builtins";
+import { extract } from "./documents";
 import type { CollectionInfo, RegisteredSchema, StoredRecord } from "./host";
 
 // Notes 1.2.0: the host returns only the selected source's notes, newest first, so the `notes`
@@ -35,6 +36,30 @@ export const implementations: ReadonlyMap<string, BlockImplementation> = new Map
 
 const envelope = (r: StoredRecord<Record<string, unknown>>): RecordEnvelope => ({ id: r.id, version: r.version, values: r.values });
 
+// One pool for every open app: a worker is only ever given code and JSON, and keeps neither.
+export const sandbox = pooledSandbox(() => {
+  const worker = new Worker(new URL("./sandbox.worker.ts", import.meta.url), { type: "module" });
+  const like: WorkerLike = { postMessage: (m) => worker.postMessage(m), terminate: () => worker.terminate(), onmessage: null, onerror: null };
+  worker.onmessage = (e) => like.onmessage?.(e);
+  worker.onerror = (e) => like.onerror?.(e);
+  return like;
+});
+
+const outside = (appId: string): NonNullable<HostAdapter["call"]> => async ({ instance, package: pkg, operation, args }, signal) => {
+  if (operation === "document.extract") {
+    const file = args as FileRef; // the session checked it against matter.fileRef@1
+    return extract(file, await invoke<ArrayBuffer>("asset_read", { appId, instanceId: instance, assetId: file.assetId }), signal);
+  }
+  const requestId = crypto.randomUUID();
+  const cancel = () => void invoke("capability_cancel", { requestId }).catch(() => undefined); // it may have just finished
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await invoke("capability_request", { appId, instance, package: pkg, operation, args, requestId });
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+};
+
 export const desktopHost = (appId: string, schemas: Map<string, SchemaDefinition>): HostAdapter => ({
   query: async (instanceId, collectionId, query?: Query) => {
     const ds = await invoke<Omit<Dataset, "records"> & { records: StoredRecord<Record<string, unknown>>[] }>("records_query", { appId, instanceId, collectionId, query: query ?? {} });
@@ -44,6 +69,8 @@ export const desktopHost = (appId: string, schemas: Map<string, SchemaDefinition
   update: async (instanceId, collectionId, id, values, version) => envelope(await invoke("record_update", { appId, instanceId, collectionId, id, values, version })),
   remove: (instanceId, collectionId, id, version) => invoke<void>("record_delete", { appId, instanceId, collectionId, id, version }),
   schema: (ref) => schemas.get(ref),
+  call: outside(appId),
+  sandbox,
 });
 
 const loadSchemas = async (into: Map<string, SchemaDefinition>) => {

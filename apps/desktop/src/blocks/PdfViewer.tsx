@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { errorText } from "../host";
 import type { FileRef, Passage } from "../builtins";
 import { Icon } from "../icons";
+import { getDocument, TextLayer, type PDFDocumentProxy } from "../pdf";
 import { Panel, useInput, type BlockProps } from "./shared";
-
-GlobalWorkerOptions.workerSrc = workerUrl;
 
 export const PdfViewer = ({ instanceId, title, session, host }: BlockProps) => {
   const file = useInput<FileRef>(session, instanceId, "file");
@@ -25,6 +22,7 @@ export const PdfViewer = ({ instanceId, title, session, host }: BlockProps) => {
     setDoc(null);
     setError(null);
     setPage(1);
+    if (file.mime !== "application/pdf") return setError("only PDFs have a preview here");
     host
       .readAsset(file.assetId)
       .then((bytes) => getDocument({ data: new Uint8Array(bytes) }).promise)

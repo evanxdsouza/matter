@@ -640,3 +640,16 @@ blockquote { margin: 0; padding: 7px 10px; background: #fff4d4; border-radius: 6
   .region { grid-area: auto !important; min-height: 240px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- components and general blocks ---------- */
+.stack { display: grid; gap: 10px; min-width: 0; }
+.text-area { width: 100%; resize: vertical; font: inherit; line-height: 1.5; }
+.text-plain { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; line-height: 1.55; }
+.text-code { margin: 0; overflow: auto; font-size: 12px; line-height: 1.5; }
+.component-image { max-width: 100%; height: auto; }
+/* A block inside a component is part of it, not a panel of its own. */
+.component .panel { width: 100%; }
+.component .panel-head { padding: 0; min-height: 0; }
+.component .panel-head::before, .component .panel-head h2 { display: none; }
+.component .panel-head:not(:has(> :not(h2))) { display: none; }
+.component .panel-body { padding: 0; }

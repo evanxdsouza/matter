@@ -20,18 +20,25 @@ const label = (config: Record<string, unknown>, r: { id: string; values: Record<
   cell(typeof config.labelField === "string" ? r.values[config.labelField] : Object.values(r.values).find((v) => typeof v === "string" && v)) || r.id;
 
 /** Why a block has nothing to show: still loading, waiting on an input, or the last thing that went wrong. */
-const Status = ({ session, instanceId, empty }: { session: Session; instanceId: string; empty?: string }) => {
+export const Status = ({ session, instanceId, empty }: { session: Session; instanceId: string; empty?: string }) => {
   useBlock(session, instanceId);
+  if (trouble(session, instanceId)) return <Trouble session={session} instanceId={instanceId} />;
   const life = session.lifecycle(instanceId);
-  const last = session.diagnostics().find((d) => d.instance === instanceId)?.log.at(-1);
-  if (life === "failed" || last?.level === "error" || last?.level === "denied") {
-    return <p className="error" role="alert">{last?.message ?? "This block failed."}</p>;
-  }
   if (life === "loading" || life === "running") return <p className="muted">Loading…</p>;
   return empty ? <p className="empty muted">{empty}</p> : null;
 };
 
-const Result = ({ result }: { result: ActionResult | null }) =>
+/** The last thing that went wrong in a block, or in any block inside a component. */
+const trouble = (session: Session, id: string) => {
+  const last = session.diagnostics().filter((d) => d.instance === id || d.instance.startsWith(`${id}/`)).flatMap((d) => d.log.slice(-1)).find((l) => l.level !== "info");
+  return last?.message ?? (session.lifecycle(id) === "failed" ? "This block failed." : null);
+};
+export const Trouble = ({ session, instanceId }: { session: Session; instanceId: string }) => {
+  const message = trouble(session, instanceId);
+  return message ? <p className="error" role="alert">{message}</p> : null;
+};
+
+export const Result = ({ result }: { result: ActionResult | null }) =>
   result === null ? null : result.ok ? <p className="muted small" role="status">Done.</p> : <p className="error" role="alert">{result.message}</p>;
 
 const has = (manifest: BlockProps["manifest"], port: string) => Boolean(manifest?.ports.outputs?.[port]);

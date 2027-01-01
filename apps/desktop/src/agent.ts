@@ -84,6 +84,7 @@ export const describeOp = (op: PatchOp): string => {
     case "addInstance": return `Add ${op.package.split("@")[0]} block "${op.id}"`;
     case "removeInstance": return `Remove block "${op.id}" (its records are kept)`;
     case "setConfig": return `Change settings of "${op.id}" to ${JSON.stringify(op.config)}`;
+    case "setPackage": return `Switch "${op.id}" to ${op.package}`;
     case "connect": return `Connect ${op.from} → ${op.to}`;
     case "disconnect": return `Disconnect link "${op.id}"`;
     case "addPanel": return `Show "${op.instance}" in the ${op.region} panel`;

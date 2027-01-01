@@ -14,7 +14,7 @@ export default defineConfig({
     },
     // live.html runs the desktop app's own source. A deploy installs only the site's packages, so
     // the app's imports have to resolve here and not in the workspace's node_modules.
-    dedupe: ["react", "react-dom", "@xyflow/react", "@tauri-apps/api", "pdfjs-dist", "@cfworker/json-schema"],
+    dedupe: ["react", "react-dom", "@xyflow/react", "@tauri-apps/api", "pdfjs-dist", "@cfworker/json-schema", "quickjs-emscripten-core", "@jitl/quickjs-singlefile-mjs-release-sync"],
   },
   build: { rollupOptions: { input: [here("index.html"), here("live.html")] } },
 });
