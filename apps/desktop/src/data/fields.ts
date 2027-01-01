@@ -141,7 +141,23 @@ export const inputText = (node: FieldSchema, v: unknown): string => {
   return String(v);
 };
 
-export const cellText = (v: unknown) => (v === undefined || v === null ? "" : typeof v === "boolean" ? (v ? "Yes" : "No") : Array.isArray(v) ? v.map(String).join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v));
+export const dateText = (ymd: string) => new Date(`${ymd}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+export const cellText = (v: unknown) => {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (Array.isArray(v)) return v.map(String).join(", ");
+  if (typeof v === "object") return JSON.stringify(v);
+  // A date that isn't on the calendar stays as it was typed.
+  const s = String(v);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00`)) ? dateText(s) : s;
+};
+
+/** "lastContacted" → "Last contacted", for fields whose schema gives no title. */
+export const fieldLabel = (name: string) => {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 /** "1.4.2" → "1.5.0": the next version an edit in the simple editor proposes. */
 export const nextMinor = (version: string) => {

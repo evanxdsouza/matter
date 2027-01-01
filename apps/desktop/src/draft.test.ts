@@ -95,6 +95,13 @@ describe("helpers", () => {
     expect(pos.get("reader")!.x).toBeLessThan(pos.get("notes")!.x);
   });
 
+  it("a link back to the start doesn't fling the blocks apart", () => {
+    const g = researchKit();
+    const straight = autoLayout(g);
+    g.edges.push({ id: "again", from: { instance: "notes", port: "notes" }, to: { instance: "sources", port: "reset" } });
+    expect(autoLayout(g)).toEqual(straight);
+  });
+
   it("picks an unused id", () => {
     expect(freshId(researchKit(), "notes")).toBe("notes2");
     expect(freshId(researchKit(), "citations")).toBe("citations");

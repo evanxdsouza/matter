@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkSchemaDefinition, validateRecord } from "@matter/protocol";
-import { buildSchema, draftsOf, emptyField, nextMinor, parseInput, type FieldDraft } from "./fields";
+import { buildSchema, cellText, dateText, draftsOf, emptyField, fieldLabel, nextMinor, parseInput, type FieldDraft } from "./fields";
 
 const f = (over: Partial<FieldDraft>): FieldDraft => ({ ...emptyField(), ...over });
 const meta = { id: "student.assignment", version: "1.0.0", title: "Assignment", description: "" };
@@ -44,4 +44,22 @@ describe("schema editor drafts", () => {
   });
 
   it("proposes the next minor version", () => expect(nextMinor("1.4.2")).toBe("1.5.0"));
+});
+
+describe("showing values to a person", () => {
+  it("writes real dates out and leaves things that only look like dates alone", () => {
+    expect(cellText("2027-01-15")).toBe(dateText("2027-01-15"));
+    expect(cellText("2027-01-15")).toContain("2027");
+    expect(cellText("2027-01-15")).not.toBe("2027-01-15");
+    expect(cellText("2027-13-45")).toBe("2027-13-45");
+    expect(cellText("2027-01-15 draft")).toBe("2027-01-15 draft");
+  });
+
+  it("says yes and no, and shows nothing for nothing", () => {
+    expect([true, false, null, undefined, 0].map(cellText)).toEqual(["Yes", "No", "", "", "0"]);
+  });
+
+  it("turns field names into words", () => {
+    expect(["lastContacted", "due_at", "title"].map(fieldLabel)).toEqual(["Last contacted", "Due at", "Title"]);
+  });
 });

@@ -78,6 +78,15 @@ fn describe(conn: &Connection, app_id: &str, grant: &str) -> Option<String> {
     let (package, resource) = target.split_once('>').unwrap_or((target, "-"));
     let (owner, collection) = resource.split_once('/').unwrap_or((resource, ""));
     let place = if owner == app_id { format!("\"{collection}\" in this app") } else { format!("\"{collection}\" from {}", app_name(owner)) };
+    // Matter's own blocks in the app's own records: say it plainly. Anything installed, or reaching
+    // into another app, is still named in full.
+    if owner == app_id && packages::is_built_in(package) {
+        match capability {
+            "collection.read" => return Some(format!("• see what you keep in \"{collection}\"")),
+            "collection.write" => return Some(format!("• add, change and delete what you keep in \"{collection}\"")),
+            _ => {}
+        }
+    }
     let what = match capability {
         "collection.read" => format!("read records in {place} (read-only)"),
         "collection.write" => format!("add, change and delete records in {place}"),
@@ -188,16 +197,17 @@ async fn revision_commit(
     expected_head_id: Option<String>,
     grants: Vec<String>,
 ) -> Result<db::Revision> {
-    let (pending, lines) = host.db(|c| {
+    let (pending, asks) = host.db(|c| {
         let pending = db::pending_grants(c, &revision.app_id, &db::grants_needed(&revision.graph, &grants)?)?;
-        let lines: Vec<String> = pending.iter().filter_map(|g| describe(c, &revision.app_id, g)).collect();
-        Ok((pending, lines))
+        let lines: BTreeSet<String> = pending.iter().filter_map(|g| describe(c, &revision.app_id, g)).collect();
+        let name = db::list_apps(c)?.into_iter().find(|a| a.id == revision.app_id).map_or("This app".to_owned(), |a| a.name);
+        Ok((pending, format!("{name} wants to:\n\n{}", lines.into_iter().collect::<Vec<_>>().join("\n"))))
     })?;
     let mut approved = BTreeSet::new();
     if !pending.is_empty() {
         let yes = app
             .dialog()
-            .message(format!("{} wants to:\n\n{}", revision.app_id, lines.join("\n")))
+            .message(asks)
             .title("Allow access?")
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Don't allow".into()))
@@ -369,14 +379,18 @@ async fn collection_rename(host: State<'_, Host>, app_id: String, id: String, na
     host.db(|c| db::rename_collection(c, &app_id, &id, &name))
 }
 
+fn entries(n: i64) -> String {
+    if n == 1 { "its 1 entry".into() } else { format!("its {n} entries") }
+}
+
 /// Asks natively and backs up first, like deleting an app.
 #[tauri::command]
 async fn collection_delete(app: AppHandle, host: State<'_, Host>, app_id: String, id: String) -> Result<bool> {
     let col = host.db(|c| db::get_collection(c, &app_id, &id))?;
     let yes = app
         .dialog()
-        .message(format!("Delete \"{}\" and its {} record(s)? Matter makes a backup first.", col.name, col.records))
-        .title("Delete collection?")
+        .message(format!("Delete \"{}\" and {}? Matter makes a backup first.", col.name, entries(col.records)))
+        .title("Delete this list?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Delete".into(), "Cancel".into()))
         .blocking_show();
@@ -443,9 +457,9 @@ async fn migration_apply(
     expected_from: String,
     expected_fingerprint: Option<String>,
 ) -> Result<Option<db::MigrationPreview>> {
-    let preview = host.db(|c| {
+    let (preview, name) = host.db(|c| {
         let (owner, name) = db::resolve_collection(c, &app_id, &collection_id)?;
-        db::preview_migration(c, &app_id, &owner, &name, &target)
+        Ok((db::preview_migration(c, &app_id, &owner, &name, &target)?, db::get_collection(c, &app_id, &collection_id)?.name))
     })?;
     if preview.from != expected_from {
         return Err(HostError::VersionConflict(format!("{collection_id} now uses {}, not {expected_from}; preview again", preview.from)));
@@ -456,10 +470,15 @@ async fn migration_apply(
     }
     let yes = app
         .dialog()
-        .message(format!("Move {collection_id} from {} to {target}? {} record(s) fit; {}", preview.from, preview.compatible, if preview.changes.is_empty() { "nothing else changes.".to_string() } else { preview.changes.join(", ") + "." }))
-        .title("Migrate collection?")
+        .message(format!(
+            "Change the details kept in \"{name}\"? Matter keeps {} and makes a backup first.{}\n\nThis moves the list to version {}.",
+            entries(preview.compatible as i64),
+            if preview.changes.is_empty() { String::new() } else { format!(" It also {}.", preview.changes.join(", ")) },
+            target.rsplit('@').next().unwrap_or(&target)
+        ))
+        .title("Change this list?")
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Migrate".into(), "Cancel".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom("Change it".into(), "Cancel".into()))
         .blocking_show();
     if !yes {
         return Ok(None);
@@ -681,6 +700,20 @@ mod privacy {
     #[test]
     fn the_window_gets_no_plugin_powers() {
         let cap: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
-        assert_eq!(cap["permissions"], serde_json::json!(["core:default"]));
+        // Dragging only moves the window; with the title bar hidden there's no other way to.
+        assert_eq!(cap["permissions"], serde_json::json!(["core:default", "core:window:allow-start-dragging"]));
+    }
+
+    #[test]
+    fn the_access_dialog_is_plain_for_our_blocks_and_exact_for_everything_else() {
+        let c = crate::db::tests::mem();
+        let line = |g: &str| crate::describe(&c, "a", g).unwrap();
+        assert_eq!(line("@scope:list:collection.read=matter.collection-query@1.1.0>a/stories"), "• see what you keep in \"stories\"");
+        let installed = line("@scope:list:collection.read=acme.peek@1.0.0>a/stories");
+        assert!(installed.contains("list (acme.peek@1.0.0)"), "{installed}");
+        let posing = line("@scope:list:collection.write=matter.peek@1.0.0>a/stories");
+        assert!(posing.contains("matter.peek@1.0.0"), "{posing}");
+        let elsewhere = line("@scope:list:collection.write=matter.update-record@1.1.0>b/stories");
+        assert!(elsewhere.contains("matter.update-record@1.1.0") && elsewhere.contains("from b"), "{elsewhere}");
     }
 }

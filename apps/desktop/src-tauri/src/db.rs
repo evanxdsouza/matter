@@ -1030,13 +1030,13 @@ pub fn delete_collection(conn: &mut Connection, app: &str, id: &str) -> Result<(
     if let Some(h) = head(conn, app)? {
         let shown = h.graph["instances"].as_object().is_some_and(|i| i.values().any(|inst| inst["config"]["collectionId"] == id));
         if shown {
-            return Err(HostError::Invalid(format!("a block in this app shows {id}; remove it in Compose first")));
+            return Err(HostError::Invalid(format!("this list is on your app's screen; take it off in Change first")));
         }
     }
     for other in list_apps(conn)?.into_iter().filter(|a| a.id != app) {
         let Some(h) = head(conn, &other.id)? else { continue };
         if bindings(&h.graph)?.iter().any(|(_, b)| b.app == app && b.collection == id) {
-            return Err(HostError::Invalid(format!("{} uses {id}; remove that binding first", other.name)));
+            return Err(HostError::Invalid(format!("{} uses this list; open {} and stop using it there first", other.name, other.name)));
         }
     }
     let tx = conn.transaction()?;

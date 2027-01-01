@@ -15,6 +15,7 @@ import { declarativeView } from "./blocks/Declarative";
 import { genericViews, inspectView } from "./blocks/Generic";
 import { implementations, openSession } from "./runtime";
 import { gridFor, REGIONS } from "./layout";
+import { fills, tint, tintOf } from "./bricks";
 
 const handlers = new Map<string, ComponentType<BlockProps>>([
   ["sources", Sources],
@@ -79,13 +80,15 @@ const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph;
         </div>
       </Panel>
     );
-  const style = { flex: FLEX[panel.size ?? "medium"] };
+  const roomy = panel.size !== undefined || fills(manifest) || !manifest;
+  const style = { ...tint(tintOf(manifest)), flex: roomy ? `${FLEX[panel.size ?? "medium"]} 1 0` : "none" };
+  const shape = roomy ? "slot roomy" : "slot";
   const slot =
     panel.collapsed === undefined ? (
-      <div className="slot" style={style}>{body}</div>
+      <div className={shape} style={style}>{body}</div>
     ) : (
       // Folding is the person's, for this sitting; `collapsed` is only how it starts.
-      <details className="slot fold" style={style} open={!panel.collapsed}>
+      <details className={`${shape} fold`} style={style} open={!panel.collapsed}>
         <summary>{title}</summary>
         {body}
       </details>

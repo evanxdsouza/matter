@@ -16,14 +16,36 @@ export const draftOf = (head: Graph, ops: readonly PatchOp[], packages: PackageI
   return { graph: patched.graph, diagnostics: v.diagnostics, badEdges };
 };
 
-// Columns by longest path from a source, so data flows left to right.
+// Links that close a loop, such as a saved form resetting itself.
+const loopsIn = (graph: Graph) => {
+  const loops = new Set<string>();
+  const seen = new Map<string, "open" | "done">();
+  const walk = (id: string) => {
+    seen.set(id, "open");
+    for (const e of graph.edges) {
+      if (e.from.instance !== id) continue;
+      const to = seen.get(e.to.instance);
+      if (to === "open") loops.add(e.id);
+      else if (!to) walk(e.to.instance);
+    }
+    seen.set(id, "done");
+  };
+  const fed = new Set(graph.edges.map((e) => e.to.instance));
+  const ids = Object.keys(graph.instances);
+  for (const id of [...ids.filter((i) => !fed.has(i)), ...ids]) if (!seen.has(id)) walk(id);
+  return loops;
+};
+
+// Columns by longest path from a source, so data flows left to right. Loops don't push blocks along.
 export const autoLayout = (graph: Graph) => {
   const ids = Object.keys(graph.instances);
+  const loops = loopsIn(graph);
+  const onward = graph.edges.filter((e) => !loops.has(e.id));
   const depth = new Map(ids.map((id) => [id, 0]));
   for (let pass = 0; pass < ids.length; pass++) {
-    for (const e of graph.edges) {
+    for (const e of onward) {
       const d = (depth.get(e.from.instance) ?? 0) + 1;
-      if (depth.has(e.to.instance) && d > depth.get(e.to.instance)! && d < ids.length) depth.set(e.to.instance, d);
+      if (depth.has(e.to.instance) && d > depth.get(e.to.instance)!) depth.set(e.to.instance, d);
     }
   }
   const rows = new Map<number, number>();

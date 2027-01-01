@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { validateRecord, type FieldSchema, type SchemaDefinition } from "@matter/protocol";
 import { errorText, type DataRecord } from "../host";
-import { inputText, isNullable, parseInput } from "./fields";
+import { fieldLabel, inputText, isNullable, parseInput } from "./fields";
 
 type Props = {
   schema: SchemaDefinition;
@@ -12,7 +12,7 @@ type Props = {
   onCancel: () => void;
 };
 
-const Input = ({ name, node, value, onChange }: { name: string; node: FieldSchema; value: string | boolean; onChange: (v: string | boolean) => void }) => {
+const Input = ({ name, node, value, first, onChange }: { name: string; node: FieldSchema; value: string | boolean; first: boolean; onChange: (v: string | boolean) => void }) => {
   const base = Array.isArray(node.type) ? node.type[0] : node.type;
   if (base === "boolean") return <input id={`f-${name}`} type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />;
   if (node.enum) {
@@ -30,10 +30,11 @@ const Input = ({ name, node, value, onChange }: { name: string; node: FieldSchem
   return (
     <input
       id={`f-${name}`}
+      autoFocus={first}
       type={type}
       step={base === "number" ? "any" : undefined}
       value={String(value)}
-      placeholder={base === "array" ? "comma, separated" : undefined}
+      placeholder={base === "array" ? "With commas between them" : undefined}
       onChange={(e) => onChange(e.target.value)}
     />
   );
@@ -72,15 +73,15 @@ export const RecordForm = ({ schema, record, onSave, onCancel }: Props) => {
 
   return (
     <form className="data-card record-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <h3>{record ? "Edit record" : `New ${schema.title.toLowerCase()}`}</h3>
-      {record?.problems && <p className="error">This record no longer fits its schema: {record.problems}</p>}
-      {props.map(([k, node]) => {
+      <h3>{record ? "Edit" : "Add a new one"}</h3>
+      {record?.problems && <p className="error">This one needs fixing: {record.problems}</p>}
+      {props.map(([k, node], i) => {
         const required = schema.definition.required?.includes(k);
         const problem = touched || raw[k] !== "" ? problemFor(k) : undefined;
         return (
           <div key={k} className="form-row">
-            <label htmlFor={`f-${k}`}>{node.title ?? k}{required && <span aria-hidden> *</span>}</label>
-            <Input name={k} node={node} value={raw[k] ?? ""} onChange={(v) => setRaw((r) => ({ ...r, [k]: v }))} />
+            <label htmlFor={`f-${k}`}>{node.title ?? fieldLabel(k)}{required && <span aria-hidden> *</span>}</label>
+            <Input name={k} node={node} first={i === 0} value={raw[k] ?? ""} onChange={(v) => setRaw((r) => ({ ...r, [k]: v }))} />
             {problem && <span className="field-problem" role="alert">{problem}</span>}
           </div>
         );

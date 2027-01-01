@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import type { Revision } from "@matter/runtime";
 import { appLibrary, createBackup, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
 import { openApp, startApp, type AppSummary, type Template } from "./apps";
@@ -7,10 +7,15 @@ import { Backups } from "./Backups";
 import { applyInstalled, packages } from "./builtins";
 import { AppView, useSession } from "./AppView";
 import { Catalogue } from "./Catalogue";
+import { Change } from "./Change";
 import { Compose } from "./Compose";
 import { History } from "./History";
 import { DataManager } from "./data/DataManager";
 import { Assistant } from "./Assistant";
+import { Cover } from "./bricks";
+import { Icon } from "./icons";
+import { Tour, STEPS, type Mode } from "./Tour";
+import { Welcome, type Profile } from "./Welcome";
 
 type Boot =
   | { state: "loading" }
@@ -20,10 +25,20 @@ type Boot =
   | { state: "ready"; app: AppSummary; revision: Revision };
 
 const LAST_APP = "matter.lastApp";
+const PROFILE = "matter.profile";
+// Set at sign-up, cleared when the tutorial is finished or closed.
+const TOUR_DUE = "matter.tourDue";
+
+const savedProfile = (): Profile | null => JSON.parse(localStorage.getItem(PROFILE) ?? "null");
 
 // Matter's shell knows apps, not any particular app: templates arrive as data from main.tsx.
 export const App = ({ templates }: { templates: Template[] }) => {
   const [boot, setBoot] = useState<Boot>({ state: "loading" });
+  const [profile, setProfile] = useState(savedProfile);
+  const saveProfile = (p: Profile) => {
+    localStorage.setItem(PROFILE, JSON.stringify(p));
+    setProfile(p);
+  };
 
   const showLibrary = useCallback(async (note?: string) => {
     setBoot({ state: "library", apps: await appLibrary.list(), note });
@@ -67,10 +82,10 @@ export const App = ({ templates }: { templates: Template[] }) => {
     void start();
   }, [start]);
 
-  if (boot.state === "loading") return <main className="splash"><p className="muted">Opening…</p></main>;
+  if (boot.state === "loading") return <main data-tauri-drag-region className="splash"><p className="muted">Opening…</p></main>;
   if (boot.state === "damaged") {
     return (
-      <main className="splash wide">
+      <main data-tauri-drag-region className="splash wide">
         <h1>Matter needs repair</h1>
         <ul className="error" role="alert">{boot.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
         <p>Pick a backup to restore. Matter keeps the damaged copy as a backup too, so nothing is thrown away.</p>
@@ -80,7 +95,7 @@ export const App = ({ templates }: { templates: Template[] }) => {
   }
   if (boot.state === "broken") {
     return (
-      <main className="splash">
+      <main data-tauri-drag-region className="splash">
         <h1>Something's wrong</h1>
         <p className="error" role="alert">{boot.error}</p>
         <p className="muted">Your records haven't been changed.</p>
@@ -91,8 +106,21 @@ export const App = ({ templates }: { templates: Template[] }) => {
       </main>
     );
   }
+  // Anyone who already has apps was here before sign-up existed; don't stop them at the door.
+  if (boot.state === "library" && !profile && !boot.apps.length && !boot.note) {
+    return (
+      <Welcome
+        example={templates[0]}
+        onDone={(p) => {
+          localStorage.setItem(TOUR_DUE, "yes");
+          saveProfile(p);
+        }}
+      />
+    );
+  }
   if (boot.state === "library") {
-    return <Library apps={boot.apps} templates={templates} note={boot.note} onOpen={open} onChanged={showLibrary} />;
+    const rename = (name: string) => saveProfile({ email: "", ...profile, name });
+    return <Library person={profile?.name} onRename={rename} apps={boot.apps} templates={templates} note={boot.note} onOpen={open} onChanged={showLibrary} />;
   }
   return (
     <Workspace
@@ -108,8 +136,6 @@ export const App = ({ templates }: { templates: Template[] }) => {
   );
 };
 
-type Mode = "app" | "data" | "compose" | "history" | "catalogue";
-
 type WorkspaceProps = { name: string; revision: Revision; onChanged: (r: Revision) => void; onLibrary: () => void };
 
 const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => {
@@ -117,19 +143,31 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
   const live = useSession(graph);
   const session = live && "session" in live ? live.session : null;
   const [mode, setMode] = useState<Mode>("app");
+  const [list, setList] = useState("");
   const [helping, setHelping] = useState(false);
+  // An empty app has no panels to point at, so its tutorial starts at Change.
+  const startTour = () => ({ step: graph.layout.panels.length ? 0 : 1, from: graph.revision });
+  const [tour, setTour] = useState(() => (localStorage.getItem(TOUR_DUE) ? startTour() : null));
+  const onStep = useCallback((step: number) => setTour((t) => t && { ...t, step }), []);
   // Bumped after an install so views re-read the package index.
   const [, setInstalls] = useState(0);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ text: string; failed?: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+
+  // Good news clears itself; a failure stays until it's read.
+  useEffect(() => {
+    if (!status || status.failed) return;
+    const t = setTimeout(() => setStatus(null), 8000);
+    return () => clearTimeout(t);
+  }, [status]);
 
   const run = async (label: string, job: () => Promise<string | null>) => {
     setBusy(label);
     try {
       const said = await job();
-      if (said) setStatus(said);
+      if (said) setStatus({ text: said });
     } catch (e) {
-      setStatus(`${label} failed: ${errorText(e)}`);
+      setStatus({ text: `${label} failed: ${errorText(e)}`, failed: true });
     } finally {
       setBusy(null);
     }
@@ -145,36 +183,50 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
   const saved = (r: Revision) => {
     onChanged(r);
     setMode("app");
-    setStatus(`Saved revision ${r.graph.revision}.`);
+    setStatus({ text: "Saved. The version before is in History." });
   };
 
-  const tab = (m: Mode, label: string) => (
-    <button className={`tab${mode === m ? " on" : ""}`} aria-pressed={mode === m} onClick={() => setMode(m)}>{label}</button>
+  const tab = (m: Mode, label: string, icon: ComponentProps<typeof Icon>["name"]) => (
+    <button className="tab" data-mode={m} aria-current={mode === m || (m === "change" && mode === "compose") ? "page" : undefined} onClick={() => setMode(m)}><Icon name={icon} />{label}</button>
   );
 
   return (
-    <div className={`shell${helping ? " with-assistant" : ""}`}>
-      <nav className="rail" aria-label="Workspace">
-        <p className="brand">matter.</p>
-        <button className="link app-switch" onClick={onLibrary}>← All apps</button>
-        <p className="app-name">{name}</p>
-        <p className="muted small">Revision {graph.revision}</p>
+    <div className={`shell${helping ? " with-assistant" : ""}`} data-tour={tour ? STEPS[tour.step]!.id : undefined}>
+      <nav className="rail" aria-label="Workspace" data-tauri-drag-region>
+        <button className="tab app-switch" onClick={onLibrary}><Icon name="back" />All apps</button>
+        <div className="app-id">
+          <Cover graph={graph} />
+          <div>
+            <p className="app-name">{name}</p>
+            <p className="muted small">Version {graph.revision}</p>
+          </div>
+        </div>
         <div className="tabs">
-          {tab("app", "Workspace")}
-          {tab("data", "Data")}
-          {tab("compose", "Compose")}
-          {tab("history", "History")}
-          {tab("catalogue", "Catalogue")}
-          <button className={`tab${helping ? " on" : ""}`} aria-pressed={helping} onClick={() => setHelping((h) => !h)}>Assistant</button>
+          {tab("app", "Workspace", "workspace")}
+          {tab("data", "Data", "data")}
+          {tab("change", "Change", "compose")}
+          {tab("history", "History", "history")}
+          {tab("catalogue", "Catalogue", "catalogue")}
+        </div>
+        <div className="tabs">
+          <button className="tab" aria-pressed={helping} onClick={() => setHelping((h) => !h)}><Icon name="assistant" />Assistant</button>
+          <button className="tab" onClick={() => (setMode("app"), setTour(startTour()))}><Icon name="tutorial" />Tutorial</button>
         </div>
         <div className="rail-foot">
-          <button onClick={exportAll} disabled={busy !== null}>{busy === "Export" ? "Exporting…" : "Export"}</button>
-          <button onClick={backup} disabled={busy !== null}>{busy === "Backup" ? "Backing up…" : "Back up"}</button>
-          {status && <p className="small" role="status">{status}</p>}
+          <button className="tab" onClick={exportAll} disabled={busy !== null}><Icon name="export" />{busy === "Export" ? "Exporting…" : "Export"}</button>
+          <button className="tab" onClick={backup} disabled={busy !== null}><Icon name="backup" />{busy === "Backup" ? "Backing up…" : "Back up"}</button>
         </div>
       </nav>
+      {status && (
+        <div className={`toast${status.failed ? " failed" : ""}`} role={status.failed ? "alert" : "status"}>
+          <p>{status.text}</p>
+          <button className="icon-button" onClick={() => setStatus(null)} aria-label="Dismiss"><Icon name="close" /></button>
+        </div>
+      )}
       {mode === "data" ? (
-        <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus(`Saved revision ${r.graph.revision}.`); }} />
+        <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus({ text: "Saved." }); }} onShow={(id) => { setList(id); setMode("change"); }} />
+      ) : mode === "change" ? (
+        <Change head={revision} list={list} onSaved={saved} onAdvanced={() => setMode("compose")} />
       ) : mode === "compose" ? (
         <Compose head={revision} session={session} onSaved={saved} />
       ) : mode === "catalogue" ? (
@@ -183,9 +235,10 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
         <History head={revision} onRestored={saved} />
       ) : graph.layout.panels.length === 0 ? (
         <div className="splash">
+          <Cover />
           <h2>This app is empty</h2>
-          <p className="muted">Add blocks in Compose, or install more from the Catalogue.</p>
-          <button className="primary" onClick={() => setMode("compose")}>Open Compose</button>
+          <p className="muted">Add something to it, or go back to All apps and tell Matter what you want to keep track of.</p>
+          <button className="primary" onClick={() => setMode("change")}>Add something</button>
         </div>
       ) : live === null ? (
         <div className="splash"><p className="muted">Starting…</p></div>
@@ -193,6 +246,17 @@ const Workspace = ({ name, revision, onChanged, onLibrary }: WorkspaceProps) => 
         <div className="splash"><p className="error" role="alert">This app couldn't start: {live.error}</p></div>
       ) : (
         <AppView graph={graph} session={session!} />
+      )}
+      {tour && (
+        <Tour
+          {...tour}
+          now={{ mode, revision: graph.revision }}
+          onStep={onStep}
+          onEnd={() => {
+            localStorage.removeItem(TOUR_DUE);
+            setTour(null);
+          }}
+        />
       )}
       {helping && <Assistant head={revision} onSaved={saved} onClose={() => setHelping(false)} />}
     </div>

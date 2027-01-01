@@ -4,6 +4,7 @@ import { describeOp, runTurn, warnings, type CollectionShape, type Pending, type
 import { approve } from "./draft";
 import { assistant, dataHost, errorText, revisionStore, schemaHost } from "./host";
 import { packages } from "./builtins";
+import { Icon } from "./icons";
 
 type Line = { who: "you" | "assistant" | "note"; text: string };
 
@@ -82,7 +83,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
     <aside className="assistant" aria-label="Assistant">
       <div className="panel-head">
         <h2>Assistant</h2>
-        <button className="link" onClick={onClose} aria-label="Close assistant">Close</button>
+        <button className="icon-button" onClick={onClose} aria-label="Close assistant"><Icon name="close" /></button>
       </div>
       {connected === null ? (
         <p className="muted pad">Checking…</p>
@@ -121,7 +122,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
             )}
           </ol>
           {error && <p className="error pad" role="alert">{error}</p>}
-          <label className="small pad">
+          <label className="small share">
             <input type="checkbox" checked={shareStructure} onChange={(e) => setShareStructure(e.target.checked)} /> Let the assistant see this app's
             collection names and fields (never the records)
           </label>
@@ -144,7 +145,7 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
                 }
               }}
             />
-            <button disabled={busy || !draft.trim()}>Send</button>
+            <button className="primary" disabled={busy || !draft.trim()}>Send</button>
           </form>
         </>
       )}

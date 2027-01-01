@@ -4,13 +4,14 @@ Short answer: nothing, unless you connect the assistant. Then only what's listed
 
 ## Stored locally
 
-Everything lives in `~/Library/Application Support/dev.matter.desktop/`:
+Everything lives in `~/Library/Application Support/dev.matter.desktop/` unless the table says otherwise:
 
 | What | Where |
 |---|---|
 | Records (sources, notes, tasks), layouts, history, grants, installed packages | `matter.sqlite` |
 | Imported PDFs, named by their SHA-256 | `assets/` |
 | Backups: one a day automatically (the last seven are kept), plus any you make | `backups/` |
+| The name and email you signed up with. There's no online account; nothing sends them | the window's own storage (`~/Library/WebKit/dev.matter.desktop/`) |
 | Your Anthropic API key, if you connect the assistant | the macOS Keychain (`dev.matter.desktop` / `anthropic-api-key`), never the database |
 
 Export (rail → Export) writes a plain folder you can read without Matter: `workspace.json`, your PDFs, and `notes.md`.

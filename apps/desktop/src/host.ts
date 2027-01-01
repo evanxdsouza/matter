@@ -102,7 +102,7 @@ export type CollectionInfo = {
 };
 export type DataRecord = StoredRecord<Record<string, unknown>> & { problems?: string };
 export type Filter = { field: string; op: "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "contains" | "empty"; value: unknown };
-export type Query = { filter?: Filter[]; sort?: { field: string; desc?: boolean }[]; limit?: number; offset?: number };
+export type Query = { filter?: Filter[]; sort?: { field: string; desc?: boolean }[]; search?: { fields: string[]; term: string }; limit?: number; offset?: number };
 export type MigrationPreview = {
   from: string;
   to: string;

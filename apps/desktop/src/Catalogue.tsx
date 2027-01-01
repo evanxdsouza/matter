@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
+import type { Manifest } from "@matter/protocol";
 import type { Revision } from "@matter/runtime";
 import registry from "./registry.json";
 import { errorText, packageHost } from "./host";
+import { Brick } from "./bricks";
 import { applyInstalled, manifests, type InstalledPackage } from "./builtins";
+
+// Older versions still run where an app uses them; the list names each block once.
+const newest = [...new Map(manifests.map((m) => [m.id, m])).values()];
 
 const keyOf = (m: { id: string; version: string }) => `${m.id}@${m.version}`;
 const short = (d: string) => d.replace("sha256:", "").slice(0, 12);
@@ -39,7 +44,7 @@ export const Catalogue = ({ head, onChanged }: { head: Revision; onChanged: () =
   const fromFile = (installed ?? []).filter((p) => !registry.packages.some((c) => keyOf(c.manifest) === p.key));
 
   return (
-    <div className="history">
+    <div className="page">
       <h2>Catalogue</h2>
       <p className="muted">
         Blocks you can add to your workspace. Each version is pinned and checked against its digest when installed. Packages never run code: they use
@@ -47,11 +52,11 @@ export const Catalogue = ({ head, onChanged }: { head: Revision; onChanged: () =
       </p>
       {status && <p className="small" role="status">{status}</p>}
       <h3>Built in</h3>
-      <ul className="revisions">
-        {manifests.map((m) => (
+      <ul className="revisions two-up">
+        {newest.map((m) => (
           <li key={keyOf(m)}>
-            <div><strong>{m.title}</strong> <span className="muted small">{keyOf(m)}</span><p className="muted small">{m.description}</p></div>
-            <span className="muted small">always available</span>
+            <Brick of={m} />
+            <div title={keyOf(m)}><strong>{m.title}</strong><p className="muted small">{m.description}</p></div>
           </li>
         ))}
       </ul>
@@ -62,6 +67,7 @@ export const Catalogue = ({ head, onChanged }: { head: Revision; onChanged: () =
           const mine = installed?.find((p) => p.key === key);
           return (
             <li key={key}>
+              <Brick of={c.manifest as Manifest} />
               <div>
                 <strong>{c.manifest.title}</strong> <span className="muted small">{key} · {c.manifest.entry.type}</span>
                 <p className="muted small">{c.manifest.description}</p>

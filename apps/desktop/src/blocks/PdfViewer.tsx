@@ -3,6 +3,7 @@ import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy } fr
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { errorText } from "../host";
 import type { FileRef, Passage } from "../builtins";
+import { Icon } from "../icons";
 import { Panel, useInput, type BlockProps } from "./shared";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -100,11 +101,11 @@ export const PdfViewer = ({ instanceId, title, session, host }: BlockProps) => {
       actions={
         doc && (
           <div className="pager">
-            <button onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page">‹</button>
+            <button className="icon-button" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page"><Icon name="previous" /></button>
             <span aria-live="polite">
               {page} / {pages}
             </span>
-            <button onClick={() => go(page + 1)} disabled={page >= pages} aria-label="Next page">›</button>
+            <button className="icon-button" onClick={() => go(page + 1)} disabled={page >= pages} aria-label="Next page"><Icon name="next" /></button>
           </div>
         )
       }
@@ -128,7 +129,7 @@ export const PdfViewer = ({ instanceId, title, session, host }: BlockProps) => {
           </div>
         )}
         {file && !doc && !error && <p className="muted">Opening…</p>}
-        <div className="page" hidden={!doc}>
+        <div className="page-sheet" hidden={!doc}>
           <canvas ref={canvas} />
           <div className="textLayer" ref={text} />
         </div>

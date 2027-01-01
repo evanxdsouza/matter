@@ -18,21 +18,23 @@ import { describeGrant, type PatchOp, type Revision, type Session } from "@matte
 import { dataHost, revisionStore, schemaHost, type CollectionInfo } from "./host";
 import { AppView, useSession } from "./AppView";
 import { packages } from "./builtins";
+import { fieldLabel } from "./data/fields";
 import { REGIONS } from "./layout";
+import { Brick, tint, tintOf } from "./bricks";
 import { autoLayout, defaultConfig, draftOf, freshId, prepareProposal, saveDraft, upgradeOps, upgradesFor } from "./draft";
 
 // `carries`: each port's effective contract in this draft, e.g. a generic record port narrowed to assignments.
 type BlockData = { title: string; manifest?: Manifest; region?: Region; carries: Record<string, string> };
 type BlockNode = Node<BlockData, "block">;
 
-const Block = ({ data, selected }: NodeProps<BlockNode>) => {
+const Block = ({ id, data, selected }: NodeProps<BlockNode>) => {
   const inputs = Object.entries(data.manifest?.ports.inputs ?? {});
   const outputs = Object.entries(data.manifest?.ports.outputs ?? {});
   return (
-    <div className={`flow-block${selected ? " selected" : ""}${data.manifest ? "" : " missing"}`}>
+    <div className={`flow-block${selected ? " selected" : ""}${data.manifest ? "" : " missing"}`} style={tint(tintOf(data.manifest))}>
       <div className="flow-head">
         <strong>{data.title}</strong>
-        <span className="muted small">{data.region ?? "hidden"}</span>
+        <span className="muted small">{id} · {data.region ?? "hidden"}</span>
       </div>
       <div className="flow-ports">
         <ul>
@@ -131,7 +133,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
           position: old.get(id)?.position ?? placed.get(id)!,
           selected: id === selected,
           data: {
-            title: manifest ? `${manifest.title} · ${id}` : `${id} (not installed)`,
+            title: manifest ? manifest.title : "Not installed",
             manifest,
             region: region.get(id),
             carries: Object.fromEntries([
@@ -247,7 +249,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
 
   return (
     <div className="compose">
-      <div className="compose-bar">
+      <div className="compose-bar" data-tauri-drag-region>
         <span className="muted">
           {ops.length ? `Draft: ${ops.length} unsaved change${ops.length > 1 ? "s" : ""}. Nothing runs until you save.` : `Live: revision ${head.graph.revision}`}
         </span>
@@ -294,9 +296,10 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
             onNodeClick={(_, n) => setSelected(n.id)}
             onPaneClick={() => setSelected(null)}
             fitView
+            minZoom={0.1}
             proOptions={{ hideAttribution: true }}
           >
-            <Background />
+            <Background gap={24} size={5} />
             <Controls showInteractive={false} />
           </ReactFlow>
         </div>
@@ -351,6 +354,7 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
                   {suggested.slice(0, 6).map(([m, link]) => (
                     <li key={m.id}>
                       <button onClick={() => add(m, link)}>
+                        <Brick of={m} />
                         <strong>{m.title}</strong>
                         <span className="muted small">Adds it and connects {(link as { from: string }).from} → {(link as { to: string }).to.replace("__new__.", "")}</span>
                       </button>
@@ -368,7 +372,8 @@ export const Compose = ({ head, session, onSaved }: { head: Revision; session: S
                 <ul className="palette">
                   {here.map((m) => (
                     <li key={m.id}>
-                      <button onClick={() => add(m)}>
+                      <button onClick={() => add(m)} title={m.description}>
+                        <Brick of={m} />
                         <strong>{m.title}</strong>
                         <span className="muted small">{m.description}</span>
                       </button>
@@ -573,7 +578,7 @@ const ConfigForm = ({ manifest, config, pickers, onApply }: { manifest: Manifest
     >
       {fields.filter(([k, f]) => !advanced.some(([a]) => a === k) || structured(k, f)).map(([k, f]) => (
         <label key={k}>
-          {f.title ?? k}
+          {f.title ?? fieldLabel(k)}
           {control(k, f)}
         </label>
       ))}
@@ -582,7 +587,7 @@ const ConfigForm = ({ manifest, config, pickers, onApply }: { manifest: Manifest
           <summary className="small">Advanced (JSON)</summary>
           {advanced.map(([k, f]) => (
             <label key={k}>
-              {f.title ?? k}
+              {f.title ?? fieldLabel(k)}
               <textarea rows={3} placeholder="JSON" value={text[k]} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
             </label>
           ))}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorText, recovery, type BackupInfo } from "./host";
 
-const when = (b: BackupInfo) => new Date(b.createdAt * 1000).toLocaleString();
+const when = (b: BackupInfo) => new Date(b.createdAt * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const kind = (b: BackupInfo) => (b.automatic ? "automatic" : b.name.endsWith("-before-restore") ? "saved before a restore" : "manual");
 
 // After a restore the whole renderer reloads: every view's state is from the old store.

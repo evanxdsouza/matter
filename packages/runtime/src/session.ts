@@ -629,6 +629,7 @@ export const createSession = ({ graph, packages, implementations, host, mode = "
   };
 
   return {
+    schema: host.schema,
     revision: graph.revision,
     appId: graph.appId,
     mode,

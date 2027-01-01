@@ -9,6 +9,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
     "@matter/protocol": "0.1.0",
     "@matter/runtime": "0.1.0",
     "@tauri-apps/api": "^2.13.0",

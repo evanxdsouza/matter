@@ -1,6 +1,7 @@
 // Declarative views: a fixed set of renderers the app ships, configured by a package's manifest.
 // A package can choose a view and its fields, never supply code (ADR 004).
 import { useState } from "react";
+import { cellText, fieldLabel } from "../data/fields";
 import { ErrorLine, Panel, useShownRecords, type BlockProps } from "./shared";
 
 const cell = (v: unknown) => (Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v));
@@ -22,14 +23,14 @@ const Table = ({ instanceId, title, session, fields }: BlockProps & { fields: st
             <tr>
               {fields.map((f) => (
                 <th key={f} aria-sort={f === sort ? "ascending" : "none"}>
-                  <button className="link" onClick={() => setSort(f)}>{f}</button>
+                  <button className="link" onClick={() => setSort(f)}>{fieldLabel(f)}</button>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id}>{fields.map((f) => <td key={f}>{cell(r.values[f])}</td>)}</tr>
+              <tr key={r.id}>{fields.map((f) => <td key={f}>{Array.isArray(r.values[f]) ? cell(r.values[f]) : cellText(r.values[f])}</td>)}</tr>
             ))}
           </tbody>
         </table>

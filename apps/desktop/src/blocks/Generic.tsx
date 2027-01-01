@@ -1,17 +1,23 @@
 // Views for the generic library. They draw what the session holds and report a person's input
 // back to it; every computation, read and write happens in the session's block implementations.
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import type { ActionResult, Dataset, RecordValue } from "@matter/protocol";
+import type { ActionResult, Dataset, FieldSchema, RecordValue } from "@matter/protocol";
 import type { Session } from "@matter/runtime";
+import { cellText, fieldLabel, isNullable, parseInput } from "../data/fields";
 import { Panel, useBlock, useInput, type BlockProps } from "./shared";
 
-const cell = (v: unknown) => (Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v));
+const cell = (v: unknown) => (Array.isArray(v) ? v.join("; ") : cellText(v));
 const columnsOf = (config: Record<string, unknown>, ds: Dataset) =>
   Array.isArray(config.columns) && config.columns.length
     ? (config.columns as string[])
     : (ds.fields ?? [...new Set(ds.records.flatMap((r) => Object.keys(r.values)))].slice(0, 8));
+/** A field's name as its person wrote it, else one made from its key. */
+const titlesOf = (session: BlockProps["session"], schema: string) => {
+  const fields = session.schema(schema)?.definition.properties;
+  return (key: string) => fields?.[key]?.title ?? fieldLabel(key);
+};
 const label = (config: Record<string, unknown>, r: { id: string; values: Record<string, unknown> }) =>
-  cell(typeof config.labelField === "string" ? r.values[config.labelField] : undefined) || r.id;
+  cell(typeof config.labelField === "string" ? r.values[config.labelField] : Object.values(r.values).find((v) => typeof v === "string" && v)) || r.id;
 
 /** Why a block has nothing to show: still loading, waiting on an input, or the last thing that went wrong. */
 const Status = ({ session, instanceId, empty }: { session: Session; instanceId: string; empty?: string }) => {
@@ -54,6 +60,21 @@ const Pager = ({ ds, onPage }: { ds: Dataset; onPage?: (page: number) => void })
 
 const coerceLike = (was: unknown, typed: string) => (typeof was === "number" && typed.trim() !== "" && Number.isFinite(Number(typed)) ? Number(typed) : typed);
 
+/** One cell being edited: the field's own kind of input, or plain text when its schema isn't known. */
+const CellInput = ({ label, node, was, now, onChange }: { label: string; node?: FieldSchema; was: unknown; now: unknown; onChange: (v: unknown) => void }) => {
+  const text = now == null ? "" : String(now);
+  if (node?.enum) {
+    return (
+      <select aria-label={label} value={text} onChange={(e) => onChange(node.enum!.find((o) => String(o) === e.target.value) ?? null)}>
+        {(isNullable(node) || text === "") && <option value="">—</option>}
+        {node.enum.map((o) => <option key={String(o)} value={String(o)}>{String(o)}</option>)}
+      </select>
+    );
+  }
+  if (typeof was === "boolean" || (node && baseType(node.type) === "boolean")) return <input type="checkbox" aria-label={label} checked={now === true} onChange={(e) => onChange(e.target.checked)} />;
+  return <input type={node?.format === "date" ? "date" : "text"} aria-label={label} value={text} onChange={(e) => onChange(node ? parseInput(node, e.target.value) : coerceLike(was, e.target.value))} />;
+};
+
 const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => {
   const ds = useInput<Dataset>(session, instanceId, "records");
   const [picked, setPicked] = useState<string | null>(null);
@@ -62,6 +83,8 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
   const [result, setResult] = useState<ActionResult | null>(null);
   if (!ds) return <Panel title={title}><Status session={session} instanceId={instanceId} empty="Connect records to show them here." /></Panel>;
   const cols = columnsOf(config, ds);
+  const titleOf = titlesOf(session, ds.collection.schema);
+  const fields = session.schema(ds.collection.schema)?.definition.properties;
   const whole = !ds.incomplete && (ds.offset ?? 0) === 0 && ds.records.length === ds.total;
   const editable = config.editable === true && has(manifest, "edit");
   const rows = order && whole
@@ -90,14 +113,14 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
   return (
     <Panel title={title}>
       {ds.records.length === 0 ? (
-        <p className="empty muted">{ds.total === 0 ? "No records yet." : "No records on this page."}</p>
+        <p className="empty muted">{ds.total === 0 ? "Nothing here yet." : "Nothing on this page."}</p>
       ) : (
         <table className="dtable">
           <thead>
             <tr>
               {cols.map((c) => (
                 <th key={c} aria-sort={order?.field === c ? (order.desc ? "descending" : "ascending") : undefined}>
-                  {whole ? <button className="link" onClick={() => sortBy(c)}>{c}{order?.field === c ? (order.desc ? " ↓" : " ↑") : ""}</button> : <span title="Only part of the records are here; sort in the Collection Query block">{c}</span>}
+                  {whole ? <button className="link" onClick={() => sortBy(c)}>{titleOf(c)}{order?.field === c ? (order.desc ? " ↓" : " ↑") : ""}</button> : <span title="Only some of them are showing, so they can't be sorted here">{titleOf(c)}</span>}
                 </th>
               ))}
               {editable && <th><span className="sr-only">Save</span></th>}
@@ -111,14 +134,10 @@ const Table = ({ instanceId, title, config, session, manifest }: BlockProps) => 
                   {cols.map((c) => {
                     const was = r.values[c];
                     const now = c in edits ? edits[c] : was;
-                    if (!editing || (typeof was === "object" && was !== null)) return <td key={c}>{cell(was)}</td>;
+                    if (!editing || (typeof was === "object" && was !== null)) return <td key={c} className={typeof was === "number" ? "num" : undefined}>{cell(was)}</td>;
                     return (
                       <td key={c}>
-                        {typeof was === "boolean" ? (
-                          <input type="checkbox" aria-label={c} checked={now === true} onChange={(e) => setEdits({ ...edits, [c]: e.target.checked })} />
-                        ) : (
-                          <input aria-label={c} value={now == null ? "" : String(now)} onChange={(e) => setEdits({ ...edits, [c]: coerceLike(was, e.target.value) })} />
-                        )}
+                        <CellInput label={titleOf(c)} node={fields?.[c]} was={was} now={now} onChange={(v) => setEdits({ ...edits, [c]: v })} />
                       </td>
                     );
                   })}
@@ -148,7 +167,7 @@ const RecordList = ({ instanceId, title, config, session, manifest }: BlockProps
   return (
     <Panel title={title}>
       {ds.records.length === 0 ? (
-        <p className="empty muted">No records yet.</p>
+        <p className="empty muted">Nothing here yet.</p>
       ) : (
         <ul className="record-list">
           {ds.records.map((r) => (
@@ -249,7 +268,7 @@ const RecordDetail = ({ instanceId, title, session }: BlockProps) => {
     <Panel title={title}>
       {rec ? (
         <dl className="detail">
-          {Object.entries(rec.values).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{cell(v)}</dd></div>)}
+          {Object.entries(rec.values).map(([k, v]) => <div key={k}><dt>{titlesOf(session, rec.collection.schema)(k)}</dt><dd>{cell(v)}</dd></div>)}
         </dl>
       ) : (
         <Status session={session} instanceId={instanceId} empty="Nothing selected." />
@@ -301,15 +320,15 @@ const Action = ({ instanceId, title, config, session, onRecord, confirm }: Block
   return (
     <Panel title={title}>
       {config.collectionId === undefined && <p className="error">Set which collection this block writes to.</p>}
-      {onRecord && <p className="muted small">{rec ? `On: ${label(config, rec)}` : "No record selected."}</p>}
+      {onRecord && <p className="muted small">{rec ? `On: ${label(config, rec)}` : "Pick one in the list first."}</p>}
       {asking ? (
         <div className="row">
-          <span>Delete this record? This can't be undone.</span>
+          <span>Delete this one? This can't be undone.</span>
           <button className="danger" onClick={() => void run()}>Delete</button>
           <button onClick={() => setAsking(false)}>Cancel</button>
         </div>
       ) : (
-        <button disabled={session.mode === "preview" || session.lifecycle(instanceId) === "running"} onClick={() => (confirm ? setAsking(true) : void run())}>
+        <button className={confirm ? "danger" : undefined} disabled={session.mode === "preview" || session.lifecycle(instanceId) === "running"} onClick={() => (confirm ? setAsking(true) : void run())}>
           {session.lifecycle(instanceId) === "running" ? "Working…" : title}
         </button>
       )}
@@ -395,7 +414,7 @@ const baseType = (t: FieldSpec["type"]) => ([] as string[]).concat(t).find((x) =
 /** One field of a form, drawn from its schema. Lists of text are typed as "a; b". */
 const FormField = ({ spec, value, error, onChange, id }: { spec: FieldSpec; value: unknown; error?: string; onChange: (v: unknown) => void; id: string }) => {
   const type = baseType(spec.type);
-  const label = spec.title ?? spec.name;
+  const label = spec.title ?? fieldLabel(spec.name);
   const a11y = { id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-error` : undefined, "aria-required": spec.required || undefined };
   const str = value == null ? "" : Array.isArray(value) ? value.join("; ") : String(value);
   let input: ReactNode;
@@ -439,7 +458,7 @@ const Form = ({ instanceId, title, config, session }: BlockProps) => {
   return (
     <Panel title={title}>
       {editingNothing ? (
-        <p className="empty muted">Pick a record to edit it here.</p>
+        <p className="empty muted">Pick one to edit it here.</p>
       ) : (
         <form className="form" onSubmit={(e) => (e.preventDefault(), void submit())} noValidate>
           {f.fields.map((spec) => (

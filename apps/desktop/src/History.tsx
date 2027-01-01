@@ -4,6 +4,7 @@ import { errorText, revisionHistory, revisionStore } from "./host";
 import { packages } from "./builtins";
 import { restoreRevision } from "./draft";
 import { Backups } from "./Backups";
+import { Cover } from "./bricks";
 
 export const History = ({ head, onRestored }: { head: Revision; onRestored: (r: Revision) => void }) => {
   const [revisions, setRevisions] = useState<Revision[] | null>(null);
@@ -29,7 +30,7 @@ export const History = ({ head, onRestored }: { head: Revision; onRestored: (r: 
   };
 
   return (
-    <div className="history">
+    <div className="page">
       <h2>History</h2>
       <p className="muted">Each saved layout change. Restoring adds a new revision, so you can always come back. The records in your blocks aren't affected.</p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -39,14 +40,15 @@ export const History = ({ head, onRestored }: { head: Revision; onRestored: (r: 
         <ol className="revisions">
           {revisions.map((r) => (
             <li key={r.id}>
+              <Cover graph={r.graph} />
               <div>
                 <strong>Revision {r.graph.revision}</strong> <span className="muted">· {r.reason}</span>
                 <p className="muted small">
-                  {new Date(r.createdAt).toLocaleString()} · by {r.author} · {Object.keys(r.graph.instances).length} blocks, {r.graph.edges.length} links
+                  {new Date(r.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · by {r.author} · {Object.keys(r.graph.instances).length} blocks, {r.graph.edges.length} links
                 </p>
               </div>
               {r.id === head.id ? (
-                <span className="muted small">current</span>
+                <span className="badge">Current</span>
               ) : (
                 <button onClick={() => restore(r)} disabled={busy !== null}>{busy === r.id ? "Restoring…" : "Restore"}</button>
               )}

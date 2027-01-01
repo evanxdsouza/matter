@@ -73,7 +73,7 @@ export const Sources = ({ instanceId, title, config, session, host }: BlockProps
               <button
                 role="option"
                 aria-selected={r.id === selectedId}
-                className={r.id === selectedId ? "row selected" : "row"}
+                className="row"
                 onClick={() => select(r)}
               >
                 <span className="row-title">{r.values.title}</span>

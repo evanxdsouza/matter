@@ -486,7 +486,7 @@ fn rejected_writes_leave_nothing_behind() {
         "edges": [], "layout": { "panels": [] } });
     db::create_collection(&mut c, "p", "tasks", "Tasks", "matter.task@1.0.0").unwrap();
     commit_app(&mut c, "p", g, &[]);
-    assert!(db::delete_collection(&mut c, "p", "tasks").unwrap_err().to_string().contains("Compose"));
+    assert!(db::delete_collection(&mut c, "p", "tasks").unwrap_err().to_string().contains("take it off in Change"));
 }
 
 #[test]

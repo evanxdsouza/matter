@@ -16,14 +16,14 @@ Write down anything that doesn't match.
 
 1. **Start.** Open the debug app. It boots to the library with no apps.
 2. **Blank app.** New app → Blank. Rename it "Planner". It opens with no blocks.
-3. **Schema.** Data → Kinds of data → New. Id `student.assignment`, title "Assignment", fields `title` (text, required), `completed` (yes/no, required, default No), `deadline` (date). Save. It's listed as `student.assignment@1.0.0`, owner you.
-4. **Collection.** New collection `assignments`, name "Assignments", kind `student.assignment@1.0.0`.
-5. **Records.** Add "Essay" with completed left alone; it saves as No. Add "Lab" with a deadline. Edit "Essay" to completed. Filter completed = No: only Lab. Sort by deadline.
+3. **Schema.** Data → Advanced → Kinds of data → New kind of data. Id `student.assignment`, title "Assignment", fields `title` (text, required), `completed` (yes/no, required, default No), `deadline` (date). Save. It's listed as `student.assignment@1.0.0`, owner you.
+4. **Collection.** Data → Advanced → List from a kind, name "Assignments", holding `student.assignment@1.0.0`.
+5. **Records.** Add "Essay" with completed left alone; it saves as No. Add "Lab" with a deadline. Edit "Essay" to completed. Only where Completed is No: only Lab. Sort by deadline.
 6. **Restart.** Quit (⌘Q) and reopen. Planner, the collection, both records and their edits are there.
-7. **Share.** New app → Blank, "Calendar". In Planner's Data tab → Sharing, share Assignments with Calendar as `homework`. A **native** "Allow access?" dialog names "Assignments" from Planner. Allow. Calendar's Data tab lists `homework` with both records.
+7. **Share.** New app → Blank, "Calendar". In Calendar's Data page → From other apps, pick Planner's Assignments and, under Advanced, call it `homework`. Use this list. A **native** "Allow access?" dialog names "Assignments" from Planner. Allow. Calendar's Data tab lists `homework` with both records.
 8. **Change, then revoke.** In Calendar, add a Notes block pointed at `homework`. The native dialog names the block, `matter.notes@1.0.0`, and "Assignments" from Planner, and says whether it's read-only. Allow. Then set that block's collection to another name and save: the dialog asks again. Choose **Don't allow**: nothing saves. Finally unshare. Because the Notes block still points at `homework`, the dialog now asks about Calendar's own (empty) `homework` instead; allow it. Calendar's Data tab no longer lists Planner's records, and the Notes block shows none of them.
 9. **Incompatible binding.** Install `docs/packages/habit-tracker.json` (Catalogue → Install from file). In Calendar, add a Habit Table block, share Planner's Assignments in again, and point the Habit Table at it. Saving is refused with a message naming `example.habits.habit@1` and the collection.
-10. **Migration.** In Planner, add field `priority` (whole number, default 2) as a new version: `1.1.0`. Assignments → Versions → preview 1.1.0: 2 records fit, "fills priority with its default in 2 records". Migrate. A **native** "Migrate collection?" dialog shows the same numbers. Confirm. Both records have priority 2; History → Backups lists a `-before-migrate` backup.
+10. **Migration.** In Planner, add field `priority` (whole number, default 2) as a new version: `1.1.0`. Assignments → Advanced → Versions → preview 1.1.0: 2 records fit, "fills priority with its default in 2 records". Migrate. A **native** "Change this list?" dialog says both entries are kept. Confirm. Both records have priority 2; History → Backups lists a `-before-migrate` backup.
 11. **Dialogs can't be faked.** For each native dialog above, check it's a system window (it moves on its own and can't be inspected from the web inspector) and that **Cancel / Don't allow** leaves everything as it was. Delete the Assignments collection from Data: native dialog, Cancel keeps it; Delete is refused while Calendar binds to it.
 
 ## Phase 11: interactive apps
@@ -32,7 +32,7 @@ Start from a fresh profile, or carry on after step 6 with Planner and `assignmen
 
 12. **Build in Compose.** Add Collection Query (collection `assignments`, search field `title`), Collection Table (tick editable), Search Input, Form (collection `assignments`) and Create Record (collection `assignments`). Connect query → table, search value → query search, form submit → Create Record submit, form valid → Create Record enabled. The palette's "Fits after" adds a block already connected.
 13. **Preview.** Switch to Preview before saving. The Form shows Title, Subject, Deadline and Done from the schema. The query is listed under "Not shown until you save and allow it". Nothing asks for access.
-14. **Save.** The native "Allow access?" dialog names the query (read-only) and Create Record (writes) on `assignments`. Allow.
+14. **Save.** The native "Allow access?" dialog says the app wants to see, and to add, change and delete, what you keep in `assignments`. Allow.
 15. **Form.** Press Create with Title empty: the field says it's required and nothing is added. Fill Title "Essay", pick a Subject, press Create: the table shows it, the form clears. Add "Lab report" the same way.
 16. **Search.** Type `lab` in Search: only Lab report. Clear it: both.
 17. **Edit in the table.** Pick Essay, tick Done, save the row: it stays ticked after a restart.

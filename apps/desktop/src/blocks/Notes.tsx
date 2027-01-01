@@ -56,7 +56,7 @@ export const Notes = ({ instanceId, title, config, session, host, manifest }: Bl
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
           }}
         />
-        <button type="submit" disabled={!draft.trim()}>Add note</button>
+        <button className="primary" type="submit" disabled={!draft.trim()}>Add note</button>
       </form>
       {shown === undefined ? (
         <p className="muted">Loading…</p>
@@ -69,7 +69,7 @@ export const Notes = ({ instanceId, title, config, session, host, manifest }: Bl
               {n.values.quote && <blockquote>{n.values.quote}</blockquote>}
               <p>{n.values.content}</p>
               <footer className="muted small">
-                {n.values.page ? `p. ${n.values.page} · ` : ""}
+                {n.values.page ? `p. ${n.values.page}` : ""}
                 <button className="link" onClick={() => write(() => host.remove(collectionId, n))}>Delete</button>
               </footer>
             </li>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Task } from "../builtins";
+import { cellText } from "../data/fields";
 import { collectionOf, ErrorLine, Panel, useShownRecords, useWrite, type BlockProps } from "./shared";
 
 const isOverdue = (t: Task) => t.status !== "done" && !!t.dueAt && t.dueAt < new Date().toISOString().slice(0, 10);
@@ -31,7 +32,7 @@ export const Tasks = ({ instanceId, title, config, session, host }: BlockProps) 
       >
         <input aria-label="New task" placeholder="Add a task…" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <input aria-label="Due date" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-        <button type="submit" disabled={!draft.trim()}>Add</button>
+        <button className="primary" type="submit" disabled={!draft.trim()}>Add</button>
       </form>
       {records === null ? (
         <p className="muted">Loading…</p>
@@ -49,7 +50,7 @@ export const Tasks = ({ instanceId, title, config, session, host }: BlockProps) 
                 />
                 <span>{t.values.title}</span>
               </label>
-              {t.values.dueAt && <span className={isOverdue(t.values) ? "due overdue" : "due"}>{t.values.dueAt}</span>}
+              {t.values.dueAt && <span className={isOverdue(t.values) ? "due overdue" : "due"}>{cellText(t.values.dueAt)}</span>}
               <button className="link" onClick={() => write(() => host.remove(collectionId, t))} aria-label={`Delete ${t.values.title}`}>
                 Delete
               </button>
