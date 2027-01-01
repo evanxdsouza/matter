@@ -3,6 +3,7 @@ import { schemaCheck, type SchemaProblem } from "./schema.js";
 import { manifestSchema, type Manifest, type PortKind } from "./manifest.js";
 import { checkSchemaDefinition, familyOf } from "./data.js";
 import { compatible, RECORD } from "./contracts.js";
+import { componentProblems, configRef, enclosing, expandGraph } from "./component.js";
 
 export type Endpoint = { instance: string; port: string };
 export type Edge = { id: string; from: Endpoint; to: Endpoint };
@@ -121,12 +122,19 @@ const checkGraphShape = schemaCheck(graphSchema);
 const checkManifestShape = schemaCheck(manifestSchema);
 // Manifest config schemas are third-party input: checked, never trusted.
 type Check = ReturnType<typeof schemaCheck>;
-const configValidators = new Map<string, Check | Error>();
+// By manifest, not by name: a draft keeps its name while its settings change.
+const configValidators = new WeakMap<Manifest, Check | Error>();
 
 const toDiagnostics = (code: string, problems: SchemaProblem[], prefix = ""): Diagnostic[] =>
   problems.map((p) => ({ code, severity: "error", message: `${prefix}${p.path || "/"} ${p.message}`, path: prefix + p.path }));
 
 export const validateManifest = (manifest: unknown): Diagnostic[] => {
+  if (typeof manifest === "object" && manifest !== null && "apiVersion" in manifest && manifest.apiVersion === "matter/v2") {
+    const problems = componentProblems(manifest);
+    if (problems.length) return problems;
+    const settings = configValidator(manifest as Manifest); // componentProblems checked its shape
+    return settings instanceof Error ? [{ code: "CONFIG_SCHEMA_INVALID", severity: "error", message: settings.message, path: "/configSchema" }] : [];
+  }
   const shape = toDiagnostics("MANIFEST_INVALID", checkManifestShape(manifest));
   if (shape.length) return shape;
   const m = manifest as Manifest;
@@ -141,15 +149,15 @@ export const validateManifest = (manifest: unknown): Diagnostic[] => {
   });
 };
 
-const configValidator = (ref: string, manifest: Manifest): Check | Error => {
-  let fn = configValidators.get(ref);
+const configValidator = (manifest: Manifest): Check | Error => {
+  let fn = configValidators.get(manifest);
   if (!fn) {
     try {
       fn = schemaCheck(manifest.configSchema ?? { type: "object", additionalProperties: false });
     } catch (err) {
       fn = err instanceof Error ? err : new Error(String(err));
     }
-    configValidators.set(ref, fn);
+    configValidators.set(manifest, fn);
   }
   return fn;
 };
@@ -236,7 +244,17 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
     return done();
   }
   // The schema just checked this shape.
-  const graph = input as Graph;
+  const outer = input as Graph;
+  // Components are checked twice: as the blocks a person placed (`outer`), then opened up into the
+  // graph that really runs (`graph`). Without components the two are the same.
+  const opened = expandGraph(outer, packages);
+  const graph = opened.graph;
+  diagnostics.push(...opened.diagnostics);
+  for (const [id, c] of opened.components) {
+    const fn = configValidator(c.manifest);
+    if (fn instanceof Error) err("CONFIG_SCHEMA_INVALID", `${id}: ${fn.message}`, `/instances/${id.split("/")[0]}`);
+    else diagnostics.push(...toDiagnostics("CONFIG_INVALID", fn(c.config), `/instances/${id}/config`));
+  }
 
   // 2-3. Resolve exact packages, validate config.
   const manifests = new Map<string, Manifest>();
@@ -249,10 +267,15 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
       continue;
     }
     manifests.set(id, manifest);
-    const fn = configValidator(inst.package, manifest);
+    const fn = configValidator(manifest);
     if (fn instanceof Error) err("CONFIG_SCHEMA_INVALID", `${inst.package}: ${fn.message}`, `/instances/${id}`);
     else diagnostics.push(...toDiagnostics("CONFIG_INVALID", fn(inst.config ?? {}), `/instances/${id}/config`));
-    for (const capability of manifest.capabilities ?? []) required.push({ instance: id, capability });
+    for (const capability of manifest.capabilities ?? []) {
+      required.push({ instance: id, capability });
+      // Nesting never widens access: every component around this block has to admit to it.
+      const shy = enclosing(id).find((c) => !opened.components.get(c)?.manifest.capabilities?.includes(capability));
+      if (shy) err("CAPABILITY_UNDECLARED", `${id} uses ${capability}, which ${shy} doesn't declare`, `/instances/${id.split("/")[0]}`);
+    }
   }
 
   // 4. Ports: existence, direction, kind, effective contract, cardinality.
@@ -261,14 +284,27 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
   const producers = new Map<string, number>();
   const performers = new Map<string, number>();
   const reactive = new Map<string, Set<string>>();
-  graph.edges.forEach((edge, i) => {
+  const faces = opened.components.size ? effectiveContracts(outer, packages, context) : contracts;
+  outer.edges.forEach((edge, i) => {
     const path = `/edges/${i}`;
     if (edgeIds.has(edge.id)) err("EDGE_DUPLICATE_ID", `duplicate edge id ${edge.id}`, path);
     edgeIds.add(edge.id);
 
     for (const end of [edge.from, edge.to]) {
-      if (!graph.instances[end.instance]) err("EDGE_UNKNOWN_INSTANCE", `${edge.id}: no instance ${end.instance}`, path);
+      if (!outer.instances[end.instance]) err("EDGE_UNKNOWN_INSTANCE", `${edge.id}: no instance ${end.instance}`, path);
     }
+    // A component is held to the interface it published, not just to what happens to be inside.
+    if (!opened.components.has(edge.from.instance) && !opened.components.has(edge.to.instance)) return;
+    const out = packages.get(outer.instances[edge.from.instance]?.package ?? "")?.ports.outputs?.[edge.from.port];
+    const inp = packages.get(outer.instances[edge.to.instance]?.package ?? "")?.ports.inputs?.[edge.to.port];
+    if (opened.components.has(edge.from.instance) && !out) return err("PORT_UNKNOWN", `${edge.id}: ${edge.from.instance} has no output ${edge.from.port}`, path);
+    if (opened.components.has(edge.to.instance) && !inp) return err("PORT_UNKNOWN", `${edge.id}: ${edge.to.instance} has no input ${edge.to.port}`, path);
+    if (!out || !inp) return; // the other end is reported with the opened graph
+    const fit = compatible(out, faces.output(edge.from.instance, edge.from.port)!, inp, inp.schema === RECORD ? RECORD : faces.input(edge.to.instance, edge.to.port)!);
+    if (fit.ok === false) err(fit.code, `${edge.id}: ${fit.message}`, path);
+  });
+  graph.edges.forEach((edge, i) => {
+    const path = opened.origin[i]!;
     const fromM = manifests.get(edge.from.instance);
     const toM = manifests.get(edge.to.instance);
     if (!fromM || !toM) return; // unknown or unresolved; reported above
@@ -337,11 +373,11 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
 
   // 7. Layout references real instances, at most one panel each.
   const placed = new Set<string>();
-  graph.layout.panels.forEach((panel, i) => {
-    if (!graph.instances[panel.instance]) err("LAYOUT_UNKNOWN_INSTANCE", `panel for missing ${panel.instance}`, `/layout/panels/${i}`);
+  outer.layout.panels.forEach((panel, i) => {
+    if (!outer.instances[panel.instance]) err("LAYOUT_UNKNOWN_INSTANCE", `panel for missing ${panel.instance}`, `/layout/panels/${i}`);
     if (placed.has(panel.instance)) err("LAYOUT_DUPLICATE", `${panel.instance} placed twice`, `/layout/panels/${i}`);
     if (panel.when) {
-      const src = graph.instances[panel.when.instance];
+      const src = outer.instances[panel.when.instance];
       const port = src && packages.get(src.package)?.ports.outputs?.[panel.when.port];
       if (!port || port.type !== "value" || port.schema !== "matter.boolean@1") {
         err("LAYOUT_BAD_CONDITION", `${panel.instance} is shown when ${panel.when.instance}.${panel.when.port} says yes, but that isn't a yes/no output`, `/layout/panels/${i}/when`);
@@ -352,4 +388,69 @@ export const validateGraph = (input: unknown, packages: PackageIndex, context: G
 
   // 6. Grants are checked by the caller against `required`; the validator has no grant store.
   return done(required);
+};
+
+/**
+ * Everything checkable about a package given what's installed: its own shape, then, for a composite,
+ * its dependencies, inner wiring, public interface, declared access and size.
+ */
+export const validatePackage = (input: unknown, packages: PackageIndex): Diagnostic[] => {
+  const problems = validateManifest(input);
+  if (problems.length) return problems;
+  const m = input as Manifest;
+  if (m.entry.type !== "composite") return [];
+  const missing = Object.entries(m.dependencies ?? {}).filter(([id, v]) => !packages.has(`${id}@${v}`));
+  if (missing.length) return missing.map(([id, v]) => ({ code: "DEPENDENCY_MISSING", severity: "error" as const, message: `${m.id} needs ${id}@${v}, which isn't installed`, path: "/dependencies" }));
+  const ref = `${m.id}@${m.version}`;
+  const index = new Map([...packages, [ref, m] as const]);
+  const probe: Graph = { schemaVersion: 1, appId: "probe", revision: 1, instances: { it: { package: ref } }, edges: [], layout: { panels: [] } };
+  const open = expandGraph(probe, index);
+  const late = new Set<string>(); // blocks whose settings come from the person, so they can't be judged yet
+  for (const [id, c] of [...open.components].reverse()) {
+    if (c.manifest.entry.type !== "composite") continue;
+    for (const [name, inst] of Object.entries(c.manifest.entry.graph.instances)) {
+      const unset = Object.values(inst.config ?? {}).some((v) => { const k = configRef(v); return k !== undefined && c.config[k] === undefined; });
+      if (unset || late.has(id)) late.add(`${id}/${name}`);
+    }
+  }
+  const asked = ((m.configSchema?.required as string[] | undefined) ?? []).some((k) => open.components.get("it")?.config[k] === undefined);
+  const out = validateGraph(probe, index).diagnostics.filter((d) => {
+    if (d.severity !== "error") return false;
+    const at = d.path?.match(/^\/instances\/(.+)\/config/)?.[1];
+    return !(d.code === "CONFIG_INVALID" && at && (late.has(at) || (at === "it" && asked)));
+  });
+  // The public interface against the ports really behind it, in the direction data flows.
+  const c = open.components.get("it");
+  const inner = effectiveContracts(open.graph, index);
+  const face = (dir: "inputs" | "outputs", name: string, e: Endpoint) => {
+    const own = m.ports[dir]![name]!;
+    const real = index.get(open.graph.instances[e.instance]?.package ?? "")?.ports[dir]?.[e.port];
+    const at = `/entry/graph/expose/${dir}/${name}`;
+    if (!real) return void out.push({ code: "PORT_UNKNOWN", severity: "error", message: `${name} leads to ${e.instance.replace(/^it\//, "")}.${e.port}, which doesn't exist`, path: at });
+    const realRef = (dir === "inputs" ? inner.input : inner.output)(e.instance, e.port)!;
+    const fit = dir === "inputs" ? compatible(own, own.schema, real, realRef) : compatible(real, realRef, own, own.schema);
+    if (fit.ok === false) out.push({ code: fit.code, severity: "error", message: `${name}: ${fit.message}`, path: at });
+  };
+  for (const name of Object.keys(m.ports.inputs ?? {})) {
+    const ends = c?.inputs[name] ?? [];
+    ends.forEach((e) => face("inputs", name, e));
+    if (!ends.length) out.push({ code: "INTERFACE_UNMAPPED", severity: "error", message: `${name} leads to nothing inside`, path: "/entry/graph/expose/inputs" });
+    if (m.ports.inputs![name]!.type === "action" && ends.length > 1) out.push({ code: "ACTION_FAN_OUT", severity: "error", message: `${name} is an action, so one block inside performs it`, path: "/entry/graph/expose/inputs" });
+  }
+  for (const name of Object.keys(m.ports.outputs ?? {})) {
+    const e = c?.outputs[name];
+    if (e) face("outputs", name, e);
+    else out.push({ code: "INTERFACE_UNMAPPED", severity: "error", message: `${name} leads to nothing inside`, path: "/entry/graph/expose/outputs" });
+  }
+  // An inner input can be fed from inside or from outside, not both.
+  const fed = new Set(open.graph.edges.map((e) => `${e.to.instance}.${e.to.port}`));
+  for (const [name, ends] of Object.entries(c?.inputs ?? {})) {
+    if (!REACTIVE.has(m.ports.inputs![name]!.type)) continue;
+    for (const e of ends) {
+      const key = `${e.instance}.${e.port}`;
+      if (fed.has(key)) out.push({ code: "PORT_FAN_IN", severity: "error", message: `${name} leads to ${key.replace(/^it\//, "")}, which is already fed`, path: "/entry/graph/expose/inputs" });
+      fed.add(key);
+    }
+  }
+  return out;
 };

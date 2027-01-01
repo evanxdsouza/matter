@@ -55,6 +55,10 @@ const BUILT_IN: Record<string, object> = {
       base: { type: "object", required: ["id", "version"], additionalProperties: false, properties: { id, version: { type: "integer", minimum: 1 } } },
     },
   },
+  // Phase 12: text of any length a payload may have, and plain data of any shape. Components use
+  // these where there are no records.
+  "matter.text@1": { type: "string" },
+  "matter.json@1": { type: ["object", "array", "string", "number", "boolean", "null"] },
   "matter.selection@1": {
     type: "object",
     required: ["collectionId", "recordIds"],
@@ -137,9 +141,10 @@ const recordProblems = (schema: SchemaDefinition, values: Record<string, unknown
  * document; a family-specific port also refuses records of another family. Empty means valid.
  */
 export const validatePayload = (kind: PortKind, ref: string, payload: unknown, lookup: SchemaLookup): SchemaProblem[] => {
+  if (payload === undefined) return [{ path: "", message: "is missing" }];
   let size: number;
   try {
-    const json = JSON.stringify(payload ?? null);
+    const json = JSON.stringify(payload);
     // Bytes, not UTF-16 units. Under a third of the limit in units can't exceed it in UTF-8, so skip encoding.
     size = json.length * 3 <= PAYLOAD_BYTES ? json.length : new TextEncoder().encode(json).length;
   } catch {
@@ -175,14 +180,15 @@ export type Compatibility = { ok: true } | { ok: false; code: string; message: s
 
 /**
  * Can an output with effective contract `outRef` feed an input with effective contract `inRef`?
- * Kinds never convert. Contracts match by name@major, with documented widenings: any number or
- * yes/no fits `matter.value@1`, and any record family fits RECORD. RECORD into a specific family is
+ * Kinds never convert. Contracts match by name@major, with documented widenings: any number,
+ * yes/no or text fits `matter.value@1`, anything but records fits `matter.json@1`, and any record family fits RECORD. RECORD into a specific family is
  * allowed but unproven until the collection behind it is known; the runtime checks every payload.
  */
 export const compatible = (out: Port, outRef: string, inp: Port, inRef: string): Compatibility => {
   if (out.type !== inp.type) return { ok: false, code: "PORT_KIND_MISMATCH", message: `${out.type} output cannot feed ${inp.type} input` };
   if (outRef === inRef) return { ok: true };
-  if (inRef === "matter.value@1" && (outRef === "matter.number@1" || outRef === "matter.boolean@1")) return { ok: true };
+  if (inRef === "matter.value@1" && ["matter.number@1", "matter.boolean@1", "matter.text@1"].includes(outRef)) return { ok: true };
+  if (inRef === "matter.json@1" && !isRecordContract(outRef)) return { ok: true };
   const records = isRecordContract(outRef) && isRecordContract(inRef);
   if (records && inRef === RECORD) return { ok: true };
   if (records && outRef === RECORD) return { ok: "unproven", message: `${inRef} expected; what arrives is checked when data flows` };

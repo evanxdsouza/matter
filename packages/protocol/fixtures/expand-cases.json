@@ -1,0 +1,398 @@
+{
+  "note": "Both expandGraph (protocol/src/component.ts) and components::flatten (src-tauri) must open components into the same blocks with the same settings: grants are keyed by the result.",
+  "cases": [
+    {
+      "name": "no components",
+      "packages": [],
+      "graph": {
+        "schemaVersion": 1,
+        "appId": "app",
+        "revision": 1,
+        "instances": {
+          "d": {
+            "package": "matter.display@1.0.0"
+          },
+          "c": {
+            "package": "matter.constant@1.0.0",
+            "config": {
+              "value": 1
+            }
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
+      },
+      "instances": {
+        "d": {
+          "package": "matter.display@1.0.0"
+        },
+        "c": {
+          "package": "matter.constant@1.0.0",
+          "config": {
+            "value": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "settings pass in, defaults fill in",
+      "packages": [
+        {
+          "apiVersion": "matter/v2",
+          "kind": "component",
+          "runtime": 1,
+          "id": "acme.feed",
+          "version": "1.0.0",
+          "title": "acme.feed",
+          "ports": {},
+          "capabilities": [
+            "net.fetch",
+            "state.persist"
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "default": "https://example.com/feed"
+              }
+            }
+          },
+          "dependencies": {
+            "matter.fetch": "1.0.0",
+            "matter.kept-value": "1.0.0"
+          },
+          "entry": {
+            "type": "composite",
+            "graph": {
+              "instances": {
+                "load": {
+                  "package": "matter.fetch@1.0.0",
+                  "config": {
+                    "url": {
+                      "$config": "url"
+                    }
+                  }
+                },
+                "note": {
+                  "package": "matter.kept-value@1.0.0",
+                  "config": {
+                    "key": "seen"
+                  }
+                }
+              },
+              "edges": [],
+              "expose": {}
+            }
+          }
+        }
+      ],
+      "graph": {
+        "schemaVersion": 1,
+        "appId": "app",
+        "revision": 1,
+        "instances": {
+          "x": {
+            "package": "acme.feed@1.0.0",
+            "config": {
+              "url": "https://a.example"
+            }
+          },
+          "y": {
+            "package": "acme.feed@1.0.0"
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
+      },
+      "instances": {
+        "x/load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": "https://a.example"
+          }
+        },
+        "x/note": {
+          "package": "matter.kept-value@1.0.0",
+          "config": {
+            "key": "seen"
+          }
+        },
+        "y/load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": "https://example.com/feed"
+          }
+        },
+        "y/note": {
+          "package": "matter.kept-value@1.0.0",
+          "config": {
+            "key": "seen"
+          }
+        }
+      }
+    },
+    {
+      "name": "two levels; an unset setting falls back to the inner default",
+      "packages": [
+        {
+          "apiVersion": "matter/v2",
+          "kind": "component",
+          "runtime": 1,
+          "id": "acme.feed",
+          "version": "1.0.0",
+          "title": "acme.feed",
+          "ports": {},
+          "capabilities": [
+            "net.fetch",
+            "state.persist"
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "default": "https://example.com/feed"
+              }
+            }
+          },
+          "dependencies": {
+            "matter.fetch": "1.0.0",
+            "matter.kept-value": "1.0.0"
+          },
+          "entry": {
+            "type": "composite",
+            "graph": {
+              "instances": {
+                "load": {
+                  "package": "matter.fetch@1.0.0",
+                  "config": {
+                    "url": {
+                      "$config": "url"
+                    }
+                  }
+                },
+                "note": {
+                  "package": "matter.kept-value@1.0.0",
+                  "config": {
+                    "key": "seen"
+                  }
+                }
+              },
+              "edges": [],
+              "expose": {}
+            }
+          }
+        },
+        {
+          "apiVersion": "matter/v2",
+          "kind": "component",
+          "runtime": 1,
+          "id": "acme.pair",
+          "version": "1.0.0",
+          "title": "acme.pair",
+          "ports": {},
+          "capabilities": [
+            "net.fetch",
+            "state.persist"
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "string"
+              }
+            }
+          },
+          "dependencies": {
+            "acme.feed": "1.0.0"
+          },
+          "entry": {
+            "type": "composite",
+            "graph": {
+              "instances": {
+                "a": {
+                  "package": "acme.feed@1.0.0",
+                  "config": {
+                    "url": {
+                      "$config": "first"
+                    }
+                  }
+                },
+                "b": {
+                  "package": "acme.feed@1.0.0"
+                }
+              },
+              "edges": [],
+              "expose": {}
+            }
+          }
+        }
+      ],
+      "graph": {
+        "schemaVersion": 1,
+        "appId": "app",
+        "revision": 1,
+        "instances": {
+          "p": {
+            "package": "acme.pair@1.0.0"
+          },
+          "q": {
+            "package": "acme.pair@1.0.0",
+            "config": {
+              "first": "https://q.example"
+            }
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
+      },
+      "instances": {
+        "p/a/load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": "https://example.com/feed"
+          }
+        },
+        "p/a/note": {
+          "package": "matter.kept-value@1.0.0",
+          "config": {
+            "key": "seen"
+          }
+        },
+        "p/b/load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": "https://example.com/feed"
+          }
+        },
+        "p/b/note": {
+          "package": "matter.kept-value@1.0.0",
+          "config": {
+            "key": "seen"
+          }
+        },
+        "q/a/load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": "https://q.example"
+          }
+        },
+        "q/a/note": {
+          "package": "matter.kept-value@1.0.0",
+          "config": {
+            "key": "seen"
+          }
+        },
+        "q/b/load": {
+          "package": "matter.fetch@1.0.0",
+          "config": {
+            "url": "https://example.com/feed"
+          }
+        },
+        "q/b/note": {
+          "package": "matter.kept-value@1.0.0",
+          "config": {
+            "key": "seen"
+          }
+        }
+      }
+    },
+    {
+      "name": "sandboxed components get their defaults; a setting that only looks like a reference stays",
+      "packages": [
+        {
+          "apiVersion": "matter/v2",
+          "kind": "component",
+          "runtime": 1,
+          "id": "acme.code",
+          "version": "1.0.0",
+          "title": "Code",
+          "ports": {},
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "integer",
+                "default": 3
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "entry": {
+            "type": "sandboxed",
+            "language": "javascript",
+            "source": "const run = () => ({});"
+          }
+        }
+      ],
+      "graph": {
+        "schemaVersion": 1,
+        "appId": "app",
+        "revision": 1,
+        "instances": {
+          "k": {
+            "package": "acme.code@1.0.0",
+            "config": {
+              "name": {
+                "$config": "x"
+              }
+            }
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
+      },
+      "instances": {
+        "k": {
+          "package": "acme.code@1.0.0",
+          "config": {
+            "size": 3,
+            "name": {
+              "$config": "x"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a package that isn't installed is left as it is",
+      "packages": [],
+      "graph": {
+        "schemaVersion": 1,
+        "appId": "app",
+        "revision": 1,
+        "instances": {
+          "m": {
+            "package": "gone.block@1.0.0",
+            "config": {
+              "a": 1
+            }
+          }
+        },
+        "edges": [],
+        "layout": {
+          "panels": []
+        }
+      },
+      "instances": {
+        "m": {
+          "package": "gone.block@1.0.0",
+          "config": {
+            "a": 1
+          }
+        }
+      }
+    }
+  ]
+}
