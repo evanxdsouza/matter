@@ -1,5 +1,6 @@
 // The desktop app itself, on sample data, acting out one section of the site at a time.
 // The site loads this page in a frame (LiveApp.tsx) and tells it which section is showing.
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/bricolage-grotesque/wdth.css";
 import "../../../apps/desktop/src/styles.css";
@@ -63,7 +64,8 @@ const perform = async (id: string) => {
     if (take !== mine) return;
     if (open) memory.set("matter.lastApp", open);
     // With a single app Matter opens straight into it, so a run that starts at home has none or several.
-    root.render(<>{lights}<App key={++runs} templates={templates} /></>);
+    // Drawn at once, or the demo finds the last run's app still there and clicks that.
+    flushSync(() => root.render(<>{lights}<App key={++runs} templates={templates} /></>));
     await mine.hand.find(() => document.querySelector(".library, .shell .panel"));
     delete stage.dataset.away;
     window.parent.dispatchEvent(new CustomEvent("matter:ready", { detail: id }));
