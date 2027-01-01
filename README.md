@@ -1,6 +1,6 @@
 # Matter
 
-A local-first platform for building your own desktop apps from blocks. Say what you want to keep track of and Matter puts the blocks together, or start from a template. Under each app is a graph of blocks you can rewire in Compose. The first template, **Research Workspace**, imports PDFs, quotes passages into notes linked to the page, and tracks tasks. An optional assistant can propose changes; nothing changes until you approve. Everything stays on your computer.
+A local-first platform for making your own desktop software from blocks. Put blocks together, turn what you made into a block of its own, write a little code when no block does the job, and use the result in any app. An app can keep lists, or keep nothing at all: read a document, follow a feed, work on text. An optional assistant can propose changes and new blocks; nothing changes until you approve. Your data stays on your computer unless you allow an app to reach out.
 
 **Status: beta.** macOS 12+ on Apple Silicon. Your data is backed up daily, but keep your own copy of anything you can't lose (rail → Export).
 
@@ -11,22 +11,28 @@ A local-first platform for building your own desktop apps from blocks. Say what 
 
 ## Using it
 
-- **Apps:** Matter opens to your apps. Create one by answering what you want to keep track of, from a template, or blank; rename it, delete it (a backup is made first). Each app keeps its own data: two apps with a Notes block have separate notes. "← All apps" in the sidebar switches.
+- **Apps:** Matter opens to your apps. Start blank, put blocks together, describe what you want to the assistant, start from a ready-made app, or say what you want to keep track of; rename it, delete it (a backup is made first). Each app keeps its own data: two apps with a Notes block have separate notes. "← All apps" in the sidebar switches.
 
-- **Building from blocks:** The generic blocks (Collection Query, Filter, Sort, Count, Field Projection, Number Summary, Constant Value, Selected Record, Collection Table, Record Detail, Value Display, Button, Record Selector, Create/Update/Delete Record) work on any kind of data. A student planner and a CRM are the same blocks wired differently; see `tests/fixtures/apps.json`.
+- **Ready-made apps:** Document workspace (open a PDF or text file, take its text out, change it, save a copy), Feed reader (one site's RSS or Atom feed), Text bench (change text, pull rows out of it) and Research Workspace. Each is only blocks: open Compose and change it.
 
-- **Data:** Every app has a Data page with its lists. Make a list by saying what you want to keep track of and what to write down for each one; add, edit, search, filter and sort entries; add another detail later without losing what's there. **From other apps** borrows a list from another app: Matter asks first, and stopping takes access away. Kinds of data, versions and moving a list between them are under **Advanced**. See [docs/data/SCHEMAS.md](docs/data/SCHEMAS.md).
+- **Making a block:** In the workshop (All apps → Make a block), build one from other blocks or from a little JavaScript, say what goes in and out, try it, test it and save a version. Or select blocks in Compose and choose **Make a component from…**. Use it in any app, export it as a file, and move an app between versions and back. Code runs sealed off, with no access to your files, the web or your data. See [docs/packages](docs/packages/README.md).
 
-In the Research Workspace template:
+- **Access:** A block that reads files, loads a web address, remembers something or uses your model provider asks first, in a system dialog that names exactly what. Installing a block never gives it access.
+
+- **Blocks for lists:** The generic blocks (Collection Query, Filter, Sort, Count, Field Projection, Number Summary, Constant Value, Selected Record, Collection Table, Record Detail, Value Display, Button, Record Selector, Create/Update/Delete Record) work on any kind of data. A student planner and a CRM are the same blocks wired differently; see `tests/fixtures/apps.json`.
+
+- **Data:** An app that keeps lists has a Data page. Make the first one from Change → A list. Say what you want to keep track of and what to write down for each one; add, edit, search, filter and sort entries; add another detail later without losing what's there. **From other apps** borrows a list from another app: Matter asks first, and stopping takes access away. Kinds of data, versions and moving a list between them are under **Advanced**. See [docs/data/SCHEMAS.md](docs/data/SCHEMAS.md).
+
+In an app, with the Research Workspace as the example:
 
 - **Sources:** Import PDFs. Matter keeps its own copy; your originals are never changed.
 - **Reader:** Pick a source to read it. Select text to quote it into a note.
 - **Notes and Tasks:** Notes remember the source and page they came from.
 - **Change:** Add a search box, filter, count, total, form or note, and rename, move or remove what's there. No wiring.
-- **Compose** (Change → Advanced): Add, remove, wire and move blocks. Each port shows its kind and what it carries; a connection that can't work is refused with the reason. Select a block to change its settings, see what it's doing right now, or upgrade it to a newer version. ⌘Z undoes.
+- **Compose** (Change → Advanced): Add, remove, wire and move blocks. Each port shows its kind and what it carries; a connection that can't work is refused with the reason. Select a block to change its settings, see what it's doing right now, or move it to another version. ⌘Z undoes.
 - **History:** Every saved layout is kept. Restore any of them, or a backup.
-- **Catalogue:** Install more blocks, like Citations (APA, MLA, Chicago) or Source Table.
-- **Assistant:** Connect an Anthropic API key and ask for layout changes in plain words. It can only propose; you approve or decline each change. It sees your layout, not the contents of your notes. See [docs/PRIVACY.md](docs/PRIVACY.md).
+- **Catalogue:** Install more blocks, or open a package file: you see what's inside, what it will ask for, and its test results before installing.
+- **Assistant:** Connect an Anthropic API key and ask for changes or a new block in plain words. It can only propose; you approve or decline each one. It sees your layout, not the contents of your notes. See [docs/PRIVACY.md](docs/PRIVACY.md).
 - **Export:** A plain folder with your workspace, PDFs and notes as Markdown, readable without Matter.
 
 Your data is in `~/Library/Application Support/dev.matter.desktop/`. Backups run once a day and the last seven are kept.
@@ -62,9 +68,10 @@ npm test && (cd apps/desktop/src-tauri && cargo test)
 | Path | What |
 |---|---|
 | `packages/protocol` | Graph and manifest contracts, validation, digests |
-| `packages/runtime` | Patches, previews, commits, rollback, the execution session and the generic block library |
+| `packages/runtime` | Patches, previews, commits, rollback, the execution session, components, the sandbox and the generic block library |
 | `apps/desktop/src` | The interface: blocks, Compose, History, Catalogue, Assistant |
-| `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, backups, the Anthropic client |
+| `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, the web, backups, the model provider |
+| `examples/components` | Components as folders, the ones the ready-made apps use |
 | `apps/desktop/src/templates` | App templates, as JSON. The shell never imports them; `main.tsx` passes them in |
 | `docs/` | ADRs, privacy, package format, pilot script |
 | `docs/data/` | Schema format, queries, limits, the v2→v3 upgrade, host data commands |
@@ -72,4 +79,4 @@ npm test && (cd apps/desktop/src-tauri && cargo test)
 
 Blocks run in an execution session that owns ordering, validation, limits and authority ([ADR 013](docs/adr/013-functional-runtime.md), [writing a block](docs/runtime/BLOCKS.md)).
 
-Three rules hold the design together: only you commit changes (the assistant and packages can only propose or render); packages and data models are data, never code ([ADR 004](docs/adr/README.md), [ADR 012](docs/adr/012-data-is-declared.md)); and the core never depends on an app or template ([ADR 011](docs/adr/011-platform-not-app.md)).
+Three rules hold the design together: only you commit changes (the assistant can only propose); code in a package can compute but never holds access ([ADR 015](docs/adr/015-blocks-and-clay.md)), and data models are data ([ADR 012](docs/adr/012-data-is-declared.md)); and the core never depends on an app or template ([ADR 011](docs/adr/011-platform-not-app.md)).

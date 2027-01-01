@@ -44,7 +44,7 @@ An item isn't done if it only works against a mock. Anything proved only that wa
 | Equality differs between TypeScript and SQLite | shared cases, then make both agree |
 | Making an app takes several separate writes | one host command, one transaction |
 | Schema errors crash Maker | caught and shown next to the field |
-| Native smoke steps never run | run what can be run here, list the rest |
+| Native smoke steps never run | run what can be run here, list the rest: [NATIVE.md](NATIVE.md) |
 
 ## Out of scope
 
@@ -52,4 +52,9 @@ Hosted marketplace, sync, accounts, payments, managed inference, autonomous evol
 
 ## What changed while building
 
-Filled in as it happens.
+- **The store is version 5.** It adds `component_state` and `component_drafts` and changes nothing that was there.
+- **Ready-made apps install their parts from the shelf.** Templates name packages; the ones that don't ship as built-ins come from `registry.json` and go through the same install as anyone's.
+- **A template can ask for one setting first** (`ask`), so the feed reader knows its site before access is asked for.
+- **There is no `document` view node.** The existing PDF viewer, used as a block, does that job.
+- **Equality was wrong in the host, not only different.** `json_extract` reads `true` as `1`, so a yes/no could equal a number. The host now checks the JSON type.
+- **The header and help text needed the real window.** The workshop's back button sat under the window controls, which no test could see.

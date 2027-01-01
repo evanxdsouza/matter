@@ -39,6 +39,20 @@ Start from a fresh profile, or carry on after step 6 with Planner and `assignmen
 18. **Conflict.** Open Planner's Data tab in a second app window, or edit Essay there between picking and saving in the table: the table's save is refused with a version conflict and the row reloads.
 19. **Panels.** In Compose, give the Form a title and make it foldable and start folded; save. It opens folded and unfolds on click. Narrow the window below 860 px: regions stack.
 
+## Phase 12: blocks, clay and apps without lists
+
+What has been seen so far is in [NATIVE.md](../phase12/NATIVE.md).
+
+20. **No list needed.** Make a Text bench. The native dialog says only that it wants to save text to a file. Allow. There's no Data tab. Paste CSV: the result and the rows follow.
+21. **Save.** Press Save the result… and choose a place. The file holds exactly the result. Press it again and cancel: it says "not saved".
+22. **Document workspace.** Make one and allow. Open a PDF: pages show, and its text appears beside it. Change the text and save a copy. Open a text file the same way. Go to All apps and back: the file has to be picked again.
+23. **Feed reader.** Give a feed address. The dialog names that site and nothing else. Allow: articles load. Pick one. Turn the network off and refresh: it says why it couldn't load. Make another and choose **Don't allow**: no app is made.
+24. **Make a block.** All apps → Make a block → Write code. Try it, keep the result as a test, save the version, press New app with it.
+25. **Extract.** In Compose, Shift-select two connected blocks → Make a component from these. Name it, save, and check the app does what it did. Restore the earlier version from History.
+26. **Carry it over.** Workshop → Export. Under a second throwaway profile, Catalogue → Open a package file: what's inside, its access and its test results show before Install. Use it in an app there.
+27. **Versions.** Start the next version, change it, save. In the app, pick the new version in Compose, save, then go back.
+28. **Assistant** (needs your own key). Ask for a block that counts vowels. It shows code, tests and access before Install. Decline: nothing is installed.
+
 ## Record the result
 
 Add to PHASES.md: the date, the build commit, macOS version, which steps passed, and anything that didn't.

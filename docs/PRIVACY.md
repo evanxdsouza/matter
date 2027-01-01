@@ -1,6 +1,6 @@
 # What leaves your Mac
 
-Short answer: nothing, unless you connect the assistant. Then only what's listed below goes to Anthropic.
+Short answer: nothing, unless you connect the assistant or allow an app to load a web address or use your model provider. Each is listed below.
 
 ## Stored locally
 
@@ -8,7 +8,7 @@ Everything lives in `~/Library/Application Support/dev.matter.desktop/` unless t
 
 | What | Where |
 |---|---|
-| Records (sources, notes, tasks), layouts, history, grants, installed packages | `matter.sqlite` |
+| Records (sources, notes, tasks), layouts, history, grants, installed packages, components you're working on, and what a block was allowed to remember | `matter.sqlite` |
 | Imported PDFs, named by their SHA-256 | `assets/` |
 | Backups: one a day automatically (the last seven are kept), plus any you make | `backups/` |
 | The name and email you signed up with. There's no online account; nothing sends them | the window's own storage (`~/Library/WebKit/dev.matter.desktop/`) |
@@ -20,16 +20,24 @@ Export (rail → Export) writes a plain folder you can read without Matter: `wor
 
 - What you type in the assistant panel.
 - The workspace **layout**: which blocks you have, how they're wired, and their settings (for example `collectionId: "sources"`).
-- The list of installed block packages.
+- The installed block packages. If it asks to look at one, that means the whole package, including the code of a component you wrote.
+- Components it proposes, and the results of their tests.
 - The results of the assistant's proposals, and whether you approved them.
 
 **Not sent:** the contents of your sources, notes, tasks or PDFs. The assistant's `read_workspace` tool returns the layout only, and a test checks that no record values are in it (`apps/desktop/src/agent.test.ts`). If you paste a note into the chat, that text is sent, like anything else you type.
+
+## Sent by an app you made, only after you allow it
+
+- **Web addresses.** A block that loads from the web asks first, naming the site. It can then make plain `https` GET requests to that site only: no cookies, no sign-in, nothing from your records added. Like any visit, the site sees your network address and the page asked for. Matter identifies itself as "Matter" and nothing more.
+- **Your model provider.** A block that uses the model asks first, and sends the text wired into it when you press its button. That text goes to Anthropic with your key. It can be anything you connected, so look at what's wired in.
+
+Files you pick stay on your Mac. A block gets a stand-in for the file, never its path, and the stand-in stops working when you close the app.
 
 Anthropic's API keeps requests under its own retention policy; Claude Opus 5.6 requires 30-day retention. Click Forget key in the assistant panel to remove the key from the Keychain.
 
 ## Enforced, not just promised
 
-- **The page can't reach the network.** The window's content security policy allows connections only to Matter's own host, so a bug in the interface or a crafted PDF can't send your data anywhere. Only the Rust host talks to the internet, and only to Anthropic. Test: `privacy::the_page_cannot_reach_the_network`.
+- **The page can't reach the network.** The window's content security policy allows connections only to Matter's own host, so a bug in the interface or a crafted PDF can't send your data anywhere. Only the Rust host talks to the internet: to Anthropic, and to addresses you allowed a block to load. It refuses addresses on your own machine or network, and redirects to a site you didn't allow. Test: `privacy::the_page_cannot_reach_the_network`.
 - **The window gets no plugin powers** (no file system, shell or HTTP access). Every read and write goes through Matter's own commands, which check the block's grants. Test: `privacy::the_window_gets_no_plugin_powers`.
-- **Packages can't contain code.** See `docs/packages/`.
+- **Code in a package is sealed off.** A component can contain JavaScript. It runs in an interpreter with no network, files, storage, page or Matter commands, and a component with code can't ask for any of those. See `docs/phase12/ARCHITECTURE.md` section 5, which also says what this doesn't promise.
 - **No telemetry, analytics or crash reporting.** Failures are printed to the terminal only, and contain no record contents.

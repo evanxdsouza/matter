@@ -1,5 +1,7 @@
 # Writing a trusted built-in block
 
+If it can be made from existing blocks or a pure function, make a [component](../packages/README.md) instead; it needs no change to Matter. Write a built-in only for a new kind of access or a view the component nodes can't draw.
+
 Blocks that ship inside Matter are a manifest (the contract) plus an implementation (the behaviour), and optionally a React view. The session runs the implementation; the view only draws. Architecture: [ADR 013](../adr/013-functional-runtime.md).
 
 ## 1. The manifest
@@ -28,7 +30,7 @@ Add it to `packages/runtime/src/library.json` (generic blocks) or `apps/desktop/
 
 ## 2. The implementation
 
-Register it under `builtin:<handler>`: generic blocks in `libraryImplementations` (`packages/runtime/src/library.ts`), kit blocks in `apps/desktop/src/runtime.ts`.
+Register it under `builtin:<handler>`: generic blocks in `libraryImplementations` (`packages/runtime/src/library.ts`, or `general.ts` for those that have nothing to do with lists), kit blocks in `apps/desktop/src/runtime.ts`.
 
 ```ts
 ["builtin:distinct", {
@@ -42,6 +44,7 @@ Register it under `builtin:<handler>`: generic blocks in `libraryImplementations
 
 - Prefer `compute`: it gets only ready inputs, and the session handles `unset`, `loading` and `failed` for you. List inputs that may stay unset in `optional`.
 - Reading your collection: `collectionSource("records")` loads it on start and after each committed change. For anything else, use `ctx.data` (your configured collection only) inside `ctx.task(key, work, done)` so stale replies and disposal are handled.
+- Files, the web, kept state and the model: `ctx.host(operation, args, signal)`, inside `ctx.task`. Declare the capability; the host checks it against its own copy of the graph. Examples: `packages/runtime/src/general.ts`. A new operation also needs a handler and a scope in `src-tauri/src/broker.rs` and a line in `describe`.
 - Actions: implement `perform(ctx, port, payload, meta, signal)` and return an `ActionResult`. Write only through `ctx.data`. Don't retry. Anything destructive should check `meta.source === "user"` and have its view ask first.
 - Views that let a person set an output list those ports in `viewOutputs` and call `session.dispatch`. Anything else a view wants to change is not its job.
 - Throwing fails your block with that message; the rest of the app keeps running. `ctx.log` codes and messages, never record contents.
@@ -54,8 +57,8 @@ A React component taking `BlockProps` (`instanceId`, `title`, `config`, `session
 
 Run it headless: `packages/runtime/test/kit.ts` gives you a graph builder and `start(world, graph)` over the in-memory host in `fake-host.ts`. Test the failure cases (missing field, wrong family, denied write), and switch your guard off once to see a test fail.
 
-# How declarative blocks will run on the same engine
+# How v1 declarative blocks run on the same engine
 
 A declarative entry (`{ "type": "declarative", "view": "table:title,date" }`) resolves to the implementation `declarative:<view kind>`, the same lookup as `builtin:<handler>`. Since Phase 11 `declarative:table` loads its collection in the session and publishes `records` when the manifest declares that output; its view draws what the session holds.
 
-When manifests can describe behaviour as data (Phase 11 onward), each declarative kind becomes one trusted, generic implementation configured by the manifest, exactly like the library blocks are configured by `config`. Nothing about scheduling, validation, invalidation, limits or authority changes, and a package still ships no code (ADR 004). Not implemented: any declarative kind other than `table`, and declarative outputs beyond `records`.
+`table` is the only v1 declarative view and no more are planned: a v2 component's `ui` does that job ([ADR 015](../adr/015-blocks-and-clay.md)).

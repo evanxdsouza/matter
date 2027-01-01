@@ -17,6 +17,7 @@ Follows section 33 of the blueprint. Each phase ends when its tests pass and the
 | 9.1 | Data hardening: host defaults, schema dependencies, scoped grants, families everywhere | **done; real Tauri window still not driven** | `cargo test` H–M in `src/hardening.rs`; each check, switched off, fails one of them |
 | 10 | Functional runtime: execution sessions, one contract registry, generic block library | **done; native smoke steps 1–6 and the planner flow passed, 7–11 not run** | `tests/acceptance.test.ts` and `src-tauri/src/phase10.rs`: a planner and a CRM from the same blocks; `packages/runtime/test/headless.test.ts` with no React or Tauri |
 | 11 | Interactive applications and runtime hardening | **built; native steps 12–16 passed, 17–19 not run** | `tests/interactive.test.ts` and `src-tauri/src/phase11.rs`: an assignment manager, a 3000-record money organizer, a CRM and an evolution, from the generic library only |
+| 12 | Blocks, clay and general-purpose components | **built; partly seen in the real window** | `tests/phase12.test.ts` and `src-tauri/src/phase12.rs`: three apps with no list, and a component carried into an unrelated app; [NATIVE.md](docs/phase12/NATIVE.md) |
 
 ## What Phase 1 delivers
 
@@ -320,3 +321,48 @@ Run on 2026-12-31 against the working tree that became the last Phase 11 commit:
 8. The assistant is still Anthropic only (BYOK); nothing else changed there.
 9. CI hasn't run on this branch.
 
+## What Phase 12 delivers
+
+Design: [docs/phase12/ARCHITECTURE.md](docs/phase12/ARCHITECTURE.md), [ADR 015](docs/adr/015-blocks-and-clay.md).
+
+- **Components** (`matter/v2`): made of blocks, or of a little code. Public inputs, outputs, events, actions and settings; exact dependencies; a declarative view; tests. Two of the same keep their own state.
+- **Code from packages** runs in QuickJS in WebAssembly in a worker that can be killed, and can't be given access to anything.
+- **One guarded door outside:** pick a file, save text, load one allowed site, remember a few values, use your model provider. The host checks each request against its own copy of the app.
+- **Workshop:** make a component, try it against pretend answers, keep tests, save versions, export, use it in a new app.
+- **Extraction** in Compose, and a version menu that goes both ways.
+- **Package files** carry a component with what it needs, and are shown and tested before they're installed.
+- **Apps without lists:** Document workspace, Feed reader, Text bench. The Data page appears only when an app keeps something.
+- **Assistant** can propose a component. It's validated and tested, then a person reads it and decides. Words show as they arrive. Matter's own request types sit between it and the provider.
+- **From Phase 11:** a save's answer stays with the record it was for; typing during a save survives; pressing twice saves once; equality means the same in both hosts; a new app is made in one transaction; Maker reports a bad schema instead of failing.
+
+### Phase 12 tests
+
+Run on 2027-01-01:
+
+| Command | Result |
+|---|---|
+| `npm run typecheck`, and the same for `apps/desktop` | clean |
+| `npx vitest run` | 33 files, 379 passed |
+| `npm run build --workspace apps/desktop` | built; no `eval` in the bundle |
+| `cd apps/desktop/src-tauri && cargo test` | 112 passed, 1 ignored (needs the internet; passed when run) |
+| `npm run build` in `site` | built |
+
+### Phase 12 limitations
+
+1. **Native check is partial.** See [NATIVE.md](docs/phase12/NATIVE.md) for what was and wasn't seen.
+2. **The assistant's component proposals have only met canned replies,** never the real model.
+3. **One provider** behind the inference interface, so the seam is only proven on one side.
+4. Code gets a second per call, 32 MB, and 1 MB in and out. It can read the clock, so a component can be less repeatable than its tests suggest.
+5. Files must be picked again after an app is closed.
+6. Pages that aren't UTF-8 lose their accents.
+7. Upgrading a component that has access inside asks for that access again.
+8. "Fits after" in Compose still suggests the first port that fits, which for text is often a list block.
+9. No marketplace, sync, accounts, payments, managed inference or self-changing apps. Out of scope on purpose.
+10. CI hasn't run on this branch.
+
+### Before Phase 13
+
+1. Finish steps 17–28 of the smoke test.
+2. Try component proposals with a real key, and a second provider.
+3. Write the host's side of the evolution proposal (ARCHITECTURE section 14): it must work out the access itself.
+4. Decide on a licence and what is open. Nothing has been chosen or split.
