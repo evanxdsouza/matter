@@ -665,7 +665,7 @@ blockquote { margin: 0; padding: 7px 10px; background: #fff4d4; border-radius: 6
 .bench { display: flex; flex-direction: column; height: 100vh; padding: 0 var(--gap) var(--gap); }
 .bench > .message { margin-bottom: var(--gap); }
 .bench-title { margin: 0 auto 0 0; font-size: 17px; }
-.bench .maker-back { margin-left: 0; }
+.bench .maker-back { flex: none; width: auto; margin-left: 70px; } /* clear of the window's own buttons */
 .bench-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); min-height: 0; }
 .bench-edit { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
 .bench-edit > .seg { align-self: start; }

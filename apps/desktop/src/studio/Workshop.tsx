@@ -254,7 +254,7 @@ const Code = ({ m, onChange }: { m: Manifest; onChange: (m: Manifest) => void })
         <span>JavaScript</span>
         <textarea className="code-area tall" spellCheck={false} value={entry.source} onChange={(e) => onChange({ ...m, entry: { ...entry, source: e.target.value } })} />
       </label>
-      <p className="muted small">It runs on its own, for at most a second at a time, with no way to reach files, the web, the clock or your data. To use one of those, put this inside a component next to a block that can.</p>
+      <p className="muted small">It runs on its own, for at most a second at a time, with no way to reach files, the web or your data. To use one of those, put this inside a component next to a block that can.</p>
       <Json label="What it remembers while open (JSON)" rows={3} value={m.state} onChange={(state) => onChange({ ...m, state: state as Manifest["state"] })} hint='Starting values, like {"way": ""}. Inputs on its Look can change these.' />
     </div>
   );

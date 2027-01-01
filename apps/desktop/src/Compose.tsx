@@ -421,7 +421,7 @@ export const Compose = ({ head, session, onSaved, inside }: Props) => {
   );
 };
 
-const CATEGORIES: [string, string][] = [["data", "Data"], ["transform", "Logic and transforms"], ["view", "Views and inputs"], ["action", "Actions"], ["component", "Components"]];
+const CATEGORIES: [string, string][] = [["component", "Components"], ["view", "Views and inputs"], ["transform", "Logic and transforms"], ["action", "Actions"], ["data", "Data"]];
 
 /** Blocks the preview couldn't read for: what saving would have to ask for first. */
 const PreviewAccess = ({ session }: { session: Session }) => {
