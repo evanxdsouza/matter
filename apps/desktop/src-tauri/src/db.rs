@@ -1193,6 +1193,17 @@ fn sql_value(v: &Value) -> Option<rusqlite::types::Value> {
     }
 }
 
+// The JSON types a value may equal. Without this, json_extract's 1 for true would equal the number 1,
+// and a list's JSON would equal the same text.
+fn same_type(v: &Value) -> &'static str {
+    match v {
+        Value::Bool(true) => "('true')",
+        Value::Bool(false) => "('false')",
+        Value::Number(_) => "('integer', 'real')",
+        _ => "('text')",
+    }
+}
+
 // Empty is null, missing, blank text or an empty list, as in packages/runtime/src/query.ts.
 fn empty_sql(path: &str) -> (&'static str, Vec<rusqlite::types::Value>) {
     let sql = "(json_extract(values_json, ?) IS NULL OR json_extract(values_json, ?) = '' OR (json_type(values_json, ?) = 'array' AND json_array_length(values_json, ?) = 0))";
@@ -1233,8 +1244,9 @@ pub fn query_records(conn: &Connection, owner: &str, collection: &str, q: &Query
             }
             ("empty", _) => return Err(bad("empty takes true or false".into())),
             ("contains", v) if kind == "array" => {
+                let types = same_type(v);
                 let v = sql_value(v).ok_or_else(|| bad("contains needs a text, number or true/false value".into()))?;
-                sql.push_str(" AND EXISTS (SELECT 1 FROM json_each(records.values_json, ?) WHERE value = ?)");
+                sql.push_str(&format!(" AND EXISTS (SELECT 1 FROM json_each(records.values_json, ?) WHERE type IN {types} AND value = ?)"));
                 args.extend([S::Text(path), v]);
             }
             ("contains", Value::String(s)) if kind == "string" => {
@@ -1246,14 +1258,16 @@ pub fn query_records(conn: &Connection, owner: &str, collection: &str, q: &Query
                 args.push(S::Text(path));
             }
             ("eq", v) => {
+                let types = same_type(v);
                 let v = sql_value(v).ok_or_else(|| bad("eq compares with one plain value".into()))?;
-                sql.push_str(&format!(" AND {x} = ?"));
-                args.extend([S::Text(path), v]);
+                sql.push_str(&format!(" AND json_type(values_json, ?) IN {types} AND {x} = ?"));
+                args.extend([S::Text(path.clone()), S::Text(path), v]);
             }
             ("ne", v) => {
+                let types = same_type(v);
                 let v = sql_value(v).ok_or_else(|| bad("ne compares with one plain value".into()))?;
-                sql.push_str(&format!(" AND ({x} IS NULL OR {x} != ?)"));
-                args.extend([S::Text(path.clone()), S::Text(path), v]);
+                sql.push_str(&format!(" AND ({x} IS NULL OR json_type(values_json, ?) NOT IN {types} OR {x} != ?)"));
+                args.extend([S::Text(path.clone()), S::Text(path.clone()), S::Text(path), v]);
             }
             // Numbers compare with numbers and text with text; anything else would lean on SQLite's
             // cross-type order, which the other host doesn't share.

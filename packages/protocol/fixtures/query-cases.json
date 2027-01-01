@@ -27,6 +27,13 @@
   "cases": [
     { "name": "everything, in creation order", "query": {}, "keys": ["k0", "k1", "k2", "k3", "k4", "k5", "k6"], "total": 7 },
     { "name": "eq on a yes/no field", "query": { "filter": [{ "field": "done", "op": "eq", "value": false }] }, "keys": ["k0", "k2", "k4", "k5"], "total": 4 },
+    { "name": "a number never equals a yes/no", "query": { "filter": [{ "field": "done", "op": "eq", "value": 1 }] }, "keys": [], "total": 0 },
+    { "name": "a yes/no never equals a number", "query": { "filter": [{ "field": "qty", "op": "eq", "value": true }] }, "keys": [], "total": 0 },
+    { "name": "ne across types keeps everything", "query": { "filter": [{ "field": "done", "op": "ne", "value": 0 }] }, "keys": ["k0", "k1", "k2", "k3", "k4", "k5", "k6"], "total": 7 },
+    { "name": "a list never equals its own text", "query": { "filter": [{ "field": "tags", "op": "eq", "value": "[\"x\"]" }] }, "keys": [], "total": 0 },
+    { "name": "a whole number equals the same number with a point", "query": { "filter": [{ "field": "amount", "op": "eq", "value": 10.0 }] }, "keys": ["k0", "k4"], "total": 2 },
+    { "name": "digits as text never equal a number", "query": { "filter": [{ "field": "qty", "op": "eq", "value": "3" }] }, "keys": [], "total": 0 },
+    { "name": "contains keeps types apart", "query": { "filter": [{ "field": "tags", "op": "contains", "value": 1 }] }, "keys": [], "total": 0 },
     { "name": "empty is null, missing or blank text", "query": { "filter": [{ "field": "name", "op": "empty", "value": true }] }, "keys": ["k2", "k4", "k6"], "total": 3 },
     { "name": "an empty list is empty", "query": { "filter": [{ "field": "tags", "op": "empty", "value": true }] }, "keys": ["k1", "k6"], "total": 2 },
     { "name": "not empty", "query": { "filter": [{ "field": "tags", "op": "empty", "value": false }] }, "keys": ["k0", "k2", "k3", "k4", "k5"], "total": 5 },
