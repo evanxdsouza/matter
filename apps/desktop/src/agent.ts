@@ -1,12 +1,9 @@
 // The assistant's loop. The host makes the model call; this side runs the three tools. None of
 // them saves or installs anything: what they propose waits for the person to approve or decline.
 import { effectiveContracts, packageRef, schemaCheck, validateGraph, validatePackage, type Diagnostic, type Manifest, type PackageIndex } from "@matter/protocol";
-import { parseProposalInput, type PatchOp, type Preview, type Proposal, type RevisionStore, type TestResult } from "@matter/runtime";
+import { afterFallback, parseProposalInput, type Block, type ListShape as CollectionShape, type ModelReply as Reply, type PatchOp, type Preview, type Proposal, type RevisionStore, type TestResult, type Turn } from "@matter/runtime";
 import { plain, prepareProposal } from "./draft";
 
-export type Block = { type: string; [key: string]: unknown };
-export type Turn = { role: "user" | "assistant"; content: Block[] };
-export type Reply = { content: Block[]; stop_reason: string | null };
 export type Pending = { proposal: Proposal; preview: Preview };
 /** A component the assistant wrote, as checked here. It is no more trusted than one from a file. */
 export type PendingComponent = { reason: string; manifest: Manifest; tests: TestResult[] };
@@ -16,14 +13,7 @@ export const MAX_STEPS = 8;
 
 const text = (t: string): Block => ({ type: "text", text: t });
 
-// Blocks before a fallback came from the model that refused; keep the fallback marker itself.
-const afterFallback = (content: Block[]) => {
-  const cut = content.map((b) => b.type).lastIndexOf("fallback");
-  return cut < 0 ? content : content.filter((b, i) => i >= cut || (b.type !== "thinking" && b.type !== "tool_use"));
-};
-
-/** A collection's name, schema and field names. Never its records. */
-export type CollectionShape = { id: string; schema: string; fields: string[] };
+export type { Block, CollectionShape, Reply, Turn };
 
 // `collections` is there only while the person has allowed the assistant to see collection structure.
 type Ctx = { store: RevisionStore; packages: PackageIndex; appId: string; onPending: (p: Pending) => void; onComponent?: (p: PendingComponent) => void; test?: (m: Manifest) => Promise<TestResult[]>; collections?: () => Promise<CollectionShape[]> };

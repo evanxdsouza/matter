@@ -4,6 +4,7 @@ import { describeGrant, runComponentTests, type Revision } from "@matter/runtime
 import { describeOp, runTurn, warnings, type CollectionShape, type Pending, type PendingComponent, type Turn } from "./agent";
 import { approve } from "./draft";
 import { assistant, dataHost, draftHost, errorText, revisionStore, schemaHost } from "./host";
+import { Connect, useModel } from "./Model";
 import { packages } from "./builtins";
 import { Icon } from "./icons";
 import { installMade } from "./install";
@@ -13,7 +14,7 @@ import { accessLines, draftFrom } from "./studio/draft";
 type Line = { who: "you" | "assistant" | "note"; text: string };
 
 export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved: (r: Revision) => void; onClose: () => void }) => {
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const model = useModel();
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,9 +27,6 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
   const history = useRef<Turn[]>([]);
   const log = useRef<HTMLOListElement>(null);
 
-  useEffect(() => {
-    assistant.status().then(setConnected, () => setConnected(false));
-  }, []);
   // Braces matter: newer engines return a Promise from scrollIntoView, which React would call as cleanup.
   useEffect(() => {
     log.current?.lastElementChild?.scrollIntoView({ block: "end" });
@@ -116,10 +114,10 @@ export const Assistant = ({ head, onSaved, onClose }: { head: Revision; onSaved:
         <h2>Assistant</h2>
         <button className="icon-button" onClick={onClose} aria-label="Close assistant"><Icon name="close" /></button>
       </div>
-      {connected === null ? (
-        <p className="muted pad">Checking…</p>
-      ) : !connected ? (
-        <Connect onDone={() => setConnected(true)} />
+      {!model.status ? (
+        <p className={model.error ? "error pad" : "muted pad"} role={model.error ? "alert" : undefined}>{model.error ?? "Checking…"}</p>
+      ) : !model.status.connected ? (
+        <div className="pad"><Connect status={model.status} onDone={model.set} /></div>
       ) : (
         <>
           <ol className="chat" ref={log}>
@@ -207,36 +205,7 @@ const ComponentReview = ({ p: { reason, manifest: m, tests }, busy, onDecide }: 
   );
 };
 
-const collectionShapes = async (appId: string): Promise<CollectionShape[]> => {
+export const collectionShapes = async (appId: string): Promise<CollectionShape[]> => {
   const [collections, schemas] = await Promise.all([dataHost(appId).collections(), schemaHost.list()]);
   return collections.map((c) => ({ id: c.id, schema: c.schema, fields: Object.keys(schemas.find((s) => s.ref === c.schema)?.doc.definition.properties ?? {}) }));
-};
-
-const Connect = ({ onDone }: { onDone: () => void }) => {
-  const [key, setKey] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <form
-      className="connect pad"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        try {
-          await assistant.connect(key);
-          setKey("");
-          onDone();
-        } catch (err) {
-          setError(errorText(err));
-        }
-      }}
-    >
-      <p>The assistant uses Claude. Add an Anthropic API key from your Claude Console account.</p>
-      <label>
-        API key
-        <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-      </label>
-      <p className="muted small">Kept in your macOS Keychain and sent only to Anthropic. The assistant sees your layout, never the records in your blocks.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      <button className="primary" disabled={!key.trim()}>Connect</button>
-    </form>
-  );
 };

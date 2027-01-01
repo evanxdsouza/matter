@@ -1,15 +1,13 @@
 // Draws a component: its own view if it has one, else the blocks inside it. A view is data made of
 // the node types below (protocol/src/component.ts). It can't carry markup or code, and text is
 // always text.
-import { useMemo, useState, type ComponentType } from "react";
+import { useContext, useMemo, useState, type ComponentType } from "react";
 import type { Manifest, UiNode } from "@matter/protocol";
 import { asText } from "@matter/runtime";
 import { blockFor } from "../AppView";
-import { packages } from "../builtins";
-import { scopedHost } from "../host";
 import { Trouble } from "./Generic";
 import { Items, TextBlock } from "./General";
-import { BlockBoundary, Panel, useBlock, type BlockProps } from "./shared";
+import { BlockBoundary, Ground, Panel, useBlock, type BlockProps } from "./shared";
 
 type Draw = BlockProps & { manifest: Manifest };
 
@@ -27,11 +25,12 @@ const read = ({ session, instanceId, config }: Draw, from: string): unknown => {
 };
 
 const Inner = ({ p, name }: { p: Draw; name: string }) => {
+  const { packages, hostFor } = useContext(Ground);
   const id = `${p.instanceId}/${name}`;
   const nested = p.session.components.get(id);
   const spec = p.manifest.entry.type === "composite" ? p.manifest.entry.graph.instances[name] : undefined;
   const manifest = nested?.manifest ?? (spec && packages.get(spec.package));
-  const host = useMemo(() => scopedHost(p.session.appId, id), [p.session.appId, id]);
+  const host = useMemo(() => hostFor(p.session.appId, id), [hostFor, p.session.appId, id]);
   const View = manifest && blockFor(manifest);
   if (!View || !p.session.has(id)) return <p className="error">{name} can't be shown here.</p>;
   return (

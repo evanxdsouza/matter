@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { Icon } from "./icons";
 
-export type Mode = "app" | "data" | "change" | "compose" | "history" | "catalogue";
+export type Mode = "app" | "data" | "change" | "compose" | "history" | "catalogue" | "evolve";
 type Now = { mode: Mode; revision: number };
 type Step = { id: string; title: string; text: string; done?: (now: Now, from: number) => boolean };
 

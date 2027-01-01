@@ -15,6 +15,7 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   previous: "M15 5l-7 7 7 7",
   next: "M9 5l7 7-7 7",
+  evolve: "M5 19c8 0 14-5 14-14-9 0-14 5-14 14zM5 19l7-7M4 9V4M1.5 6.5h5",
   check: "M5 12.5l4.5 4.5L19 7.5",
 };
 

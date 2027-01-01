@@ -1,7 +1,11 @@
-import { Component, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { Manifest } from "@matter/protocol";
+import { Component, createContext, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Manifest, PackageIndex } from "@matter/protocol";
 import type { PortState, Session } from "@matter/runtime";
-import { errorText, type ScopedHost, type StoredRecord } from "../host";
+import { packages } from "../builtins";
+import { errorText, scopedHost, type ScopedHost, type StoredRecord } from "../host";
+
+/** Where views find packages and their way to the host. A trial run swaps in its own of both. */
+export const Ground = createContext<{ packages: PackageIndex; hostFor: (appId: string, instanceId: string) => ScopedHost }>({ packages, hostFor: scopedHost });
 
 export type BlockProps = {
   instanceId: string;

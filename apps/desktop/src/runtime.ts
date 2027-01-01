@@ -6,7 +6,7 @@ import type { Dataset, Graph, RecordEnvelope, SchemaDefinition } from "@matter/p
 import { collectionSource, createSession, libraryImplementations, pooledSandbox, type BlockImplementation, type HostAdapter, type Query, type Session, type WorkerLike } from "@matter/runtime";
 import { packages, type FileRef } from "./builtins";
 import { extract } from "./documents";
-import type { CollectionInfo, RegisteredSchema, StoredRecord } from "./host";
+import { cancelling, type CollectionInfo, type RegisteredSchema, type StoredRecord } from "./host";
 
 // Notes 1.2.0: the host returns only the selected source's notes, newest first, so the `notes`
 // output means what the view shows.
@@ -50,14 +50,7 @@ const outside = (appId: string): NonNullable<HostAdapter["call"]> => async ({ in
     const file = args as FileRef; // the session checked it against matter.fileRef@1
     return extract(file, await invoke<ArrayBuffer>("asset_read", { appId, instanceId: instance, assetId: file.assetId }), signal);
   }
-  const requestId = crypto.randomUUID();
-  const cancel = () => void invoke("capability_cancel", { requestId }).catch(() => undefined); // it may have just finished
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    return await invoke("capability_request", { appId, instance, package: pkg, operation, args, requestId });
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
+  return cancelling(signal, (requestId) => invoke("capability_request", { appId, instance, package: pkg, operation, args, requestId }));
 };
 
 export const desktopHost = (appId: string, schemas: Map<string, SchemaDefinition>): HostAdapter => ({
@@ -73,7 +66,7 @@ export const desktopHost = (appId: string, schemas: Map<string, SchemaDefinition
   sandbox,
 });
 
-const loadSchemas = async (into: Map<string, SchemaDefinition>) => {
+export const loadSchemas = async (into: Map<string, SchemaDefinition>) => {
   const all = await invoke<RegisteredSchema[]>("schemas_list");
   into.clear();
   for (const s of all) into.set(s.ref, s.doc);

@@ -1,11 +1,10 @@
 // An app as a person sees it: its panels in their regions, each drawing its block from one
 // session. The workspace shows the saved revision this way; Compose shows a draft's preview.
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useContext, useEffect, useMemo, useState, type ComponentType } from "react";
 import { resolveBlock, type Session } from "@matter/runtime";
 import type { Graph, Manifest, Panel as PanelSpec } from "@matter/protocol";
-import { errorText, scopedHost } from "./host";
-import { packages } from "./builtins";
-import { BlockBoundary, Panel, useBlock, type BlockProps } from "./blocks/shared";
+import { errorText, type ScopedHost } from "./host";
+import { BlockBoundary, Ground, Panel, useBlock, type BlockProps } from "./blocks/shared";
 import { Sources } from "./blocks/Sources";
 import { PdfViewer } from "./blocks/PdfViewer";
 import { Notes } from "./blocks/Notes";
@@ -66,7 +65,8 @@ const ShownWhen = ({ session, when, children }: { session: Session; when: NonNul
   return s.status === "ready" && s.value === true ? <>{children}</> : null;
 };
 
-const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph; session: Session; host: ReturnType<typeof scopedHost> }) => {
+const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph; session: Session; host: ScopedHost }) => {
+  const { packages } = useContext(Ground);
   const id = panel.instance;
   const instance = graph.instances[id];
   const manifest = instance && packages.get(instance.package);
@@ -103,7 +103,8 @@ const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph;
 };
 
 export const AppView = ({ graph, session }: { graph: Graph; session: Session }) => {
-  const hosts = useMemo(() => new Map(Object.keys(graph.instances).map((id) => [id, scopedHost(graph.appId, id)] as const)), [graph]);
+  const { hostFor } = useContext(Ground);
+  const hosts = useMemo(() => new Map(Object.keys(graph.instances).map((id) => [id, hostFor(graph.appId, id)] as const)), [graph, hostFor]);
   const used = new Set(graph.layout.panels.map((p) => p.region));
   return (
     <div className="workspace" style={gridFor(used, graph.layout.sizes)}>

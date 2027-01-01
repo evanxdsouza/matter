@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import type { Revision } from "@matter/runtime";
+import { troubles, type Revision, type Trouble } from "@matter/runtime";
 import { appLibrary, createBackup, dataHost, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
 import { openApp, startApp, type AppSummary, type Template } from "./apps";
 import { Library } from "./Library";
@@ -11,6 +11,7 @@ import { usesData } from "./apps";
 import { Workshop } from "./studio/Workshop";
 import { Change } from "./Change";
 import { Compose } from "./Compose";
+import { Evolve, EvolveTab, type Running } from "./Evolve";
 import { History } from "./History";
 import { DataManager } from "./data/DataManager";
 import { Assistant } from "./Assistant";
@@ -152,6 +153,23 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
   const [helping, setHelping] = useState(way === "describe");
   // Data is for apps that keep some: one whose blocks use lists, or that has a list already.
   const [lists, setLists] = useState(0);
+  // Held here, so a change keeps being worked on while the person goes back to using the app.
+  const [running, setRunning] = useState<Running | null>(null);
+  const at = useRef(running);
+  at.current = running;
+  useEffect(() => () => at.current?.evolution.cancel(), []);
+  useEffect(() => at.current?.evolution.moved(revision.id), [revision.id]);
+  // Parts that are failing, by code, looked at only in this app and only here. It starts nothing.
+  const [trouble, setTrouble] = useState<Trouble[]>([]);
+  useEffect(() => {
+    setTrouble([]);
+    if (!session) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = session.watch("*", () => {
+      timer ??= setTimeout(() => ((timer = undefined), setTrouble(troubles(session.diagnostics()))), 1000);
+    });
+    return () => (stop(), clearTimeout(timer));
+  }, [session]);
   useEffect(() => {
     let gone = false;
     dataHost(graph.appId).collections().then((c) => !gone && setLists(c.length), (e) => !gone && setStatus({ text: errorText(e), failed: true }));
@@ -197,6 +215,13 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
     setMode("app");
     setStatus({ text: "Saved. The version before is in History." });
   };
+  const evolved = (r: Revision) => {
+    setRunning(null);
+    onChanged(r);
+    // Someone who went off to do something else meanwhile stays where they are.
+    setMode((m) => (m === "evolve" ? "app" : m));
+    setStatus({ text: "Saved. If it isn't what you wanted, undo it in History." });
+  };
 
   const tab = (m: Mode, label: string, icon: ComponentProps<typeof Icon>["name"]) => (
     <button className="tab" data-mode={m} aria-current={mode === m || (m === "change" && mode === "compose") ? "page" : undefined} onClick={() => setMode(m)}><Icon name={icon} />{label}</button>
@@ -216,6 +241,7 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
         <div className="tabs">
           {tab("app", "Workspace", "workspace")}
           {(lists > 0 || mode === "data" || usesData(graph, packages)) && tab("data", "Data", "data")}
+          <EvolveTab running={running} current={mode === "evolve"} onOpen={() => setMode("evolve")} />
           {tab("change", "Change", "compose")}
           {tab("history", "History", "history")}
           {tab("catalogue", "Catalogue", "catalogue")}
@@ -239,6 +265,8 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
         <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus({ text: "Saved." }); }} onShow={(id) => { setList(id); setMode("change"); }} />
       ) : mode === "change" ? (
         <Change head={revision} list={list} onSaved={saved} onAdvanced={() => setMode("compose")} onData={() => setMode("data")} />
+      ) : mode === "evolve" ? (
+        <Evolve name={name} head={revision} running={running} trouble={trouble} onRunning={setRunning} onSaved={evolved} />
       ) : mode === "compose" ? (
         <Compose head={revision} session={session} onSaved={saved} />
       ) : mode === "catalogue" ? (
