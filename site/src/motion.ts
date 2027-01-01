@@ -134,7 +134,8 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
         return t;
       };
 
-      // The app plays only while its picture stands still, and its window closes the moment the page moves on.
+      // The app's window stays up from the hero to the last section, and the bricks are rebuilt around it. It takes up
+      // the next section as soon as the page is nearer to it: waiting for a stop leaves a hole while the page glides.
       const app = () => win.querySelector("iframe")!.contentWindow?.matterLive as Live | undefined;
       const leftToRight = (pick: (p: Pose) => boolean) =>
         POSES.map((poses) => bricks.filter((_, id) => pick(poses[id])).sort((p, q) => poses[+p.dataset.brick!].x - poses[+q.dataset.brick!].x));
@@ -148,12 +149,10 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
       const still = { "--s": 1, "--dy": 0 };
       const cue = (t: number) => {
         const i = Math.round(t / SEG);
-        const settled = Math.abs(t - i * SEG) < 0.001 && tl.time() === t && !entrance;
-        const next = settled && i > 0 && i < LOOKS.length - 1 ? i : -1;
+        const next = !entrance && i > 0 && i < LOOKS.length - 1 ? i : -1;
         app()?.setPlaying(wanted.current);
         if (next === live) return;
         if (live >= 0) {
-          delete win.dataset.open;
           app()?.stop();
           for (const hop of hops) hop.kill(); // also the ones still waiting their turn
           hops = [];
@@ -161,8 +160,10 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
         }
         live = app() ? next : -1;
         if (live >= 0) app()!.play(FORMATIONS[live].id);
+        else delete win.dataset.open;
       };
-      sync.current = () => cue(tl.time());
+      let heading = 0;
+      sync.current = () => cue(heading);
 
       // Each run starts with the top bricks off, and the app earns them back.
       const open = (e: Event) => {
@@ -185,10 +186,10 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
         if (entrance && window.scrollY <= 10) return;
         entrance?.progress(1, true);
         entrance = undefined;
-        const t = timeAt(window.scrollY);
-        if (instant || reduce) tl.time(t);
-        else gsap.to(tl, { time: t, duration, ease: "power2.out", overwrite: true, onComplete: () => sync.current() });
-        cue(t);
+        heading = timeAt(window.scrollY);
+        if (instant || reduce) tl.time(heading);
+        else gsap.to(tl, { time: heading, duration, ease: "power2.out", overwrite: true });
+        sync.current();
       };
       measure();
       follow(true);
