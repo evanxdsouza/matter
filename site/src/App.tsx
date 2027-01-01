@@ -8,12 +8,12 @@ type Scene = {
   title: string;
   body: ReactNode;
   // which side of the screen the text takes; the board takes the other (see LOOKS)
-  align: "left" | "right" | "bottom";
+  align: "left" | "right";
   chips?: [string, Color][];
   figure?: [string, string];
 };
 
-// One scene per board picture, in FORMATIONS order after the hero.
+// One scene per board picture, in FORMATIONS order after the logo and the hero.
 const SCENES: Scene[] = [
   {
     id: "make",
@@ -66,7 +66,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "compose",
-    align: "bottom",
+    align: "left",
     title: "Wiring blocks in Compose",
     body: (
       <>
@@ -83,7 +83,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "assistant",
-    align: "left",
+    align: "right",
     title: "An assistant that can only propose",
     body: (
       <>
@@ -97,7 +97,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "history",
-    align: "right",
+    align: "left",
     figure: ["7", "daily backups kept on disk"],
     title: "History and daily backups",
     body: (
@@ -112,7 +112,7 @@ const SCENES: Scene[] = [
   },
   {
     id: "local",
-    align: "bottom",
+    align: "right",
     chips: [["No telemetry", "G"], ["No analytics", "B"], ["No crash reporting", "R"]],
     title: "Your data stays on your Mac",
     body: (
@@ -204,7 +204,9 @@ function Hero() {
             See how it works
           </a>
         </div>
-        <p className="mt-6 text-sm text-muted">Beta for macOS 12 or later on Apple Silicon.</p>
+        <p className="mt-6 text-sm text-muted">
+          Beta for macOS 12 or later on Apple Silicon. The window here is the real app, running on sample data.
+        </p>
       </div>
     </section>
   );
@@ -232,29 +234,19 @@ function SceneText({ scene }: { scene: Scene }) {
 
   return (
     <section id={scene.id} data-scene data-align={scene.align} aria-labelledby={`${scene.id}-title`} className="scene">
-      {scene.align === "bottom" ? (
-        <div className="tile grid w-full gap-x-12 gap-y-5 px-6 py-7 md:w-[min(64rem,90vw)] md:grid-cols-[0.8fr_1.2fr] md:px-10 md:py-9">
-          <div>
-            {title}
-            {scene.chips && <Chips chips={scene.chips} />}
-          </div>
-          {body}
-        </div>
-      ) : (
-        <div className={sideTile}>
-          {scene.figure && (
-            <p className="mb-5 flex items-end gap-3">
-              <span className="text-[5rem] leading-[0.8] font-[800] tracking-[-0.05em] text-blue tabular-nums">
-                {scene.figure[0]}
-              </span>
-              <span className="max-w-[9rem] pb-1 text-sm leading-snug font-semibold text-muted">{scene.figure[1]}</span>
-            </p>
-          )}
-          {title}
-          <div className="mt-5">{body}</div>
-          {scene.chips && <Chips chips={scene.chips} />}
-        </div>
-      )}
+      <div className={sideTile}>
+        {scene.figure && (
+          <p className="mb-5 flex items-end gap-3">
+            <span className="text-[5rem] leading-[0.8] font-[800] tracking-[-0.05em] text-blue tabular-nums">
+              {scene.figure[0]}
+            </span>
+            <span className="max-w-[9rem] pb-1 text-sm leading-snug font-semibold text-muted">{scene.figure[1]}</span>
+          </p>
+        )}
+        {title}
+        <div className="mt-5">{body}</div>
+        {scene.chips && <Chips chips={scene.chips} />}
+      </div>
     </section>
   );
 }
@@ -292,7 +284,7 @@ function Waitlist() {
   };
 
   return (
-    <section id="waitlist" data-scene data-align="right" aria-labelledby="waitlist-title" className="scene">
+    <section id="waitlist" data-scene data-align="left" aria-labelledby="waitlist-title" className="scene">
       <div className={sideTile}>
       <h2 id="waitlist-title" className={h2}>
         Join the waitlist

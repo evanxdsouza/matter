@@ -53,7 +53,7 @@
 }
 @media (max-width: 47.99rem) {
   :root {
-    --band: calc(5.75rem + 58vw); /* the fixed strip that holds the board on a phone */
+    --band: calc(6.5rem + 62vw); /* the fixed strip that holds the board on a phone */
   }
 }
 
@@ -69,19 +69,18 @@
   pointer-events: none;
 }
 
-/* The board: a 20 x 11 stud grid. It slides between the left, the right and the top of the screen. */
+/* The board: a 20 x 11 stud grid. It slides between the left and the right of the screen. */
 .board {
   --side: 1;
-  --lift: 0;
   --pad: clamp(1.25rem, 3vw, 3rem);
-  --bw: calc(min(52vw, 60rem) * (1 - 0.22 * var(--lift))); /* smaller when it sits above the text */
+  --bw: min(54vw, 66rem, 125svh);
   --bh: calc(var(--bw) * 13.2 / 20);
   container-type: inline-size;
   position: absolute;
   width: var(--bw);
   aspect-ratio: 20 / 13.2;
   left: calc(var(--pad) + var(--side) * (100vw - var(--bw) - 2 * var(--pad)));
-  top: calc((100svh - var(--bh)) / 2 * (1 - var(--lift)) + 5.5rem * var(--lift));
+  top: calc((100svh - var(--bh)) / 2 + 2rem);
 }
 @media (max-width: 47.99rem) {
   .stage-layer {
@@ -91,9 +90,9 @@
     box-shadow: 0 1px 0 rgb(20 30 60 / 0.08);
   }
   .board {
-    --bw: 88vw;
-    left: 6vw;
-    top: 4.75rem;
+    --bw: 92vw;
+    left: 4vw;
+    top: 6rem;
   }
 }
 .stage-grid {
@@ -103,19 +102,45 @@
   inset: 0;
 }
 
-/* The picture's words sit over its bricks, and the demo's cast over both until a brick lands. */
-.picture-layer {
+/* The app's window: 17.5 studs by 9 rows, inside the bricks. WINDOW in formations.ts has the rows. */
+.app-window {
   position: absolute;
-  inset: 0;
-  z-index: 30;
+  z-index: 25;
+  left: calc(var(--u) * 1.25);
+  top: var(--h);
+  width: calc(var(--u) * 17.5);
+  height: calc(var(--h) * 9);
+  overflow: hidden;
+  border-radius: calc(var(--u) * 0.35);
+  background: #e6edf7;
+  box-shadow:
+    0 0 0 1px rgb(20 30 60 / 0.12),
+    0 calc(var(--u) * 0.7) calc(var(--u) * 1.6) calc(var(--u) * -0.5) rgb(20 30 60 / 0.4);
+  opacity: 0;
+  scale: 0.94;
+  transition-property: opacity, scale;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out-soft);
+}
+.app-window[data-open] {
+  opacity: 1;
+  scale: 1;
+  transition-duration: 420ms;
+}
+/* The size live/hand.ts works in; its camera scales it to the window. */
+.app-window iframe {
+  width: 960px;
+  height: 592px;
+  border: 0;
+  transform-origin: 0 0;
+  transition: transform 800ms cubic-bezier(0.45, 0, 0.2, 1);
 }
 
-/* --x, --y and --r belong to the scroll; --dy, --r2 and --s are the demo's. */
+/* --x, --y and --r belong to the scroll; --dy and --s to what's happening in the app. */
 .brick {
   --x: 0;
   --y: 0;
   --dy: 0;
-  --r2: 0;
   --s: 1;
   position: absolute;
   left: 0;
@@ -123,7 +148,7 @@
   width: calc(var(--len) * var(--u));
   height: var(--h);
   translate: calc(var(--x) * var(--u)) calc((var(--y) + var(--dy)) * var(--h));
-  rotate: calc((var(--r, 0) + var(--r2)) * 1deg);
+  rotate: calc(var(--r, 0) * 1deg);
   scale: var(--s);
   background: var(--c);
   border-radius: calc(var(--u) * 0.08);
@@ -155,55 +180,6 @@
   --h: calc(var(--u) * 1.2);
   translate: calc(var(--ax, 50) * 1vw) calc(var(--ay, 50) * 1svh);
   rotate: calc(var(--ar, 0) * 1deg);
-}
-
-.stage-label {
-  --r2: 0;
-  --clip: 0;
-  position: absolute;
-  left: 0;
-  top: 0;
-  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
-  height: var(--h);
-  display: flex;
-  align-items: center;
-  font-size: max(11px, calc(var(--u) * 0.46));
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--color-muted);
-  rotate: calc(var(--r2) * 1deg);
-}
-.stage-label[data-on] {
-  padding-inline: calc(var(--u) * 0.35);
-  color: var(--color-ink);
-}
-.actor {
-  z-index: 40;
-  opacity: 0;
-}
-.actor.stage-label {
-  z-index: 41;
-  clip-path: inset(-1rem calc(var(--clip) * 1%) -1rem -1rem);
-}
-.pointer {
-  --s: 1;
-  z-index: 42;
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: calc(var(--u) * 1.05);
-  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--h));
-  scale: var(--s);
-  transform-origin: 10% 10%;
-}
-.stage-label[data-chip] {
-  height: calc(var(--h) * 0.9);
-  padding-inline: calc(var(--u) * 0.45);
-  border-radius: calc(var(--u) * 0.15);
-  background: #fff;
-  color: var(--color-ink);
-  box-shadow: 0 2px 8px -2px rgb(20 30 60 / 0.18);
 }
 
 /* A tile: a smooth brick with no studs. Text sits on these. */
@@ -336,9 +312,5 @@
   }
   .scene[data-align="right"] {
     justify-content: flex-end;
-  }
-  .scene[data-align="bottom"] {
-    align-items: flex-end;
-    justify-content: center;
   }
 }

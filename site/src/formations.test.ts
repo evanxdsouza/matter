@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { onWire } from "./demos";
-import { BRICKS, COLS, FORMATIONS, LOOKS, POSES, parseRows } from "./formations";
+import { COLS, FORMATIONS, isStorey, LOOKS, POSES, parseRows, WINDOW } from "./formations";
 
 describe("stage formations", () => {
   it("never puts two bricks on the same stud", () => {
@@ -33,10 +32,16 @@ describe("stage formations", () => {
     expect(LOOKS).toHaveLength(FORMATIONS.length);
   });
 
-  it("starts and ends a demo record on the blocks its wire joins", () => {
-    for (const w of FORMATIONS.flatMap((f) => f.wires ?? [])) {
-      expect(onWire(w, 0)).toEqual(w.from);
-      expect(onWire(w, 1)).toEqual(w.to);
+  it("keeps the app's window clear of bricks, apart from the walls behind its edges", () => {
+    for (const f of FORMATIONS.slice(1, -1))
+      for (const p of parseRows(f.rows))
+        if (p.y >= WINDOW.top && p.y <= WINDOW.bottom) expect(p.x === 0 || p.x + p.len === COLS, `${f.id} row ${p.y}`).toBe(true);
+  });
+
+  it("gives every section with the app bricks to land", () => {
+    for (const [i, f] of FORMATIONS.entries()) {
+      if (i === 0 || i === FORMATIONS.length - 1) continue;
+      expect(POSES[i].filter(isStorey).length).toBeGreaterThan(1);
     }
   });
 

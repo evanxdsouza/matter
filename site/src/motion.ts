@@ -3,8 +3,8 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SplitText } from "gsap/SplitText";
 import { useGSAP } from "@gsap/react";
 import { useEffect, useRef, type RefObject } from "react";
-import { buildDemo } from "./demos";
-import { COLS, LOOKS, POSES, ROWS, type Pose } from "./formations";
+import { COLS, FORMATIONS, isStorey, LOOKS, POSES, ROWS, type Pose } from "./formations";
+import type { Live } from "./live/main";
 import { brickVars } from "./Stage";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger, SplitText);
@@ -12,9 +12,8 @@ gsap.registerPlugin(useGSAP, ScrollTrigger, SplitText);
 const HOP = 0.5; // each half of a brick's flight, in timeline seconds
 const SCATTER = 0.35; // how far apart bricks leave
 const SEG = SCATTER + 2 * HOP; // one scene change
-const LABEL_FADE = 0.2;
-const REWIND = 0.35; // seconds a demo gets to put its bricks back when the page moves on
 const CATCH_UP = 0.9; // seconds the picture takes to catch up with the scroll
+const UNFOLD = 1.5; // seconds the logo takes to become the first window's frame
 
 // Seeded so the bricks take the same flight on every visit and every resize.
 function seeded(seed: number) {
@@ -88,27 +87,26 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
   useGSAP(
     () => {
       const bricks = gsap.utils.toArray<HTMLElement>("[data-brick]");
-      const layers = gsap.utils.toArray<HTMLElement>("[data-layer]");
       const scenes = gsap.utils.toArray<HTMLElement>("[data-scene]");
       const loose = gsap.utils.toArray<HTMLElement>("[data-loose]");
       const board = root.current!.querySelector<HTMLElement>("[data-board]")!;
+      const win = root.current!.querySelector<HTMLElement>("[data-app]")!;
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       const rand = seeded(7);
       const homes = loose.map(() => looseSpot(rand));
       const spots = LOOKS.map(() => homes.map((h) => drift(h, rand)));
       gsap.set(root.current, { "--scene": LOOKS[0].bg });
-      gsap.set(board, { "--side": LOOKS[0].side, "--lift": LOOKS[0].lift });
+      gsap.set(board, { "--side": LOOKS[0].side });
       loose.forEach((el, j) => gsap.set(el, spots[0][j]));
 
       const tl = gsap.timeline({ paused: true, defaults: { immediateRender: false } });
-      for (let i = 1; i < scenes.length; i++) {
+      // Picture 0 is the logo and has no section: the hero starts from it, so section i shows picture i + 1.
+      for (let i = 1; i < LOOKS.length; i++) {
         const at = (i - 1) * SEG;
         const [a, b] = [LOOKS[i - 1], LOOKS[i]];
-        tl.fromTo(layers[i - 1], { opacity: 1 }, { opacity: 0, duration: LABEL_FADE }, at);
         rebuild(tl, bricks, POSES[i - 1], POSES[i], at, rand);
-        tl.fromTo(layers[i], { opacity: 0 }, { opacity: 1, duration: LABEL_FADE }, at + SEG - LABEL_FADE);
-        tl.fromTo(board, { "--side": a.side, "--lift": a.lift }, { "--side": b.side, "--lift": b.lift, duration: SEG, ease: "power2.inOut" }, at);
+        tl.fromTo(board, { "--side": a.side }, { "--side": b.side, duration: SEG, ease: "power2.inOut" }, at);
         tl.fromTo(root.current, { "--scene": a.bg }, { "--scene": b.bg, duration: SEG, ease: "none" }, at);
         loose.forEach((el, j) =>
           tl.fromTo(el, spots[i - 1][j], { ...spots[i][j], duration: SEG * 0.85, ease: "power2.inOut" }, at + rand() * SEG * 0.15),
@@ -124,43 +122,72 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
         });
       };
       const timeAt = (y: number) => {
-        let t = 0;
+        let t = SEG;
         for (const [i, [start, end]] of spans.entries()) {
           if (reduce) {
-            if (y >= (start + end) / 2) t = (i + 1) * SEG;
+            if (y >= (start + end) / 2) t = (i + 2) * SEG;
             continue;
           }
-          if (y >= end) t = (i + 1) * SEG;
-          else if (y > start) t = (i + (y - start) / (end - start)) * SEG;
+          if (y >= end) t = (i + 2) * SEG;
+          else if (y > start) t = (i + 1 + (y - start) / (end - start)) * SEG;
         }
         return t;
       };
 
-      const demos = LOOKS.map((_, i) => buildDemo(gsap.timeline({ id: `demo-${i}`, paused: true, repeat: -1 }), i, board));
-      const casts = gsap.utils.toArray<HTMLElement>("[data-demo]");
+      // The app plays only while its picture stands still, and its window closes the moment the page moves on.
+      const app = () => win.querySelector("iframe")!.contentWindow?.matterLive as Live | undefined;
+      const leftToRight = (pick: (p: Pose) => boolean) =>
+        POSES.map((poses) => bricks.filter((_, id) => pick(poses[id])).sort((p, q) => poses[+p.dataset.brick!].x - poses[+q.dataset.brick!].x));
+      const course = leftToRight((p) => p.y === 0);
+      const storeys = leftToRight(isStorey);
       let live = -1;
+      let landed = 0;
+      let hops: gsap.core.Tween[] = [];
+      // Set while the logo is being built on a fresh load: nothing else may move the bricks.
       let entrance: gsap.core.Tween | undefined;
-      // A demo runs only while its picture stands still, and rewinds the moment the page moves on.
+      const still = { "--s": 1, "--dy": 0 };
       const cue = (t: number) => {
         const i = Math.round(t / SEG);
-        const next = Math.abs(t - i * SEG) < 0.001 ? i : -1;
-        if (next !== live && live >= 0) {
-          casts[live].hidden = true; // only the picture's own bricks are seen going back
-          gsap.to(demos[live].pause(), { time: 0, duration: REWIND, ease: "none", overwrite: true });
+        const settled = Math.abs(t - i * SEG) < 0.001 && tl.time() === t && !entrance;
+        const next = settled && i > 0 && i < LOOKS.length - 1 ? i : -1;
+        app()?.setPlaying(wanted.current);
+        if (next === live) return;
+        if (live >= 0) {
+          delete win.dataset.open;
+          app()?.stop();
+          for (const hop of hops) hop.kill(); // also the ones still waiting their turn
+          hops = [];
+          gsap.to([...storeys[live], ...course[live]], { ...still, duration: 0.2 });
         }
-        live = next;
-        if (live < 0 || tl.time() !== t || entrance?.isActive()) return;
-        gsap.killTweensOf(demos[live]);
-        casts[live].hidden = false;
-        demos[live].paused(!wanted.current);
+        live = app() ? next : -1;
+        if (live >= 0) app()!.play(FORMATIONS[live].id);
       };
       sync.current = () => cue(tl.time());
 
-      const follow = (instant: boolean) => {
+      // Each run starts with the top bricks off, and the app earns them back.
+      const open = (e: Event) => {
+        if (live < 0 || (e as CustomEvent<string>).detail !== FORMATIONS[live].id) return;
+        win.dataset.open = "";
+        landed = 0;
+        if (!reduce) hops = [gsap.to(storeys[live], { "--s": 0, "--dy": -1.2, duration: 0.3, ease: "power2.in", stagger: 0.05 })];
+      };
+      const beat = () => {
+        if (live < 0 || reduce) return;
+        const brick = storeys[live][landed++];
+        if (brick) hops.push(gsap.fromTo(brick, { "--s": 1, "--dy": -3 }, { "--dy": 0, duration: 0.55, ease: "bounce.out" }));
+        hops.push(gsap.to(course[live], { keyframes: { "--dy": [0, -0.28, 0] }, duration: 0.4, ease: "power1.inOut", stagger: 0.05, delay: brick ? 0.18 : 0 }));
+      };
+      const awake = () => sync.current();
+      const events = { "matter:ready": open, "matter:beat": beat, "matter:awake": awake };
+      for (const [name, heard] of Object.entries(events)) window.addEventListener(name, heard);
+
+      const follow = (instant: boolean, duration = CATCH_UP) => {
+        if (entrance && window.scrollY <= 10) return;
+        entrance?.progress(1, true);
+        entrance = undefined;
         const t = timeAt(window.scrollY);
-        if (t > 0) entrance?.progress(1);
         if (instant || reduce) tl.time(t);
-        else gsap.to(tl, { time: t, duration: CATCH_UP, ease: "power2.out", overwrite: true, onComplete: () => sync.current() });
+        else gsap.to(tl, { time: t, duration, ease: "power2.out", overwrite: true, onComplete: () => sync.current() });
         cue(t);
       };
       measure();
@@ -175,9 +202,13 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
         },
       });
 
-      if (reduce || window.scrollY > 10) return;
+      const quiet = () => {
+        for (const [name, heard] of Object.entries(events)) window.removeEventListener(name, heard);
+      };
+      if (reduce || window.scrollY > 10) return quiet;
 
-      // On a fresh load at the top, the logo is built from the bottom row up.
+      // On a fresh load at the top, the logo is built from the bottom row up, then comes apart into the app's frame.
+      tl.time(0);
       const logo = bricks
         .filter((_, id) => !POSES[0][id].hidden)
         .sort((p, q) => POSES[0][+q.dataset.brick!].y - POSES[0][+p.dataset.brick!].y);
@@ -192,7 +223,12 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
           ease: "power3.out",
           stagger: 0.035,
           delay: 0.15,
-          onComplete: () => sync.current(),
+          onComplete: () =>
+            void gsap.delayedCall(0.6, () => {
+              if (!entrance) return; // scrolled past it already
+              entrance = undefined;
+              follow(false, UNFOLD);
+            }),
         },
       );
       gsap.from(loose, { opacity: 0, duration: 0.5, ease: "power2.out", stagger: 0.03, delay: 0.5 });
@@ -210,6 +246,7 @@ export function useStoryMotion(root: RefObject<HTMLElement | null>, playing: boo
         });
         ScrollTrigger.refresh();
       });
+      return quiet;
     },
     { scope: root },
   );

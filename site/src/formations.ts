@@ -1,6 +1,5 @@
 // Every picture on the stage is drawn with one shared box of bricks.
-// A row reads left to right: "R4" is a red brick four studs long, "_2" skips two studs,
-// and a trailing "~" marks a proposed (ghost) brick.
+// A row reads left to right: "R4" is a red brick four studs long, and "_2" skips two studs.
 
 export const COLS = 20;
 export const ROWS = 11;
@@ -16,16 +15,13 @@ export const COLORS = {
 } as const;
 export type Color = keyof typeof COLORS;
 
-export type Placement = { x: number; y: number; len: number; color: Color; ghost: boolean };
-// `on` is a label printed on a brick rather than beside it
-export type Label = { x: number; y: number; text: string; chip?: boolean; on?: boolean };
-export type Wire = { from: [number, number]; to: [number, number]; refused?: boolean };
-export type Formation = { id: string; rows: Record<number, string>; labels?: Label[]; wires?: Wire[] };
+export type Placement = { x: number; y: number; len: number; color: Color };
+export type Formation = { id: string; rows: Record<number, string> };
 
 export type Brick = { id: number; len: number; color: Color };
-export type Pose = { x: number; y: number; ghost: boolean; hidden: boolean };
+export type Pose = { x: number; y: number; hidden: boolean };
 
-const TOKEN = /^([A-Z_])(\d+(?:\.\d+)?)(~?)$/;
+const TOKEN = /^([A-Z_])(\d+(?:\.\d+)?)$/;
 
 export function parseRows(rows: Record<number, string>): Placement[] {
   const out: Placement[] = [];
@@ -37,7 +33,7 @@ export function parseRows(rows: Record<number, string>): Placement[] {
       const len = Number(m[2]);
       if (m[1] !== "_") {
         if (!(m[1] in COLORS)) throw new Error(`unknown colour "${m[1]}" in row ${y}`);
-        out.push({ x, y: Number(y), len, color: m[1] as Color, ghost: m[3] === "~" });
+        out.push({ x, y: Number(y), len, color: m[1] as Color });
       }
       x += len;
     }
@@ -74,7 +70,7 @@ export function buildInventory(formations: Formation[]): Brick[] {
  * logo visibly turns into the next scene. Bricks a picture doesn't need drop into the box.
  */
 export function assignPoses(formations: Formation[], bricks: Brick[]): Pose[][] {
-  let prev: Pose[] = bricks.map((b, i) => ({ x: (i * 3) % COLS, y: BOX_Y, ghost: false, hidden: true }));
+  let prev: Pose[] = bricks.map((b, i) => ({ x: (i * 3) % COLS, y: BOX_Y, hidden: true }));
   return formations.map((f) => {
     const next: (Pose | undefined)[] = new Array(bricks.length);
     for (const p of parseRows(f.rows)) {
@@ -86,9 +82,9 @@ export function assignPoses(formations: Formation[], bricks: Brick[]): Pose[][] 
         if (d < bestDist) [best, bestDist] = [b.id, d];
       }
       if (best < 0) throw new Error(`formation ${f.id} ran out of ${keyOf(p.len, p.color)} bricks`);
-      next[best] = { x: p.x, y: p.y, ghost: p.ghost, hidden: false };
+      next[best] = { x: p.x, y: p.y, hidden: false };
     }
-    prev = bricks.map((b) => next[b.id] ?? { x: prev[b.id].x, y: BOX_Y, ghost: false, hidden: true });
+    prev = bricks.map((b) => next[b.id] ?? { x: prev[b.id].x, y: BOX_Y, hidden: true });
     return prev;
   });
 }
@@ -106,163 +102,51 @@ const LOGO: Formation = {
   },
 };
 
+/** The app's window fills these rows, and the bricks are built around it. styles.css places it to match. */
+export const WINDOW = { top: 1, bottom: 9 };
+/** Bricks up here land one by one, each time something happens in the app. */
+export const isStorey = (p: Pose) => !p.hidden && p.y < 0;
+
+/** A frame: loose-laid bricks on top, a course the window hangs from, a base, and a wall up each side. */
+const frame = (id: string, storey: string, course: string, base: string, left: string[], right: string[]): Formation => {
+  const rows: Record<number, string> = { [-1]: storey, 0: course, 10: base };
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const [l, r] = [left[i], right[i]];
+    const gap = COLS - (l ? Number(l.slice(1)) : 0) - (r ? Number(r.slice(1)) : 0);
+    rows[WINDOW.bottom - i] = [l, r && `_${gap}`, r].filter(Boolean).join(" ");
+  }
+  return { id, rows };
+};
+
+// The sections that show the app, in page order. The first is the logo's own bricks.
 export const FORMATIONS: Formation[] = [
   LOGO,
-  {
-    id: "make",
-    rows: {
-      2: "_0.5 W6 _1.5 R4 Y4 B3",
-      3: "_8 W4 G2 W2 W3",
-      4: "_0.5 R4 _3.5 W4 Y2 W2 W3",
-      5: "_0.5 Y4 _3.5 W4 G2 W2 W3",
-      6: "_0.5 B3 _4.5 W4 Y2 W2 W3",
-      8: "_0.5 G5 _2.5 M2",
-    },
-    labels: [
-      { x: 0.5, y: 1, text: "Keep track of" },
-      { x: 0.5, y: 2, text: "Stories", on: true },
-      { x: 0.5, y: 3, text: "Write down" },
-      { x: 0.5, y: 4, text: "Headline", on: true },
-      { x: 0.5, y: 5, text: "Status", on: true },
-      { x: 0.5, y: 6, text: "Deadline", on: true },
-      { x: 0.5, y: 8, text: "Make my app", on: true },
-      { x: 8, y: 1, text: "Stories" },
-      { x: 8, y: 2, text: "Headline", on: true },
-      { x: 12, y: 2, text: "Status", on: true },
-      { x: 16, y: 2, text: "Deadline", on: true },
-      { x: 10.3, y: 8, text: "4 stories" },
-    ],
-  },
-  {
-    id: "research",
-    rows: {
-      0: "_1 R4 Y4 R4 Y4 G2",
-      2: "_1 B1 B3 _2 W4 W2 _2 Y3",
-      3: "_1 B1 B3 _2 W2 W4 _2 Y3",
-      4: "_1 B1 B3 _2 W1 Y4 W1 _2 Y3",
-      5: "_1 B1 B3 _2 W4 W2",
-      6: "_7 W2 W4 _2 R4",
-      7: "_7 W4 W2 _2 R4",
-    },
-    labels: [
-      { x: 1, y: 1, text: "Sources" },
-      { x: 7, y: 1, text: "Reader" },
-      { x: 15, y: 1, text: "Notes" },
-      { x: 15, y: 5, text: "Tasks" },
-      { x: 7, y: 8.2, text: "Quote linked to page 3" },
-    ],
-  },
-  {
-    id: "apps",
-    rows: {
-      2: "_1 M4 M4 _2 M4 M4",
-      3: "_1 W4 W2 Y2 _2 W4 W2 B2",
-      4: "_1 W4 W2 Y2 _2 W4 W2 R2",
-      5: "_1 W4 W2 R2 _2 W4 W2 B2",
-      6: "_1 W4 W2 Y2 _2 W4 W2 B2",
-      8: "_1 M2 _8 M2",
-    },
-    labels: [
-      { x: 1, y: 1, text: "Student planner" },
-      { x: 11, y: 1, text: "CRM" },
-      { x: 3.4, y: 8, text: "Count" },
-      { x: 13.4, y: 8, text: "Number Summary" },
-    ],
-  },
-  {
-    id: "compose",
-    rows: {
-      2: "_1 M4",
-      3: "_13 W4 W2",
-      4: "_7 Y4 _2 W2 W4",
-      5: "_13 W4 W2",
-      6: "_7 Y4",
-      8: "_13 R4",
-    },
-    labels: [
-      { x: 1, y: 1, text: "Collection Query" },
-      { x: 7, y: 3, text: "Filter" },
-      { x: 7, y: 7, text: "Sort" },
-      { x: 13, y: 2, text: "Collection Table" },
-      { x: 13, y: 7, text: "Value Display" },
-      { x: 13, y: 9.1, text: "Refused: wrong kind", chip: true },
-    ],
-    wires: [
-      { from: [5, 2.5], to: [7, 4.5] },
-      { from: [9, 5], to: [9, 6] },
-      { from: [11, 6.5], to: [13, 4.5] },
-      { from: [11, 6.5], to: [13, 8.5], refused: true },
-    ],
-  },
-  {
-    id: "assistant",
-    rows: {
-      0: "_1 M4 M4 M4 M4 M2",
-      2: "_1 B1 M3 _2 W4 W2 _2 Y4",
-      3: "_1 B1 M3 _2 W2 W4 _2 Y4",
-      4: "_1 B1 M3 _2 W4 W2 _2 Y4",
-      5: "_7 W2 W4",
-      7: "_7 Y4~ Y2~",
-      8: "_7 Y2~ Y4~",
-    },
-    labels: [
-      { x: 1, y: 1, text: "Sources" },
-      { x: 7, y: 1, text: "Reader" },
-      { x: 15, y: 1, text: "Notes" },
-      { x: 7, y: 6, text: "Proposed: second Notes block" },
-      { x: 7, y: 9.3, text: "Approve", chip: true },
-      { x: 10.6, y: 9.3, text: "Decline", chip: true },
-    ],
-  },
-  {
-    id: "history",
-    rows: {
-      4: "_0.5 B2 W3 _2 R2 W3 _2 R2 W3",
-      5: "_0.5 R2 W3 _2 B2 W3 _2 B2 W3",
-      6: "_0.5 M2 Y3 _2 M2 Y3 _2 M2 Y3",
-      9: "_6.5 G1 G1 G1 G1 G1 G1 G1",
-    },
-    labels: [
-      { x: 0.5, y: 3, text: "Saved" },
-      { x: 7.5, y: 3, text: "Saved" },
-      { x: 14.5, y: 3, text: "Current" },
-      { x: 0.5, y: 7.2, text: "Restore", chip: true },
-      { x: 6.5, y: 8, text: "Daily backups, last seven kept" },
-    ],
-  },
-  {
-    id: "local",
-    rows: {
-      1: "_8 W3 _1 W3",
-      2: "_3 M4 _1 W3 _1 W3",
-      3: "_3 M6 M4 M4",
-      4: "_3 M4 M4 M6",
-      5: "_3 M6 M4 M4",
-      6: "_3 M4 M4 M6",
-      7: "_3 M6 M4 M4",
-    },
-    labels: [{ x: 3, y: 8.4, text: "workspace.json, PDFs, notes.md" }],
-  },
+  frame("home", "_3 B3 _1 R4 _2 Y4", "_2 R4 Y4 B3 G2 G2", "_2.5 Y3 Y3 Y3 Y3 Y3", ["R3", "R3", "R3", "R3", "R3"], ["B3", "B3", "B3", "B3", "B3"]),
+  frame("make", "_2 R3 Y3 B3 _1 G2 _1 Y4", "_1.5 G4 W4 G4 W3 G2", "_2 W3 G4 W3 G4 W3", ["G4", "W3", "G4"], ["W3", "G4", "W3", "G4", "W3", "G4", "W3"]),
+  frame("research", "_2 B3 _1 Y4 _1 Y2 _2 R4", "_2 R4 Y4 R4 Y4", "_2.5 R3 Y3 R3 Y3 R3", ["B3", "B3", "B3", "B3", "B3", "B3"], ["Y3", "Y3", "R3"]),
+  frame("apps", "_2 Y2 _1 R2 _4 B2 _1 M2", "_1 M4 W4 M4 W4 M2", "_2 M4 M4 M4 M4", ["Y3", "R3", "Y3", "R3"], ["B3", "R3", "B3", "R3"]),
+  frame("compose", "_3 M4 _1 Y4 _1 R2 _1 G2", "_2 M4 Y4 M4 Y4", "_1.5 Y4 Y3 M4 Y3 R3", ["M4", "M4"], ["Y3", "Y3", "Y3", "W3", "W3", "W3"]),
+  frame("assistant", "_4 Y4 _3 G4", "_1 M4 M4 M4 M4 M2", "_2 M4 W3 M4 W3 M2", ["B3", "M4", "B3", "M4", "B3"], ["Y3", "Y3", "Y3"]),
+  // seven green studs for the seven backups
+  frame("history", "_4 R3 _5 B3", "_6.5 G1 G1 G1 G1 G1 G1 G1", "_2.5 R3 Y3 B3 Y3 R3", ["R3", "B3", "R3", "B3", "R3"], ["B3", "R3", "B3", "R3", "B3"]),
+  frame("local", "_3 W3 _2 G2 _2 W3", "_1 M4 M4 M4 M4 M2", "_2 M4 M4 M4 M4", ["M4", "M4", "M4", "M4"], ["M4", "M4", "M4", "M4"]),
   { ...LOGO, id: "install" },
 ];
 
 export const BRICKS = buildInventory(FORMATIONS);
 export const POSES = assignPoses(FORMATIONS, BRICKS);
 
-/**
- * Where the board sits and what colour the page turns for each formation.
- * side: 0 is the left edge, 1 the right edge. lift: 0 centres the board, 1 pushes it to the top
- * so the text can sit underneath. Text goes on the side the board leaves free.
- */
-export type Look = { side: 0 | 0.5 | 1; lift: 0 | 1; bg: string };
+/** Which side of the screen the board takes, 0 left or 1 right, and the page's colour. Text goes on the other side. */
+export type Look = { side: 0 | 1; bg: string };
 export const LOOKS: Look[] = [
-  { side: 1, lift: 0, bg: "#ebf2fc" }, // logo
-  { side: 0, lift: 0, bg: "#eef7e6" }, // make
-  { side: 1, lift: 0, bg: "#fdf6e3" }, // research
-  { side: 0, lift: 0, bg: "#fcefea" }, // apps
-  { side: 0.5, lift: 1, bg: "#eaf5ef" }, // compose
-  { side: 1, lift: 0, bg: "#e9f4f8" }, // assistant
-  { side: 0, lift: 0, bg: "#fcf2e6" }, // history
-  { side: 0.5, lift: 1, bg: "#eff5e9" }, // local
-  { side: 0, lift: 0, bg: "#ebf2fc" }, // waitlist
+  { side: 1, bg: "#ebf2fc" }, // logo
+  { side: 1, bg: "#ebf2fc" }, // home
+  { side: 0, bg: "#eef7e6" }, // make
+  { side: 1, bg: "#fdf6e3" }, // research
+  { side: 0, bg: "#fcefea" }, // apps
+  { side: 1, bg: "#eaf5ef" }, // compose
+  { side: 0, bg: "#e9f4f8" }, // assistant
+  { side: 1, bg: "#fcf2e6" }, // history
+  { side: 0, bg: "#eff5e9" }, // local
+  { side: 1, bg: "#ebf2fc" }, // waitlist
 ];
