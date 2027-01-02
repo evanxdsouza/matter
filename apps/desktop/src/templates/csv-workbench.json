@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "id": "csv-workbench",
+  "name": "CSV workbench",
+  "description": "Open a spreadsheet file, find the rows you want, put them in order and save them.",
+  "graph": {
+    "instances": {
+      "file": {
+        "package": "matter.file-picker@1.0.0",
+        "config": {
+          "label": "Open a file…",
+          "accept": [
+            "text"
+          ]
+        }
+      },
+      "read": {
+        "package": "matter.document-text@1.0.0"
+      },
+      "paste": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Paste (a file wins)",
+          "initial": "date,city,item,amount\n2026-01-04,Mumbai,Tea,120\n2026-01-09,Goa,Coffee,80\n2026-01-15,Mumbai,Coffee,210\n2026-02-02,Delhi,Tea,95\n2026-02-11,Goa,Tea,60\n2026-02-20,Delhi,Coffee,175\n2026-03-05,Mumbai,Tea,140\n",
+          "rows": 8
+        }
+      },
+      "source": {
+        "package": "matter.first-text@1.0.0"
+      },
+      "rows": {
+        "package": "matter.parse-csv@1.0.0"
+      },
+      "filter": {
+        "package": "matter.filter-rows@1.0.0"
+      },
+      "sort": {
+        "package": "matter.sort-rows@1.0.0"
+      },
+      "table": {
+        "package": "matter.data-table@1.0.0"
+      },
+      "numbers": {
+        "package": "matter.statistics@1.0.0"
+      },
+      "write": {
+        "package": "matter.make-csv@1.0.0"
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save these rows…",
+          "name": "rows.csv"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "file.file-read.file",
+        "from": {
+          "instance": "file",
+          "port": "file"
+        },
+        "to": {
+          "instance": "read",
+          "port": "file"
+        }
+      },
+      {
+        "id": "read.text-source.first",
+        "from": {
+          "instance": "read",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "first"
+        }
+      },
+      {
+        "id": "paste.text-source.second",
+        "from": {
+          "instance": "paste",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "second"
+        }
+      },
+      {
+        "id": "source.text-rows.text",
+        "from": {
+          "instance": "source",
+          "port": "text"
+        },
+        "to": {
+          "instance": "rows",
+          "port": "text"
+        }
+      },
+      {
+        "id": "rows.rows-filter.rows",
+        "from": {
+          "instance": "rows",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "filter",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "filter.rows-sort.rows",
+        "from": {
+          "instance": "filter",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "sort",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "sort.rows-table.rows",
+        "from": {
+          "instance": "sort",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "table",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "sort.rows-numbers.rows",
+        "from": {
+          "instance": "sort",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "numbers",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "sort.rows-write.rows",
+        "from": {
+          "instance": "sort",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "write",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "write.text-save.text",
+        "from": {
+          "instance": "write",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "file",
+          "region": "left",
+          "title": "File"
+        },
+        {
+          "instance": "paste",
+          "region": "left",
+          "title": "Paste (a file wins)",
+          "size": "medium"
+        },
+        {
+          "instance": "rows",
+          "region": "left",
+          "title": "What was read"
+        },
+        {
+          "instance": "filter",
+          "region": "main",
+          "title": "Filter"
+        },
+        {
+          "instance": "sort",
+          "region": "main",
+          "title": "Order"
+        },
+        {
+          "instance": "table",
+          "region": "main",
+          "title": "Rows"
+        },
+        {
+          "instance": "numbers",
+          "region": "right",
+          "title": "Numbers"
+        },
+        {
+          "instance": "save",
+          "region": "right",
+          "title": "Save"
+        }
+      ],
+      "sizes": {
+        "left": 300,
+        "right": 300
+      }
+    }
+  }
+}

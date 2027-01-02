@@ -1,0 +1,210 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.find-replace",
+  "version": "1.0.0",
+  "title": "Find and Replace",
+  "description": "Swaps one piece of text for another, everywhere it appears.",
+  "documentation": "Connect text and type what to find. Example: Document Text → Find and Replace → Save to File.\n\nA pattern that takes too long is stopped rather than left to hang, and the text comes through as an error.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "changed": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "problem": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "find": {
+        "type": "string",
+        "title": "Find",
+        "maxLength": 1000,
+        "default": ""
+      },
+      "replace": {
+        "type": "string",
+        "title": "Replace with",
+        "maxLength": 1000,
+        "default": ""
+      },
+      "pattern": {
+        "type": "boolean",
+        "title": "Treat it as a pattern (regular expression)",
+        "default": false
+      },
+      "matchCase": {
+        "type": "boolean",
+        "title": "Capital letters matter",
+        "default": false
+      }
+    }
+  },
+  "state": {
+    "find": null,
+    "replace": null,
+    "pattern": null,
+    "matchCase": null
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "input",
+        "state": "find",
+        "label": "Find"
+      },
+      {
+        "type": "input",
+        "state": "replace",
+        "label": "Replace with"
+      },
+      {
+        "type": "input",
+        "state": "matchCase",
+        "label": "Capital letters matter",
+        "as": "checkbox"
+      },
+      {
+        "type": "input",
+        "state": "pattern",
+        "label": "Treat it as a pattern",
+        "as": "checkbox",
+        "hint": "A regular expression. $1 puts back the first group."
+      },
+      {
+        "type": "status",
+        "from": "output:problem",
+        "tone": "warning"
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "text": "Changed",
+            "style": "muted"
+          },
+          {
+            "type": "text",
+            "from": "output:changed"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "replaces plain text, dots and all",
+      "config": {
+        "find": "a.b",
+        "replace": "$1"
+      },
+      "inputs": {
+        "text": "A.B axb a.b"
+      },
+      "expect": {
+        "outputs": {
+          "text": "$1 axb $1",
+          "changed": 2,
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "patterns can use what they matched",
+      "config": {
+        "find": "(\\w+)@(\\w+)",
+        "replace": "$2 at $1",
+        "pattern": true
+      },
+      "inputs": {
+        "text": "me@home"
+      },
+      "expect": {
+        "outputs": {
+          "text": "home at me",
+          "changed": 1
+        }
+      }
+    },
+    {
+      "name": "a broken pattern changes nothing",
+      "config": {
+        "find": "(",
+        "pattern": true
+      },
+      "inputs": {
+        "text": "a("
+      },
+      "expect": {
+        "outputs": {
+          "text": "a(",
+          "changed": 0
+        }
+      }
+    },
+    {
+      "name": "nothing to find changes nothing",
+      "inputs": {
+        "text": "a"
+      },
+      "expect": {
+        "outputs": {
+          "text": "a",
+          "changed": 0,
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "nothing connected",
+      "config": {
+        "find": "a"
+      },
+      "expect": {
+        "outputs": {
+          "text": "",
+          "changed": 0
+        }
+      }
+    },
+    {
+      "name": "a pattern that never ends is stopped",
+      "config": {
+        "find": "(a+)+$",
+        "pattern": true
+      },
+      "inputs": {
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!"
+      },
+      "expect": {
+        "error": "longer than"
+      }
+    }
+  ]
+}

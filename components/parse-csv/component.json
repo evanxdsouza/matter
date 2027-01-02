@@ -1,0 +1,212 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.parse-csv",
+  "version": "1.0.0",
+  "title": "Read CSV",
+  "description": "Turns text from a spreadsheet into rows, with the column names and a count.",
+  "documentation": "Connect text, from a picked file or a text box. Example: File Picker → Document Text → Read CSV → Data Table.\n\nNumbers with a leading zero, such as a phone number, stay as text. Two columns with one name become name and name 2. If the rows are too big to pass on, it keeps the first ones and says how many.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "columns": {
+        "type": "value",
+        "schema": "matter.list@1"
+      },
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "problem": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "separator": {
+        "title": "Columns are separated by",
+        "enum": [
+          "Work it out",
+          "Comma",
+          "Semicolon",
+          "Tab",
+          "Pipe"
+        ],
+        "default": "Work it out"
+      },
+      "header": {
+        "type": "boolean",
+        "title": "The first row has the column names",
+        "default": true
+      },
+      "numbers": {
+        "type": "boolean",
+        "title": "Read numbers as numbers",
+        "default": true
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "status",
+        "from": "output:problem",
+        "tone": "warning"
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "text": "Rows",
+            "style": "muted"
+          },
+          {
+            "type": "text",
+            "from": "output:count"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "reads rows, names and numbers",
+      "inputs": {
+        "text": "name,age\nAda,36\n\"Hopper, Grace\",85\n"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "name": "Ada",
+              "age": 36
+            },
+            {
+              "name": "Hopper, Grace",
+              "age": 85
+            }
+          ],
+          "columns": [
+            "name",
+            "age"
+          ],
+          "count": 2,
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "keeps quotes, line breaks and leading zeros",
+      "inputs": {
+        "text": "a;b\r\n\"say \"\"hi\"\"\nthere\";007\r\n"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": "say \"hi\"\nthere",
+              "b": "007"
+            }
+          ],
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "works without column names",
+      "config": {
+        "separator": "Tab",
+        "header": false
+      },
+      "inputs": {
+        "text": "x\t1\ny\t2"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "column 1": "x",
+              "column 2": 1
+            },
+            {
+              "column 1": "y",
+              "column 2": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "names two columns apart and fills short rows",
+      "inputs": {
+        "text": "n,n,z\n1,2"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "n": 1,
+              "n 2": 2,
+              "z": ""
+            }
+          ],
+          "columns": [
+            "n",
+            "n 2",
+            "z"
+          ]
+        }
+      }
+    },
+    {
+      "name": "nothing connected is no rows",
+      "expect": {
+        "outputs": {
+          "rows": [],
+          "columns": [],
+          "count": 0,
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "says when a quote never closes",
+      "inputs": {
+        "text": "a\n\"oops"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": "oops"
+            }
+          ],
+          "problem": "A quote was opened and never closed, so the last row may have swallowed others."
+        }
+      }
+    }
+  ]
+}

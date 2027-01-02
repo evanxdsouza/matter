@@ -1,0 +1,195 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.rewrite-text",
+  "version": "1.0.0",
+  "title": "Rewrite Text",
+  "description": "Asks your AI provider to change text the way you describe: simpler, shorter, another tone or language.",
+  "documentation": "Connect text, describe the change, and press the button. Example: Text Editor → Rewrite Text, asking for a Spanish translation → Compare Text.\n\nNeeds an AI provider connected with your own key. It sends the connected text to that provider when someone presses the button, and never before. Your provider may charge for it. Nothing is kept unless another block saves it.",
+  "capabilities": [
+    "ai.generate"
+  ],
+  "dependencies": {
+    "matter.ask-model": "1.0.0"
+  },
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "ask": {
+        "type": "action",
+        "schema": "matter.trigger@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "done": {
+        "type": "event",
+        "schema": "matter.result@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "title": "Button",
+        "minLength": 1,
+        "maxLength": 80,
+        "default": "Rewrite"
+      },
+      "instructions": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "title": "What to ask for",
+        "default": "Rewrite this in plain, friendly English that's easy to read. Keep its meaning and every fact in it. Give back only the new text."
+      }
+    }
+  },
+  "entry": {
+    "type": "composite",
+    "graph": {
+      "instances": {
+        "ask": {
+          "package": "matter.ask-model@1.0.0",
+          "config": {
+            "label": {
+              "$config": "label"
+            },
+            "instructions": {
+              "$config": "instructions"
+            }
+          }
+        }
+      },
+      "edges": [],
+      "expose": {
+        "inputs": {
+          "text": [
+            {
+              "instance": "ask",
+              "port": "text"
+            }
+          ],
+          "ask": [
+            {
+              "instance": "ask",
+              "port": "ask"
+            }
+          ]
+        },
+        "outputs": {
+          "text": {
+            "instance": "ask",
+            "port": "answer"
+          },
+          "done": {
+            "instance": "ask",
+            "port": "done"
+          }
+        }
+      }
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "block",
+        "block": "ask"
+      },
+      {
+        "type": "text",
+        "from": "output:text",
+        "empty": "The answer will show here."
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "gives back the new text",
+      "inputs": {
+        "text": "Utilise it."
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "result": {
+            "text": "Use it."
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "outputs": {
+          "text": "Use it."
+        },
+        "results": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "name": "says so when no provider is connected",
+      "inputs": {
+        "text": "Hello"
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "no model is connected: add an API key"
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "NOT_FOUND"
+        ]
+      }
+    },
+    {
+      "name": "sends nothing when there's nothing to send",
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "NOTHING_TO_ASK"
+        ]
+      }
+    },
+    {
+      "name": "sends nothing until it's pressed",
+      "inputs": {
+        "text": "Hello"
+      },
+      "expect": {
+        "events": {
+          "done": 0
+        }
+      }
+    }
+  ]
+}

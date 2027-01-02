@@ -252,15 +252,6 @@ export const renameOps = (graph: Graph, id: string, name: string): PatchOp[] => 
   return typeof config?.label === "string" && config.label ? [{ op: "setConfig", id, config: { ...config, label: name } }] : [{ op: "setPanel", instance: id, title: name }];
 };
 
-export const moveOps = (graph: Graph, id: string, region: Region): PatchOp[] => {
-  const { instance, region: _from, when, ...rest } = graph.layout.panels.find((p) => p.instance === id)!;
-  return [
-    { op: "removePanel", instance },
-    { op: "addPanel", instance, region },
-    { op: "setPanel", instance, ...rest, ...(when ? { when: `${when.instance}.${when.port}` } : {}) },
-  ];
-};
-
 /** Takes a panel away with the blocks that only worked for it, so nothing is left pointing nowhere. */
 export const removeOps = (graph: Graph, id: string): PatchOp[] => {
   const links = [

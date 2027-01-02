@@ -4,7 +4,8 @@
 import { digest, packageRef, validatePackage, withDependencies, type Graph, type Manifest } from "@matter/protocol";
 import { makeBundle, type Bundle } from "@matter/runtime";
 import { applyInstalled, isBuiltIn, packages } from "./builtins";
-import { packageHost } from "./host";
+import { createAppFromGraph } from "./apps";
+import { newAppStore, packageHost } from "./host";
 import registry from "./registry.json";
 
 /** What ships beside Matter, ready to install. */
@@ -31,6 +32,15 @@ export const installFor = async (graph: Pick<Graph, "instances">) => {
   const entries = await Promise.all(refs.map(async (r) => ({ digest: await digest(shelf.get(r)!), manifest: shelf.get(r)! })));
   await packageHost.installBundle({ format: "matter/bundle/v1", packages: entries }, "made");
   await refreshPackages();
+};
+
+/**
+ * Saves a new app, whole or not at all. What it's made with is installed first, which gives it no
+ * access; the host then asks natively for whatever its blocks declare. A blank app asks for nothing.
+ */
+export const makeApp = async (name: string, graph: Graph) => {
+  await installFor(graph);
+  return createAppFromGraph(newAppStore({ name }), packages, graph);
 };
 
 /** Installs a component made here. Throws with every reason if it isn't sound. */

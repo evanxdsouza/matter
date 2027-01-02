@@ -69,11 +69,31 @@ pub struct Connect {
     pub model: Option<String>,
     pub endpoint: Option<String>,
     pub key: Option<String>,
+    /// Use the Anthropic sign-in this computer already has for other tools. Never assumed: the person picks it.
+    #[serde(default)]
+    pub borrow: bool,
+}
+
+/// Whose credentials the next request would go out with.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// Given to Matter and kept in the Keychain.
+    Key,
+    /// Found on this computer, and the person said to use it.
+    Computer,
+    /// A model on this computer that asks for no key.
+    Open,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Status {
     pub connected: bool,
+    pub source: Option<Source>,
+    /// This computer has an Anthropic sign-in Matter could use, and isn't using unless `source` says so.
+    pub found: bool,
+    /// The last test of exactly these settings got an answer.
+    pub tested: bool,
     pub provider: Provider,
     pub model: String,
     pub endpoint: Option<String>,
@@ -88,6 +108,11 @@ struct Saved {
     provider: Provider,
     model: Option<String>,
     compatible: Option<compatible::Server>,
+    #[serde(default)]
+    borrow: bool,
+    /// A test of these settings worked. Any change to them starts over.
+    #[serde(default)]
+    tested: bool,
 }
 
 /// The running app's identifier. Each build of Matter keeps its keys under its own, apart from the others'.
@@ -144,7 +169,7 @@ fn choose(now: &Saved, ask: &Connect) -> Result<(Saved, Option<String>)> {
         if model.is_some_and(|m| !PRICES.iter().any(|(known, ..)| *known == m)) {
             return Err(HostError::Invalid("pick one of the models listed".into()));
         }
-        return Ok((Saved { provider: Provider::Anthropic, model: model.map(str::to_owned), ..now.clone() }, None));
+        return Ok((Saved { provider: Provider::Anthropic, model: model.map(str::to_owned), borrow: ask.borrow && key.is_none(), tested: false, ..now.clone() }, None));
     }
     let endpoint = compatible::endpoint(ask.endpoint.as_deref().unwrap_or(""))?;
     let model = model.ok_or_else(|| HostError::Invalid("say which model to use, by the name that server gives it".into()))?;
@@ -154,19 +179,30 @@ fn choose(now: &Saved, ask: &Connect) -> Result<(Saved, Option<String>)> {
         return Err(HostError::Invalid("that address needs its own API key".into()));
     }
     let fresh = known.is_none().then(|| endpoint.clone());
-    Ok((Saved { provider: Provider::Compatible, compatible: Some(compatible::Server { endpoint, model: model.into(), key }), ..now.clone() }, fresh))
+    Ok((Saved { provider: Provider::Compatible, compatible: Some(compatible::Server { endpoint, model: model.into(), key }), tested: false, ..now.clone() }, fresh))
 }
 
-fn summary(s: &Saved, anthropic: bool) -> Status {
+/// `key`: there's an Anthropic key in the Keychain. `found`: this computer has a sign-in of its own.
+fn summary(s: &Saved, key: bool, found: bool) -> Status {
     let models = PRICES.iter().map(|(m, ..)| *m).collect();
-    match (s.provider, &s.compatible) {
-        (Provider::Compatible, Some(c)) => Status { connected: true, provider: s.provider, model: c.model.clone(), endpoint: Some(c.endpoint.clone()), models },
-        _ => Status { connected: anthropic, provider: Provider::Anthropic, model: s.model.clone().unwrap_or(PRICES[0].0.into()), endpoint: None, models },
+    if let (Provider::Compatible, Some(c)) = (s.provider, &s.compatible) {
+        let source = if c.key.is_empty() { Source::Open } else { Source::Key };
+        return Status { connected: true, source: Some(source), found, tested: s.tested, provider: s.provider, model: c.model.clone(), endpoint: Some(c.endpoint.clone()), models };
     }
+    let source = match (s.borrow, key) {
+        (true, _) => found.then_some(Source::Computer),
+        (false, true) => Some(Source::Key),
+        (false, false) => None,
+    };
+    Status { connected: source.is_some(), source, found, tested: s.tested && source.is_some(), provider: Provider::Anthropic, model: s.model.clone().unwrap_or(PRICES[0].0.into()), endpoint: None, models }
 }
 
 pub(crate) fn status() -> Result<Status> {
-    Ok(summary(&saved()?, anthropic_api::connected()?))
+    Ok(summary(&saved()?, peek(ANTHROPIC)?.is_some(), anthropic_api::found()))
+}
+
+fn keep(choice: &Saved) -> Result<()> {
+    stash(CHOICE, &serde_json::to_string(choice).map_err(|e| HostError::Internal(e.to_string()))?)
 }
 
 /// Saves the choice. `allow` puts a new address to the person; no key is stored or sent before it says yes.
@@ -175,11 +211,33 @@ pub(crate) fn connect(ask: &Connect, allow: impl FnOnce(&str) -> bool) -> Result
     if fresh.is_some_and(|address| !allow(&address)) {
         return Err(HostError::GrantDenied("that address wasn't approved".into()));
     }
-    if let (Provider::Anthropic, Some(key)) = (ask.provider, ask.key.as_deref().map(str::trim).filter(|k| !k.is_empty())) {
-        stash(ANTHROPIC, key)?;
+    if ask.provider == Provider::Anthropic {
+        match ask.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            Some(key) => stash(ANTHROPIC, key)?,
+            None if next.borrow && !anthropic_api::found() => return Err(HostError::Invalid("there's no Anthropic sign-in on this computer to use".into())),
+            None if !next.borrow && peek(ANTHROPIC)?.is_none() => return Err(HostError::Invalid("add an API key first".into())),
+            None => {}
+        }
     }
-    stash(CHOICE, &serde_json::to_string(&next).map_err(|e| HostError::Internal(e.to_string()))?)?;
+    keep(&next)?;
     status()
+}
+
+/// Asks the saved model one tiny question. Only ever run because the person pressed the button: it may cost them.
+pub(crate) async fn test() -> Result<Status> {
+    let choice = saved()?;
+    keep(&Saved { tested: false, ..choice.clone() })?;
+    ask_of(&choice, hello(), |_| ()).await?;
+    // Settings changed while it was asking weren't the ones that answered.
+    if saved()? == (Saved { tested: false, ..choice.clone() }) {
+        keep(&Saved { tested: true, ..choice })?;
+    }
+    status()
+}
+
+/// Nothing of the person's goes with it.
+fn hello() -> Request {
+    Request { system: "This only checks a connection.".into(), messages: vec![json!({ "role": "user", "content": [{ "type": "text", "text": "Reply with the word OK." }] })], max_tokens: 200, ..Request::default() }
 }
 
 /// Forgets every key Matter keeps.
@@ -193,11 +251,14 @@ pub async fn send(request: Request, on_text: impl FnMut(&str)) -> Result<Reply> 
     if request.messages.is_empty() || request.messages.len() > 200 {
         return Err(HostError::Invalid("a conversation needs 1–200 messages".into()));
     }
-    let choice = saved()?;
+    ask_of(&saved()?, request, on_text).await
+}
+
+async fn ask_of(choice: &Saved, request: Request, on_text: impl FnMut(&str)) -> Result<Reply> {
     match (choice.provider, &choice.compatible) {
         (Provider::Compatible, Some(server)) => compatible::send(server, request, on_text).await,
         _ => {
-            let mut reply = anthropic_api::send(choice.model.as_deref().unwrap_or(PRICES[0].0), request, on_text).await?;
+            let mut reply = anthropic_api::send(choice.borrow, choice.model.as_deref().unwrap_or(PRICES[0].0), request, on_text).await?;
             // After a fallback two models worked on it, and one price would be wrong.
             let one = !reply.content.iter().any(|b| b["type"] == "fallback");
             reply.cost = reply.model.as_deref().zip(reply.usage).filter(|_| one).and_then(|(m, u)| cost(m, u));
@@ -253,19 +314,22 @@ mod anthropic_api {
     use crate::{HostError, Result};
     use anthropic::types::beta::messages::{BetaEffortLevel, BetaFallbacksParam, BetaJsonOutputFormat, BetaMessageParam, BetaOutputConfig, BetaTool, BetaToolInputSchema, MessageCreateParams};
     use anthropic::types::messages::Model;
-    use anthropic::Client;
+    use anthropic::{ApiErrorKind, CallError, Client};
 
-    // The person's key from the Keychain, else credentials the machine already has (env var or an
-    // `ant auth login` profile).
-    fn client() -> Result<Client> {
-        if let Some(key) = super::peek(super::ANTHROPIC)? {
-            return Client::new(key).map_err(|e| HostError::Internal(format!("bad API key: {e}")));
+    /// The key given to Matter, or the computer's own sign-in (an env var, or an `ant auth login`
+    /// profile) when the person chose that. One never stands in for the other.
+    fn client(borrow: bool) -> Result<Client> {
+        let none = || HostError::NotFound("no model is connected: add an API key".into());
+        if borrow {
+            return Client::from_env().map_err(|_| none());
         }
-        Client::from_env().map_err(|_| HostError::NotFound("no model is connected: add an API key".into()))
+        let key = super::peek(super::ANTHROPIC)?.ok_or_else(none)?;
+        // Not the crate's own words: they could repeat what was typed.
+        Client::new(key).map_err(|_| HostError::Invalid("that isn't an API key: it has characters no key has".into()))
     }
 
-    pub fn connected() -> Result<bool> {
-        Ok(super::peek(super::ANTHROPIC)?.is_some() || Client::from_env().is_ok())
+    pub fn found() -> bool {
+        Client::from_env().is_ok()
     }
 
     pub(super) fn params(model: &str, request: Request) -> Result<MessageCreateParams> {
@@ -293,8 +357,29 @@ mod anthropic_api {
         HostError::Inference(format!("the model couldn't answer: {e}"))
     }
 
-    pub async fn send(model: &str, request: Request, mut on_text: impl FnMut(&str)) -> Result<Reply> {
-        let mut stream = client()?.beta().messages().create_stream(params(model, request)?).accumulate().await.map_err(failed)?;
+    /// Why a request didn't get through, in words that say what to do about it.
+    pub(super) fn refused(kind: ApiErrorKind, model: &str, said: &str) -> HostError {
+        use ApiErrorKind::*;
+        HostError::Inference(match kind {
+            Authentication => "Anthropic turned the key down. Check that it's whole and hasn't been deleted".into(),
+            PermissionDenied => format!("that key isn't allowed to use {model}"),
+            PaymentRequired => "the Anthropic account is out of credit".into(),
+            NotFound => format!("Anthropic has no model called {model} for this key"),
+            RateLimit => "Anthropic says that's too many requests for now. Wait a little and try again".into(),
+            InternalServerError | ServiceUnavailable | GatewayTimeout | Overloaded => "Anthropic is having trouble or is too busy. Try again in a while".into(),
+            _ => format!("the model couldn't answer: {said}"),
+        })
+    }
+
+    pub async fn send(borrow: bool, model: &str, request: Request, mut on_text: impl FnMut(&str)) -> Result<Reply> {
+        let client = client(borrow)?;
+        let call = client.beta().messages().create_stream(params(model, request)?).accumulate().await;
+        let mut stream = call.map_err(|e| match &e {
+            CallError::Api(a) => refused(a.kind(), model, &a.to_string()),
+            CallError::Connection(_) => HostError::Inference("couldn't reach Anthropic. Check that this computer is online".into()),
+            CallError::Timeout(_) => HostError::Inference("Anthropic took too long to answer".into()),
+            _ => failed(&e),
+        })?;
         while let Some(event) = stream.try_next().await.map_err(failed)? {
             if let Some(text) = event.text_delta() {
                 on_text(text);
@@ -349,10 +434,10 @@ mod tests {
         assert!(answer(&reply("sure!", "end_turn"), true).is_err());
     }
     fn server(endpoint: &str, key: &str) -> Saved {
-        Saved { provider: Provider::Compatible, model: None, compatible: Some(compatible::Server { endpoint: endpoint.into(), model: "m".into(), key: key.into() }) }
+        Saved { provider: Provider::Compatible, compatible: Some(compatible::Server { endpoint: endpoint.into(), model: "m".into(), key: key.into() }), ..Saved::default() }
     }
     fn ask(endpoint: &str, key: Option<&str>) -> Connect {
-        Connect { provider: Provider::Compatible, model: Some("m2".into()), endpoint: Some(endpoint.into()), key: key.map(str::to_owned) }
+        Connect { provider: Provider::Compatible, model: Some("m2".into()), endpoint: Some(endpoint.into()), key: key.map(str::to_owned), borrow: false }
     }
 
     #[test]
@@ -371,11 +456,67 @@ mod tests {
 
     #[test]
     fn what_the_page_sees_of_the_connection_has_no_key_in_it() {
-        let s = summary(&server("https://one.example/v1", "secret"), true);
+        let s = summary(&server("https://one.example/v1", "secret"), true, false);
         assert!(!serde_json::to_string(&s).unwrap().contains("secret"));
         assert_eq!((s.model.as_str(), s.endpoint.as_deref()), ("m", Some("https://one.example/v1")));
-        assert!(!summary(&Saved::default(), false).connected);
+        let none = summary(&Saved::default(), false, true);
+        assert!(!none.connected && none.found && none.source.is_none(), "a sign-in found on the computer is offered, never used");
         assert!(choose(&Saved::default(), &Connect { model: Some("gpt-x".into()), ..Connect::default() }).is_err());
+    }
+
+    #[test]
+    fn whose_key_is_always_a_choice_someone_made() {
+        let source = |s: &Saved, key, found| summary(s, key, found).source;
+        let borrowing = Saved { borrow: true, ..Saved::default() };
+        assert_eq!(source(&Saved::default(), true, true), Some(Source::Key));
+        assert_eq!(source(&borrowing, true, true), Some(Source::Computer));
+        assert_eq!(source(&borrowing, true, false), None, "a sign-in that's gone isn't quietly replaced by the key");
+        assert_eq!(source(&server("http://localhost:1/v1", ""), true, true), Some(Source::Open));
+        // Settings saved before there was a choice don't count as one.
+        let old: Saved = serde_json::from_str(r#"{"provider":"anthropic","model":null,"compatible":null}"#).unwrap();
+        assert_eq!((old.borrow, old.tested), (false, false));
+        let typed = Connect { borrow: true, key: Some("k".into()), ..Connect::default() };
+        assert!(!choose(&Saved::default(), &typed).unwrap().0.borrow, "a key that was typed wins");
+    }
+
+    #[test]
+    fn a_change_has_to_be_tested_again() {
+        let now = Saved { tested: true, ..server("https://one.example/v1", "secret") };
+        assert!(summary(&now, false, false).tested);
+        assert!(!choose(&now, &ask("https://one.example/v1", None)).unwrap().0.tested);
+        assert!(!choose(&now, &Connect::default()).unwrap().0.tested);
+        assert!(!summary(&Saved { tested: true, ..Saved::default() }, false, false).tested, "nothing connected, nothing tested");
+    }
+
+    #[test]
+    fn a_test_asks_for_next_to_nothing_and_sends_nothing_of_yours() {
+        let h = hello();
+        assert!(h.max_tokens <= 200 && h.tools.is_empty() && h.output.is_none() && h.messages.len() == 1);
+    }
+
+    #[test]
+    fn a_test_says_what_is_wrong_and_never_repeats_the_key() {
+        use std::io::{Read, Write};
+        let answer = |status: &str, body: &str| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = format!("http://{}/v1", l.local_addr().unwrap());
+            let reply = format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            std::thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let _ = s.read(&mut [0; 16384]).unwrap();
+                s.write_all(reply.as_bytes()).unwrap();
+            });
+            tauri::async_runtime::block_on(ask_of(&server(&at, "k-123"), hello(), |_| ())).map(|r| r.text()).map_err(|e| e.to_string())
+        };
+        assert_eq!(answer("200 OK", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\n").unwrap(), "OK");
+        let denied = answer("401 Unauthorized", r#"{"error":{"message":"bad key k-123"}}"#).unwrap_err();
+        assert!(denied.contains("turned the key down") && !denied.contains("k-123"), "{denied}");
+        assert!(answer("404 Not Found", "{}").unwrap_err().contains("no model called m"));
+        let nobody = tauri::async_runtime::block_on(ask_of(&server("http://127.0.0.1:9/v1", "k-123"), hello(), |_| ())).unwrap_err().to_string();
+        assert!(nobody.contains("couldn't reach") && !nobody.contains("k-123"), "{nobody}");
+        let wrong = |k| anthropic_api::refused(k, "claude-x", "?").to_string();
+        assert!(wrong(anthropic::ApiErrorKind::Authentication).contains("key down"));
+        assert!(wrong(anthropic::ApiErrorKind::NotFound).contains("claude-x"));
     }
 
     #[test]

@@ -1,0 +1,120 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.parse-json",
+  "version": "1.0.0",
+  "title": "Read JSON",
+  "description": "Turns JSON text into data other blocks can use, or says what's wrong with it.",
+  "documentation": "Connect text. Its data goes to Pick Part, Write JSON, Data Table or any block that takes data. Example: Text Editor → Read JSON → Pick Part with the path items.0.name.\n\nText that isn't JSON gives no data, sets valid to no, and puts the reason in problem.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "data": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "valid": {
+        "type": "value",
+        "schema": "matter.boolean@1"
+      },
+      "problem": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "status",
+        "from": "output:problem",
+        "tone": "error"
+      },
+      {
+        "type": "when",
+        "from": "output:valid",
+        "child": {
+          "type": "status",
+          "text": "This is valid JSON.",
+          "tone": "success"
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "reads data",
+      "inputs": {
+        "text": " {\"a\":[1,null]} "
+      },
+      "expect": {
+        "outputs": {
+          "data": {
+            "a": [
+              1,
+              null
+            ]
+          },
+          "valid": true,
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "empty is neither right nor wrong",
+      "inputs": {
+        "text": "  "
+      },
+      "expect": {
+        "outputs": {
+          "data": null,
+          "valid": null,
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "malformed says no",
+      "inputs": {
+        "text": "{\"a\":}"
+      },
+      "expect": {
+        "outputs": {
+          "data": null,
+          "valid": false
+        }
+      }
+    },
+    {
+      "name": "a bare number is JSON",
+      "inputs": {
+        "text": "7"
+      },
+      "expect": {
+        "outputs": {
+          "data": 7,
+          "valid": true
+        }
+      }
+    }
+  ]
+}

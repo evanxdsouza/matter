@@ -1,7 +1,7 @@
 // The editor's model: a draft is the live head plus a list of patch ops. Saving goes through
 // the same preview → approve → commit path every change takes (blueprint sections 19–20).
 import { configDefaults, validateGraph, type Diagnostic, type Graph, type Manifest, type PackageIndex } from "@matter/protocol";
-import { applyPatch, commitProposal, previewProposal, rollback, type PatchOp, type Preview, type Proposal, type Revision, type RevisionStore } from "@matter/runtime";
+import { applyPatch, commitProposal, MAX_OPS, previewProposal, rollback, type PatchOp, type Preview, type Proposal, type Revision, type RevisionStore } from "@matter/runtime";
 
 export const draftOf = (head: Graph, ops: readonly PatchOp[], packages: PackageIndex) => {
   const patched = applyPatch(head, ops);
@@ -67,6 +67,14 @@ export const freshId = (graph: Graph, base: string) => {
 };
 
 export const plain = (ds: Diagnostic[]) => ds.filter((d) => d.severity === "error").map((d) => d.message).join("; ");
+
+/** What's been done to a draft, and what's been undone and could come back. One step is one thing the person did. */
+export type Steps = { done: PatchOp[][]; undone: PatchOp[][] };
+export const NO_STEPS: Steps = { done: [], undone: [] };
+/** Null when there'd be more changes than one save can hold. */
+export const stepOn = ({ done }: Steps, ops: PatchOp[]): Steps | null => (done.flat().length + ops.length > MAX_OPS ? null : { done: [...done, ops], undone: [] });
+export const stepBack = ({ done, undone }: Steps): Steps => (done.length ? { done: done.slice(0, -1), undone: [done.at(-1)!, ...undone] } : { done, undone });
+export const stepForward = ({ done, undone }: Steps): Steps => (undone.length ? { done: [...done, undone[0]!], undone: undone.slice(1) } : { done, undone });
 
 export type SaveResult = { ok: true; revision: Revision } | { ok: false; error: string };
 

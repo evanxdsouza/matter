@@ -1,0 +1,289 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.group-rows",
+  "version": "1.0.0",
+  "title": "Group Rows",
+  "description": "Groups rows by a column and counts or adds up each group.",
+  "documentation": "Connect rows and choose what to group by. Each group comes out with a label, a value and how many rows it has, biggest first, ready for a Chart. Example: expenses grouped by Category, adding up Amount.\n\nA value that isn't a number is left out of sums and averages.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "groups": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "by": {
+        "type": "string",
+        "title": "Group by",
+        "maxLength": 200,
+        "default": ""
+      },
+      "work": {
+        "title": "For each group",
+        "enum": [
+          "Count them",
+          "Add up",
+          "Average",
+          "Smallest",
+          "Largest"
+        ],
+        "default": "Count them"
+      },
+      "of": {
+        "type": "string",
+        "title": "Column to work on",
+        "maxLength": 200,
+        "default": ""
+      }
+    }
+  },
+  "state": {
+    "by": null,
+    "work": null,
+    "of": null,
+    "counting": true,
+    "hint": "",
+    "columns": []
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "input",
+            "state": "by",
+            "label": "Group by",
+            "as": "select",
+            "choices": "state:columns"
+          },
+          {
+            "type": "input",
+            "state": "work",
+            "label": "For each group",
+            "as": "select",
+            "options": [
+              "Count them",
+              "Add up",
+              "Average",
+              "Smallest",
+              "Largest"
+            ]
+          },
+          {
+            "type": "when",
+            "from": "state:counting",
+            "is": false,
+            "child": {
+              "type": "input",
+              "state": "of",
+              "label": "Of",
+              "as": "select",
+              "choices": "state:columns"
+            }
+          }
+        ]
+      },
+      {
+        "type": "status",
+        "from": "state:hint",
+        "tone": "info"
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "text": "Groups",
+            "style": "muted"
+          },
+          {
+            "type": "text",
+            "from": "output:count"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "counts",
+      "config": {
+        "by": "city"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "name": "Ada",
+            "city": "London",
+            "age": 36
+          },
+          {
+            "name": "Alan",
+            "city": "London",
+            "age": 41
+          },
+          {
+            "name": "Grace",
+            "city": "New York",
+            "age": 85
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "groups": [
+            {
+              "label": "London",
+              "value": 2,
+              "rows": 2
+            },
+            {
+              "label": "New York",
+              "value": 1,
+              "rows": 1
+            }
+          ],
+          "count": 2
+        }
+      }
+    },
+    {
+      "name": "averages, leaving out words",
+      "config": {
+        "by": "k",
+        "work": "Average",
+        "of": "n"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "k": "a",
+            "n": 1
+          },
+          {
+            "k": "a",
+            "n": "2"
+          },
+          {
+            "k": "a",
+            "n": "x"
+          },
+          {
+            "k": "",
+            "n": 5
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "groups": [
+            {
+              "label": "(blank)",
+              "value": 5,
+              "rows": 1
+            },
+            {
+              "label": "a",
+              "value": 1.5,
+              "rows": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "adds decimals without dust",
+      "config": {
+        "by": "k",
+        "work": "Add up",
+        "of": "n"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "k": 1,
+            "n": 0.1
+          },
+          {
+            "k": 1,
+            "n": 0.2
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "groups": [
+            {
+              "label": "1",
+              "value": 0.3,
+              "rows": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no column chosen is no groups",
+      "inputs": {
+        "rows": [
+          {
+            "name": "Ada",
+            "city": "London",
+            "age": 36
+          },
+          {
+            "name": "Alan",
+            "city": "London",
+            "age": 41
+          },
+          {
+            "name": "Grace",
+            "city": "New York",
+            "age": 85
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "groups": [],
+          "count": 0
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": "a"
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

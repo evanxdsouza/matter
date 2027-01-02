@@ -12,7 +12,7 @@ Download the `.dmg` from [Releases](https://github.com/evanxdsouza/matter/releas
 
 The beta isn't signed with an Apple Developer ID yet, so macOS refuses to open it the first time. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once.
 
-On the first screen, paste your AI key (Anthropic, OpenAI, or a server that works like OpenAI's), or start without one. **Plain words**, one of the ready-made apps, puts the key to use. To change what it asks, open Change → Advanced and edit the block's instructions.
+Press **Start building**. Nothing needs an account, and most ready-made apps work offline. A few blocks ask an AI model; for those, paste a key of your own (Anthropic, OpenAI, or a server that works like OpenAI's) on the first screen or later under **AI key**.
 
 ## Build it
 
@@ -40,8 +40,9 @@ npm test && (cd apps/desktop/src-tauri && cargo test)
 
 ## What you can do
 
-- **Make an app.** Start blank, put blocks together, start from a ready-made app, or say what you want to keep track of. Each app keeps its own data.
-- **Change it.** Change adds a list, search box, filter, count, total, form or note with no wiring. Compose (Change → Advanced) is the whole canvas: every port shows what it carries, and a connection that can't work is refused with the reason.
+- **Make an app.** Start blank, start from a ready-made app, or build from components: choose the parts and Matter joins up the ones that fit. Or say what you want to keep track of. Each app keeps its own data.
+- **Edit it.** In **Edit**, add, move, copy, replace and remove blocks on the app itself, try it, then save or discard. Compose is the same draft as a canvas of connections: every port shows what it carries, and one that can't work is refused with the reason.
+- **Find anything.** ⌘K searches your apps, blocks and every action on the screen you're on.
 - **Make a block.** In the workshop, build one from other blocks or from a little JavaScript, say what goes in and out, try it, test it and save a version. Or select blocks in Compose and choose **Make a component from…**. Code runs sealed off, with no access to your files, the web or your data.
 - **Share a block.** Export it as a file. Opening one in Catalogue shows what's inside, what it will ask for and its test results before anything is installed. See [docs/packages](docs/packages/README.md).
 - **Ask a model.** The Ask a Model block sends the text you connect to it, when you press its button, with your own key. The key stays in the macOS Keychain.
@@ -57,7 +58,7 @@ Your data is in `~/Library/Application Support/dev.matter.community/`. [docs/PRI
 |---|---|
 | `packages/protocol` | Graph and manifest contracts, validation, digests |
 | `packages/runtime` | Patches, previews, commits, rollback, the execution session, components, the sandbox and the generic block library |
-| `apps/desktop/src` | The interface: blocks, Change, Compose, Data, History, Catalogue, the workshop |
+| `apps/desktop/src` | The interface: blocks, Edit, Compose, Data, History, Catalogue, the workshop |
 | `apps/desktop/src-tauri` | The Rust host: SQLite, files, grants, the web, the model connection, backups |
 | `examples/components` | Components as folders, the ones the ready-made apps use |
 | `docs/` | Design decisions, data, runtime, the package format, privacy |

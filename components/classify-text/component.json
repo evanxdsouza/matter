@@ -1,0 +1,300 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.classify-text",
+  "version": "1.0.0",
+  "title": "Sort into Kinds",
+  "description": "Asks your AI provider which of your kinds the connected text belongs to, and why.",
+  "documentation": "Connect text, and write your own kinds into what to ask for. Example: a pasted email → Sort into Kinds → Filter Rows or a card.\n\nAn answer in the wrong shape is refused rather than passed on. A model can still choose wrongly, so check what matters.\n\nNeeds an AI provider connected with your own key. It sends the connected text to that provider when someone presses the button, and never before. Your provider may charge for it. Nothing is kept unless another block saves it.",
+  "capabilities": [
+    "ai.generate"
+  ],
+  "dependencies": {
+    "matter.ask-model": "1.0.0",
+    "matter.pick": "1.0.0"
+  },
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "ask": {
+        "type": "action",
+        "schema": "matter.trigger@1"
+      }
+    },
+    "outputs": {
+      "label": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "reason": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "done": {
+        "type": "event",
+        "schema": "matter.result@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "title": "Button",
+        "minLength": 1,
+        "maxLength": 80,
+        "default": "Sort it"
+      },
+      "instructions": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "title": "What to ask for",
+        "default": "Choose the one that fits this text best: Praise, Complaint, Question, Other. Put it in label, exactly as written here, and give the reason in one short sentence."
+      },
+      "shape": {
+        "type": "object",
+        "title": "Shape of the answer (JSON Schema)",
+        "default": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "label",
+            "reason"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "entry": {
+    "type": "composite",
+    "graph": {
+      "instances": {
+        "ask": {
+          "package": "matter.ask-model@1.0.0",
+          "config": {
+            "label": {
+              "$config": "label"
+            },
+            "instructions": {
+              "$config": "instructions"
+            },
+            "schema": {
+              "$config": "shape"
+            }
+          }
+        },
+        "label": {
+          "package": "matter.pick@1.0.0",
+          "config": {
+            "path": "label"
+          }
+        },
+        "reason": {
+          "package": "matter.pick@1.0.0",
+          "config": {
+            "path": "reason"
+          }
+        }
+      },
+      "edges": [
+        {
+          "id": "label",
+          "from": {
+            "instance": "ask",
+            "port": "data"
+          },
+          "to": {
+            "instance": "label",
+            "port": "data"
+          }
+        },
+        {
+          "id": "reason",
+          "from": {
+            "instance": "ask",
+            "port": "data"
+          },
+          "to": {
+            "instance": "reason",
+            "port": "data"
+          }
+        }
+      ],
+      "expose": {
+        "inputs": {
+          "text": [
+            {
+              "instance": "ask",
+              "port": "text"
+            }
+          ],
+          "ask": [
+            {
+              "instance": "ask",
+              "port": "ask"
+            }
+          ]
+        },
+        "outputs": {
+          "label": {
+            "instance": "label",
+            "port": "text"
+          },
+          "reason": {
+            "instance": "reason",
+            "port": "text"
+          },
+          "done": {
+            "instance": "ask",
+            "port": "done"
+          }
+        }
+      }
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "block",
+        "block": "ask"
+      },
+      {
+        "type": "text",
+        "from": "output:label",
+        "style": "title",
+        "empty": "The kind will show here."
+      },
+      {
+        "type": "text",
+        "from": "output:reason",
+        "style": "muted"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "gives the kind and the reason",
+      "inputs": {
+        "text": "It broke."
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "result": {
+            "text": "{}",
+            "data": {
+              "label": "Complaint",
+              "reason": "It broke."
+            }
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "outputs": {
+          "label": "Complaint",
+          "reason": "It broke."
+        },
+        "results": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "name": "refuses an answer in the wrong shape",
+      "inputs": {
+        "text": "It broke."
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "result": {
+            "text": "{}",
+            "data": {
+              "label": 3
+            }
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "MODEL_OUTPUT"
+        ]
+      }
+    },
+    {
+      "name": "says so when no provider is connected",
+      "inputs": {
+        "text": "Hello"
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "no model is connected: add an API key"
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "NOT_FOUND"
+        ]
+      }
+    },
+    {
+      "name": "sends nothing when there's nothing to send",
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "NOTHING_TO_ASK"
+        ]
+      }
+    },
+    {
+      "name": "sends nothing until it's pressed",
+      "inputs": {
+        "text": "Hello"
+      },
+      "expect": {
+        "events": {
+          "done": 0
+        }
+      }
+    }
+  ]
+}

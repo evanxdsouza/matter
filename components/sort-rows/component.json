@@ -1,0 +1,181 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.sort-rows",
+  "version": "1.0.0",
+  "title": "Sort Rows",
+  "description": "Puts rows in order by one column.",
+  "documentation": "Connect rows and choose a column. Numbers go by size, words from A to Z, and blanks always go last. Example: Group Rows → Sort Rows by label → Chart.\n\nRows that tie keep the order they came in.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "column": {
+        "type": "string",
+        "title": "Column",
+        "maxLength": 200,
+        "default": ""
+      },
+      "order": {
+        "title": "Order",
+        "enum": [
+          "Smallest first",
+          "Largest first"
+        ],
+        "default": "Smallest first"
+      }
+    }
+  },
+  "state": {
+    "column": null,
+    "order": null,
+    "columns": []
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "row",
+    "children": [
+      {
+        "type": "input",
+        "state": "column",
+        "label": "Sort by",
+        "as": "select",
+        "choices": "state:columns"
+      },
+      {
+        "type": "input",
+        "state": "order",
+        "label": "Order",
+        "as": "select",
+        "options": [
+          "Smallest first",
+          "Largest first"
+        ]
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "largest first, blanks last",
+      "config": {
+        "column": "n",
+        "order": "Largest first"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "n": 2
+          },
+          {
+            "n": null
+          },
+          {
+            "n": 10
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "n": 10
+            },
+            {
+              "n": 2
+            },
+            {
+              "n": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "words, whatever their case",
+      "config": {
+        "column": "w"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "w": "b"
+          },
+          {
+            "w": "A"
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "w": "A"
+            },
+            {
+              "w": "b"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no column leaves them alone",
+      "inputs": {
+        "rows": [
+          2,
+          1
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "value": 2
+            },
+            {
+              "value": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no rows",
+      "expect": {
+        "outputs": {
+          "rows": []
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": 7
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

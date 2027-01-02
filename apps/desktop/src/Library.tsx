@@ -1,15 +1,20 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Graph } from "@matter/protocol";
-import { blankGraph, createAppFromGraph, graphFromTemplate, newAppId, type AppSummary, type Template } from "./apps";
+import { Assemble } from "./Assemble";
+import { blankGraph, graphFromTemplate, newAppId, type AppSummary, type Template } from "./apps";
 import { packages } from "./builtins";
-import { Cover, tint } from "./bricks";
+import { Brick, Cover, tint } from "./bricks";
+import { lookInside } from "./catalog";
 import { useEdition } from "./edition";
 import { Icon } from "./icons";
 import { Maker } from "./Maker";
 import { ModelButton } from "./Model";
 import { STARTERS, type Starter } from "./simple";
-import { appLibrary, errorText, isHostError, newAppStore, revisionStore } from "./host";
-import { installFor } from "./install";
+import { appLibrary, errorText, isHostError, revisionStore } from "./host";
+import { makeApp, shelf } from "./install";
+
+/** What to open the library on: a starter to look over, or the components to build from. */
+export type Look = Template | "components";
 
 type Props = {
   person?: string;
@@ -17,6 +22,9 @@ type Props = {
   apps: AppSummary[];
   templates: Template[];
   note?: string;
+  start?: Look;
+  /** The way to everything else, kept by the shell. */
+  find: ReactNode;
   /** `way` is where the new app opens: on its blocks, or the way the edition wants it. */
   onOpen: (appId: string, way?: "blocks" | "edition") => void;
   onWorkshop: () => void;
@@ -87,13 +95,15 @@ const LOOSE = [["--blue", 0, 1, 4, 2], ["--yellow", 4, 2, 2, 3], ["--green", 6, 
 
 const STUDS = ["--blue", "--green", "--yellow", "--red", "--sky"];
 
-export const Library = ({ person, onRename, apps, templates, note, onOpen, onWorkshop, onChanged }: Props) => {
+export const Library = ({ person, onRename, apps, templates, note, start, find, onOpen, onWorkshop, onChanged }: Props) => {
   const graphs = useGraphs(apps);
   const ours = useEdition().start;
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [making, setMaking] = useState<Starter | null>(null);
-  const [asking, setAsking] = useState<{ template: Template; value: string } | null>(null);
+  const [look, setLook] = useState(start);
+  useEffect(() => setLook(start), [start]);
+  const starters = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,20 +119,19 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
     }
   };
 
-  // The host asks natively for any access the new app's blocks declare; a blank app asks for none.
-  const create = (fallbackName: string, template?: Template, way?: "blocks" | "edition", answer?: string) =>
+  const make = (called: string, graph: (id: string) => Graph, way?: "blocks" | "edition") =>
     run(async () => {
       const id = newAppId();
-      const graph = template ? graphFromTemplate(template, id) : blankGraph(id);
-      if (template?.ask && answer !== undefined) graph.instances[template.ask.instance]!.config![template.ask.key] = answer.trim();
-      // Components a template is made with are installed first. That alone gives them no access.
-      await installFor(graph);
-      await createAppFromGraph(newAppStore({ name: name.trim() || fallbackName }), packages, graph);
+      await makeApp(name.trim() || called, graph(id));
       setName("");
-      setAsking(null);
       onOpen(id, way);
     });
-  const start = (t: Template) => (t.ask ? setAsking({ template: t, value: String(t.graph.instances[t.ask.instance]?.config?.[t.ask.key] ?? "") }) : void create(t.name, t));
+  const fromStarter = (t: Template, answer?: string) =>
+    make(t.name, (id) => {
+      const graph = graphFromTemplate(t, id);
+      if (t.ask && answer !== undefined) graph.instances[t.ask.instance]!.config![t.ask.key] = answer.trim();
+      return graph;
+    });
 
   const rename = (id: string, to: string) =>
     run(async () => {
@@ -136,13 +145,13 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
       if (await appLibrary.remove(app.id)) await onChanged(`Deleted ${app.name}. A backup was made first.`);
     });
 
-  if (making) {
-    const back = () => {
-      setError(null);
-      setMaking(null);
-    };
-    return <Maker start={making} busy={busy} error={error} run={run} onOpen={onOpen} onBack={back} />;
-  }
+  const back = () => {
+    setError(null);
+    setMaking(null);
+    setLook(undefined);
+  };
+  if (making) return <Maker start={making} busy={busy} error={error} run={run} onOpen={onOpen} onBack={back} />;
+  if (look === "components") return <Assemble busy={busy} error={error} onBack={back} onMake={(graph) => void make("Untitled app", (id) => ({ ...graph, appId: id }))} />;
 
   return (
     <main className="library">
@@ -152,8 +161,8 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
       <header data-tauri-drag-region>
         <p className="brand">matter.</p>
         {apps.length ? <Greeting person={person} onRename={onRename} /> : <h1>{person ? `Let's make your first app, ${person}` : "Let's make your first app"}</h1>}
-        {apps.length === 0 && <p className="lede">Start from nothing, from blocks{ours ? `, from one of the apps below, ${ours.lede}` : ", or from one of the apps below"}.</p>}
-        <ModelButton />
+        {apps.length === 0 && <p className="lede">Start from nothing, from components{ours ? `, from an app that already works, ${ours.lede}` : ", or from an app that already works"}.</p>}
+        <div className="library-tools">{find}<ModelButton /></div>
       </header>
       {note && <p className="message" role="status">{note}</p>}
       {error && <p className="message error" role="alert">{error}</p>}
@@ -202,22 +211,16 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
           <input aria-label="Name for the new app" placeholder="Name your app (optional)" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </div>
         <ul className="ways">
-          <li><button onClick={() => create("Untitled app")} disabled={busy}><Icon name="workspace" /><strong>Blank app</strong><span className="muted small">An empty baseplate. No data, no setup.</span></button></li>
-          <li><button onClick={() => create("Untitled app", undefined, "blocks")} disabled={busy}><Icon name="compose" /><strong>Put blocks together</strong><span className="muted small">Pick blocks and components, and wire them up.</span></button></li>
-          {ours && <li><button onClick={() => create("Untitled app", undefined, "edition")} disabled={busy}>{ours.icon}<strong>{ours.title}</strong><span className="muted small">{ours.hint}</span></button></li>}
-          <li><button onClick={onWorkshop} disabled={busy}><Icon name="catalogue" /><strong>Make a block</strong><span className="muted small">Open the workshop and make one your apps can share.</span></button></li>
+          <li><button onClick={() => make("Untitled app", blankGraph, "blocks")} disabled={busy}><Icon name="workspace" /><strong>Start blank</strong><span className="muted small">An empty app. Add the first block straight away.</span></button></li>
+          <li><button onClick={() => starters.current?.scrollIntoView({ block: "start" })} disabled={busy}><Icon name="copy" /><strong>Start from an application</strong><span className="muted small">Take one that works and make it yours.</span></button></li>
+          <li><button onClick={() => setLook("components")} disabled={busy}><Icon name="compose" /><strong>Build from components</strong><span className="muted small">Choose the parts you need and connect them.</span></button></li>
+          {ours && <li><button onClick={() => make("Untitled app", blankGraph, "edition")} disabled={busy}>{ours.icon}<strong>{ours.title}</strong><span className="muted small">{ours.hint}</span></button></li>}
         </ul>
-        <h2>Start from one of these</h2>
-        {asking && (
-          <form className="data-card ask-first" onSubmit={(e) => (e.preventDefault(), void create(asking.template.name, asking.template, undefined, asking.value))}>
-            <label>{asking.template.ask!.label}<input autoFocus required value={asking.value} maxLength={2000} onChange={(e) => setAsking({ ...asking, value: e.target.value })} /></label>
-            <div className="actions"><button className="primary" disabled={busy || !asking.value.trim()}>Make {asking.template.name}</button><button type="button" onClick={() => setAsking(null)}>Cancel</button></div>
-          </form>
-        )}
+        <h2 ref={starters}>Start from an application</h2>
         <ul className="templates">
           {templates.map((t) => (
             <li key={t.id} className="app-card">
-              <button className="app-open" onClick={() => start(t)} disabled={busy}>
+              <button className="app-open" onClick={() => setLook(t)} disabled={busy} aria-haspopup="dialog">
                 <Cover graph={t.graph} />
                 <span className="template-text">
                   <strong>{t.name}</strong>
@@ -227,6 +230,7 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
             </li>
           ))}
         </ul>
+        {look && <StarterBox key={look.id} template={look} name={name.trim()} busy={busy} error={error} onMake={(answer) => void fromStarter(look, answer)} onClose={back} />}
         <h2 className="shelf-title">Or keep track of something</h2>
         <ul className="starters">
           {STARTERS.map((s, i) => (
@@ -234,7 +238,36 @@ export const Library = ({ person, onRename, apps, templates, note, onOpen, onWor
           ))}
           <li><button style={tint("var(--grey)")} onClick={() => setMaking({ name: "", details: [{ label: "", kind: "text", choices: "" }] })} disabled={busy}><span className="brick" aria-hidden />Something else</button></li>
         </ul>
+        <p className="muted">None of these do what you need? <button className="link" onClick={onWorkshop}>Make a block of your own in the workshop</button></p>
       </section>
     </main>
+  );
+};
+
+/** A starter, looked over before it's made: what's in it, what it will ask for, and whether it works alone. */
+const StarterBox = ({ template: t, name, busy, error, onMake, onClose }: { template: Template; name: string; busy: boolean; error: string | null; onMake: (answer?: string) => void; onClose: () => void }) => {
+  const box = useRef<HTMLDialogElement>(null);
+  const [answer, setAnswer] = useState(String((t.ask && t.graph.instances[t.ask.instance]?.config?.[t.ask.key]) ?? ""));
+  const { blocks, access, ai, web } = useMemo(() => lookInside(t.graph, new Map([...shelf, ...packages])), [t]);
+  useEffect(() => box.current?.showModal(), []);
+  return (
+    <dialog ref={box} className="starter-box" aria-labelledby="starter-name" onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), onMake(t.ask && answer))}>
+        <Cover graph={t.graph} named />
+        <h2 id="starter-name">{t.name}</h2>
+        <p>{t.description}</p>
+        <p className="small">{ai ? "Some of its blocks ask a model, so those need your AI key. The rest work without one." : web ? "Needs the internet to load pages. No AI key." : "Works offline, with no AI key."}</p>
+        <h3>What's in it</h3>
+        <ul className="parts-in">{blocks.map((m) => <li key={m.id}><Brick of={m} />{m.title}</li>)}</ul>
+        <h3>What it will ask you to allow</h3>
+        {access.length ? <ul className="field-list small">{access.map((a) => <li key={a}>{a}</li>)}</ul> : <p className="muted small">Nothing.</p>}
+        {t.ask && <label>{t.ask.label}<input required value={answer} maxLength={2000} onChange={(e) => setAnswer(e.target.value)} /></label>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions">
+          <button className="primary" autoFocus disabled={busy || (!!t.ask && !answer.trim())}>{busy ? "Making it…" : `Make ${name || "this app"}`}</button>
+          <button type="button" onClick={() => box.current?.close()}>Cancel</button>
+        </div>
+      </form>
+    </dialog>
   );
 };

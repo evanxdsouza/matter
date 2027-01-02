@@ -1,0 +1,106 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.data-table",
+  "version": "1.0.0",
+  "title": "Data Table",
+  "description": "Shows rows as a table, with how many there are.",
+  "documentation": "Connect rows from Read CSV, Filter Rows or any block that gives a list. It shows 100 at a time. Example: Read CSV → Data Table.\n\nThis one shows data that isn't kept in a list of Matter's. For records, use Collection Table, which can edit them.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "columns": {
+        "type": "value",
+        "schema": "matter.list@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "table",
+        "from": "input:rows",
+        "empty": "No rows yet."
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "text": "Rows",
+            "style": "muted"
+          },
+          {
+            "type": "text",
+            "from": "output:count"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "counts rows and columns",
+      "inputs": {
+        "rows": [
+          {
+            "a": 1
+          },
+          {
+            "b": 2
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "count": 2,
+          "columns": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "name": "no rows",
+      "expect": {
+        "outputs": {
+          "count": 0,
+          "columns": []
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": "a"
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

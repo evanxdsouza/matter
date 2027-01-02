@@ -1,0 +1,263 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.chart",
+  "version": "1.0.0",
+  "title": "Chart",
+  "description": "Draws rows as bars, a line or a pie.",
+  "documentation": "Connect rows. Use bars to compare, a line for something changing over time, and a pie for a few parts of a whole. Example: Read CSV → Group Rows by City → Chart.\n\nBars show the first 30 rows and a line the first 1,000. A pie keeps the five biggest and puts the rest in Other. Under the chart, See the numbers has the same data as a table.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "points": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "title": "Draw",
+        "enum": [
+          "Bars",
+          "Line",
+          "Pie"
+        ],
+        "default": "Bars"
+      },
+      "label": {
+        "type": "string",
+        "title": "Name each one by",
+        "maxLength": 200,
+        "description": "Empty uses the first column of words.",
+        "default": ""
+      },
+      "value": {
+        "type": "string",
+        "title": "Measure",
+        "maxLength": 200,
+        "description": "Empty uses the first column of numbers.",
+        "default": ""
+      },
+      "controls": {
+        "type": "boolean",
+        "title": "Show the choices above the chart",
+        "default": true
+      }
+    }
+  },
+  "state": {
+    "kind": null,
+    "label": null,
+    "value": null,
+    "columns": []
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "when",
+        "from": "config:controls",
+        "child": {
+          "type": "row",
+          "children": [
+            {
+              "type": "input",
+              "state": "kind",
+              "label": "Draw",
+              "as": "select",
+              "options": [
+                "Bars",
+                "Line",
+                "Pie"
+              ]
+            },
+            {
+              "type": "input",
+              "state": "label",
+              "label": "Name by",
+              "as": "select",
+              "choices": "state:columns"
+            },
+            {
+              "type": "input",
+              "state": "value",
+              "label": "Measure",
+              "as": "select",
+              "choices": "state:columns"
+            }
+          ]
+        }
+      },
+      {
+        "type": "when",
+        "from": "state:kind",
+        "is": "Bars",
+        "child": {
+          "type": "chart",
+          "as": "bar",
+          "from": "output:points",
+          "title": "Bars",
+          "empty": "Connect rows with a column of numbers to draw them."
+        }
+      },
+      {
+        "type": "when",
+        "from": "state:kind",
+        "is": "Line",
+        "child": {
+          "type": "chart",
+          "as": "line",
+          "from": "output:points",
+          "title": "Line",
+          "empty": "Connect rows with a column of numbers to draw them."
+        }
+      },
+      {
+        "type": "when",
+        "from": "state:kind",
+        "is": "Pie",
+        "child": {
+          "type": "chart",
+          "as": "pie",
+          "from": "output:points",
+          "title": "Pie",
+          "empty": "Connect rows with a column of numbers to draw them."
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "picks sensible columns",
+      "inputs": {
+        "rows": [
+          {
+            "name": "Ada",
+            "city": "London",
+            "age": 36
+          },
+          {
+            "name": "Alan",
+            "city": "London",
+            "age": 41
+          },
+          {
+            "name": "Grace",
+            "city": "New York",
+            "age": 85
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "points": [
+            {
+              "label": "Ada",
+              "value": 36
+            },
+            {
+              "label": "Alan",
+              "value": 41
+            },
+            {
+              "label": "Grace",
+              "value": 85
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "numbers them when there's no name",
+      "inputs": {
+        "rows": [
+          3,
+          1
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "points": [
+            {
+              "label": "1",
+              "value": 3
+            },
+            {
+              "label": "2",
+              "value": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a gap stays a gap",
+      "config": {
+        "label": "k",
+        "value": "n"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "k": "a",
+            "n": ""
+          },
+          {
+            "k": "b",
+            "n": "2"
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "points": [
+            {
+              "label": "a",
+              "value": null
+            },
+            {
+              "label": "b",
+              "value": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nothing connected",
+      "expect": {
+        "outputs": {
+          "points": []
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": {
+          "a": 1
+        }
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

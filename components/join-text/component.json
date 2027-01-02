@@ -1,0 +1,131 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.join-text",
+  "version": "1.0.0",
+  "title": "Join Text",
+  "description": "Puts a list together as one piece of text.",
+  "documentation": "Connect a list. For rows, name the column to use. Example: Filter Rows → Join Text with the column email and a comma gives a line to paste into a message.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "items": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "with": {
+        "title": "Put between them",
+        "enum": [
+          "A new line",
+          "A blank line",
+          "A comma",
+          "A space",
+          "My own mark"
+        ],
+        "default": "A new line"
+      },
+      "mark": {
+        "type": "string",
+        "title": "My own mark",
+        "maxLength": 200,
+        "default": ""
+      },
+      "column": {
+        "type": "string",
+        "title": "Column to use",
+        "maxLength": 200,
+        "description": "When the list is rows.",
+        "default": ""
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "text",
+    "text": "Puts the list together as one text.",
+    "style": "muted"
+  },
+  "tests": [
+    {
+      "name": "a line each",
+      "inputs": {
+        "items": [
+          "a",
+          2,
+          null
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "a\n2"
+        }
+      }
+    },
+    {
+      "name": "one column of rows",
+      "config": {
+        "with": "A comma",
+        "column": "name"
+      },
+      "inputs": {
+        "items": [
+          {
+            "name": "Ada",
+            "city": "London",
+            "age": 36
+          },
+          {
+            "name": "Alan",
+            "city": "London",
+            "age": 41
+          },
+          {
+            "name": "Grace",
+            "city": "New York",
+            "age": 85
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "Ada, Alan, Grace"
+        }
+      }
+    },
+    {
+      "name": "nothing connected",
+      "expect": {
+        "outputs": {
+          "text": ""
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "items": "ab"
+      },
+      "expect": {
+        "error": "items has to be a list"
+      }
+    }
+  ]
+}

@@ -25,15 +25,23 @@ export const configRef = (v: unknown): string | undefined =>
 export type UiNode =
   | { type: "column" | "row"; children: UiNode[] }
   | { type: "tabs"; tabs: { title: string; child: UiNode }[] }
-  | { type: "text"; text?: string; from?: string; style?: "title" | "muted" }
+  | { type: "text"; text?: string; from?: string; style?: "title" | "muted"; empty?: string }
   | { type: "code"; from: string }
   | { type: "list"; from: string; title?: string; subtitle?: string; empty?: string; send?: string }
   | { type: "image"; asset: string; alt: string }
   | { type: "progress"; from: string; max?: number; label?: string }
-  | { type: "when"; from: string; child: UiNode }
-  | { type: "input"; state: string; label: string; as?: "text" | "area" | "number" | "checkbox" | "select"; options?: string[] }
+  | { type: "when"; from: string; is?: string | number | boolean; child: UiNode } // `is` left out means true
+  // `choices` is a `from`: a list worked out while it runs, such as the columns that arrived.
+  | { type: "input"; state: string; label: string; as?: "text" | "area" | "number" | "checkbox" | "select" | "date"; options?: string[]; choices?: string; hint?: string }
   | { type: "button"; label: string; send: string }
-  | { type: "block"; block: string };
+  | { type: "block"; block: string }
+  // Added in 0.2. An older Matter refuses a component that uses these, and says which one.
+  | { type: "table"; from: string; columns?: string; empty?: string }
+  | { type: "chart"; as: "bar" | "line" | "pie"; from: string; label?: string; value?: string; title?: string; empty?: string }
+  | { type: "markdown"; from: string; empty?: string }
+  | { type: "section"; title: string; child: UiNode; open?: boolean }
+  | { type: "status"; from?: string; text?: string; tone?: "info" | "success" | "warning" | "error" } // shows nothing while it has nothing to say
+  | { type: "metric"; from: string; label: string };
 
 export type ComponentTest = {
   name: string;
@@ -63,15 +71,21 @@ const NODES: Record<UiNode["type"], object> = {
   column: node({ const: "column" }, ["children"], { children: { type: "array", maxItems: 50 } }),
   row: node({ const: "row" }, ["children"], { children: { type: "array", maxItems: 50 } }),
   tabs: node({ const: "tabs" }, ["tabs"], { tabs: { type: "array", minItems: 1, maxItems: 12, items: { type: "object", required: ["title", "child"], additionalProperties: false, properties: { title: short, child: { type: "object" } } } } }),
-  text: node({ const: "text" }, [], { text: { type: "string", maxLength: 2000 }, from, style: { enum: ["title", "muted"] } }),
+  text: node({ const: "text" }, [], { text: { type: "string", maxLength: 2000 }, from, style: { enum: ["title", "muted"] }, empty: short }),
   code: node({ const: "code" }, ["from"], { from }),
   list: node({ const: "list" }, ["from"], { from, title: port, subtitle: port, empty: short, send: port }),
   image: node({ const: "image" }, ["asset", "alt"], { asset: { type: "string", pattern: ASSET }, alt: { type: "string", maxLength: 200 } }),
   progress: node({ const: "progress" }, ["from"], { from, max: { type: "number", exclusiveMinimum: 0 }, label: short }),
-  when: node({ const: "when" }, ["from", "child"], { from, child: { type: "object" } }),
-  input: node({ const: "input" }, ["state", "label"], { state: port, label: short, as: { enum: ["text", "area", "number", "checkbox", "select"] }, options: { type: "array", maxItems: 100, items: short } }),
+  when: node({ const: "when" }, ["from", "child"], { from, is: { type: ["string", "number", "boolean"] }, child: { type: "object" } }),
+  input: node({ const: "input" }, ["state", "label"], { state: port, label: short, as: { enum: ["text", "area", "number", "checkbox", "select", "date"] }, options: { type: "array", maxItems: 100, items: short }, choices: from, hint: short }),
   button: node({ const: "button" }, ["label", "send"], { label: short, send: port }),
   block: node({ const: "block" }, ["block"], { block: { type: "string", pattern: NAME } }),
+  table: node({ const: "table" }, ["from"], { from, columns: from, empty: short }),
+  chart: node({ const: "chart" }, ["as", "from"], { as: { enum: ["bar", "line", "pie"] }, from, label: port, value: port, title: short, empty: short }),
+  markdown: node({ const: "markdown" }, ["from"], { from, empty: short }),
+  section: node({ const: "section" }, ["title", "child"], { title: short, child: { type: "object" }, open: { type: "boolean" } }),
+  status: node({ const: "status" }, [], { from, text: short, tone: { enum: ["info", "success", "warning", "error"] } }),
+  metric: node({ const: "metric" }, ["from", "label"], { from, label: short }),
 };
 const nodeChecks = new Map(Object.entries(NODES).map(([type, s]) => [type, schemaCheck(s)] as const));
 
@@ -176,10 +190,12 @@ const uiProblems = (m: Manifest): Diagnostic[] => {
     if (problems.length) return bad(`${path}${problems[0]!.path}`, problems[0]!.message);
     const ui = n as UiNode; // its own schema just passed
     if ("from" in ui && ui.from) readable(path, ui.from);
+    if (ui.type === "table" && ui.columns) readable(path, ui.columns);
+    if (ui.type === "input" && ui.choices) readable(path, ui.choices);
     if ("send" in ui && ui.send) sendable(path, ui.send);
     if (ui.type === "column" || ui.type === "row") ui.children.forEach((c, i) => visit(c, `${path}/children/${i}`, depth + 1));
     if (ui.type === "tabs") ui.tabs.forEach((t, i) => visit(t.child, `${path}/tabs/${i}/child`, depth + 1));
-    if (ui.type === "when") visit(ui.child, `${path}/child`, depth + 1);
+    if (ui.type === "when" || ui.type === "section") visit(ui.child, `${path}/child`, depth + 1);
     if (ui.type === "image" && !m.assets?.[ui.asset]) bad(path, `shows ${ui.asset}, which isn't in the package`);
     if (ui.type === "block" && !inner?.[ui.block]) bad(path, `shows ${ui.block}, which isn't a block inside`);
     if (ui.type === "input" && !(ui.state in (m.state ?? {}))) bad(path, `writes ${ui.state}, which isn't in state`);

@@ -1,0 +1,86 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.first-text",
+  "version": "1.0.0",
+  "title": "First Text",
+  "description": "Passes on the first connected text that has something in it.",
+  "documentation": "Connect two places text can come from. Example: a picked file's text to first and a Text Editor to second, so an app works on a file or on what's pasted.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "first": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "second": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "used": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "text",
+    "text": "Uses the first text if there is one, and the second if not.",
+    "style": "muted"
+  },
+  "tests": [
+    {
+      "name": "the first wins",
+      "inputs": {
+        "first": "a",
+        "second": "b"
+      },
+      "expect": {
+        "outputs": {
+          "text": "a",
+          "used": 1
+        }
+      }
+    },
+    {
+      "name": "an empty first steps aside",
+      "inputs": {
+        "first": "",
+        "second": "b"
+      },
+      "expect": {
+        "outputs": {
+          "text": "b",
+          "used": 2
+        }
+      }
+    },
+    {
+      "name": "neither",
+      "expect": {
+        "outputs": {
+          "text": "",
+          "used": null
+        }
+      }
+    }
+  ]
+}

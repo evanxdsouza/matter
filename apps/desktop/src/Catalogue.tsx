@@ -90,9 +90,9 @@ export const Catalogue = ({ head, onChanged }: { head: Revision; onChanged: () =
               <p className="muted small">{m.capabilities?.length ? `Can ask for: ${m.capabilities.join(", ")}` : "Asks for no access"}</p>
             </div>
             {!installed ? null : installed.some((p) => p.key === key) ? (
-              <button onClick={() => remove(key, m.title)} disabled={busy || inUse(key)} title={inUse(key) ? "Remove its blocks in Compose first" : undefined}>{inUse(key) ? "In use" : "Remove"}</button>
+              <button onClick={() => remove(key, m.title)} disabled={busy || inUse(key)} title={inUse(key) ? "Remove its blocks in Edit first" : undefined}>{inUse(key) ? "In use" : "Remove"}</button>
             ) : (
-              <button className="primary" onClick={() => run(async () => (await installFor({ instances: { it: { package: key } } }), `Installed ${m.title}. Add it from Compose.`))} disabled={busy}>Install</button>
+              <button className="primary" onClick={() => run(async () => (await installFor({ instances: { it: { package: key } } }), `Installed ${m.title}. Add it from Edit.`))} disabled={busy}>Install</button>
             )}
           </li>
         ))}

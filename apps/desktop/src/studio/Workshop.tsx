@@ -1,7 +1,7 @@
 // The workshop: where someone makes a component, tries it on its own, and saves it as a package
 // any of their apps can use. Nothing here touches an app or its data. Trying a component runs it
 // against answers written down beside it, so it can't reach a file or the web from here.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { packageRef, validatePackage, type Manifest, type UiNode } from "@matter/protocol";
 import { applyPatch, createSession, recordedHost, runComponentTests, type PatchOp, type Revision, type Session, type TestResult } from "@matter/runtime";
 import { blockFor } from "../AppView";
@@ -15,13 +15,14 @@ import { draftHost, errorText, newAppStore, packageHost, scopedHost } from "../h
 import { Icon } from "../icons";
 import { exportPackage, installMade, refreshPackages } from "../install";
 import { implementations, sandbox } from "../runtime";
+import { useDraft } from "../useDraft";
 import { accessLines, appAround, closeInside, doors, draftFrom, INSIDE, insideOf, knobs, newCode, newComposite, nextVersion, openInside, setDoor, setKnob, testFrom, type Draft } from "./draft";
 
-type Props = { start?: Draft; onOpenApp: (appId: string) => void; onBack: () => void };
+type Props = { start?: Draft; onOpenApp: (appId: string) => void; onBack: () => void; find?: ReactNode };
 
 const mine = () => [...packages.values()].filter((m) => m.apiVersion === "matter/v2" && !isBuiltIn(packageRef(m))).sort((a, b) => a.title.localeCompare(b.title) || byVersion(b.version, a.version));
 
-export const Workshop = ({ start, onOpenApp, onBack }: Props) => {
+export const Workshop = ({ start, onOpenApp, onBack, find }: Props) => {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [open, setOpen] = useState<Draft | null>(start ?? null);
   const [title, setTitle] = useState("");
@@ -59,7 +60,7 @@ export const Workshop = ({ start, onOpenApp, onBack }: Props) => {
   return (
     <main className="page workshop">
       <header data-tauri-drag-region>
-        <button className="tab maker-back" onClick={onBack}><Icon name="back" />All apps</button>
+        <div className="workshop-nav"><button className="tab maker-back" onClick={onBack}><Icon name="back" />All apps</button>{find}</div>
         <h1>Workshop</h1>
       </header>
       <p className="muted">Make your own blocks. Put blocks you have inside a new one, or write a little code that turns one thing into another. Every app you make can use them.</p>
@@ -214,11 +215,17 @@ const Inside = ({ d, locked, onChange }: { d: Draft; locked: boolean; onChange: 
   const graph = useMemo(() => openInside(d), [d]);
   const head: Revision = { id: INSIDE, appId: INSIDE, parentId: null, graph, digest: "", author: "user", reason: "", createdAt: "" };
   if (locked) return <p className="muted">Start the next version to change what's inside.</p>;
-  const edit = (ops: PatchOp[]) => {
+  return <InsideBench head={head} onPatch={(ops) => {
     const next = applyPatch(graph, ops);
     if (next.ok) onChange(closeInside(d, next.graph, packages));
-  };
-  return <Compose head={head} session={null} onSaved={() => undefined} inside={edit} />;
+  }} />;
+};
+
+const InsideBench = ({ head, onPatch }: { head: Revision; onPatch: (ops: PatchOp[]) => void }) => {
+  const draft = useDraft(head);
+  const push = (ops: PatchOp[]) => (draft.setError(null), onPatch(ops), true);
+  // Each change goes straight to the component's own draft, so this one never holds any.
+  return <Compose draft={{ ...draft, push, connect: (from, to, instead = []) => draft.fits(from, to, instead) && push([...instead, { op: "connect", from, to }]) }} session={null} onSaved={() => undefined} inside />;
 };
 
 /** JSON in a box. What doesn't parse stays in the box, with the reason, and goes nowhere. */

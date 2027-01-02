@@ -1,0 +1,188 @@
+{
+  "format": 1,
+  "id": "extraction-workbench",
+  "name": "AI extraction workbench",
+  "description": "Paste untidy text and your AI pulls out rows to check and save. Needs your own AI key.",
+  "graph": {
+    "instances": {
+      "file": {
+        "package": "matter.file-picker@1.0.0",
+        "config": {
+          "label": "Open a file…",
+          "accept": [
+            "text"
+          ]
+        }
+      },
+      "read": {
+        "package": "matter.document-text@1.0.0"
+      },
+      "paste": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Paste (a file wins)",
+          "initial": "Met Ada Lovelace on 9 March 2026 to talk about the engine. Charles Babbage will send the drawings by 2 April 2026.",
+          "rows": 10
+        }
+      },
+      "source": {
+        "package": "matter.first-text@1.0.0"
+      },
+      "ask": {
+        "package": "matter.extract-data@1.0.0"
+      },
+      "check": {
+        "package": "matter.check-rows@1.0.0",
+        "config": {
+          "required": "name",
+          "unique": "name"
+        }
+      },
+      "table": {
+        "package": "matter.data-table@1.0.0"
+      },
+      "write": {
+        "package": "matter.make-csv@1.0.0",
+        "config": {
+          "guard": true
+        }
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save good rows…",
+          "name": "extracted.csv"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "file.file-read.file",
+        "from": {
+          "instance": "file",
+          "port": "file"
+        },
+        "to": {
+          "instance": "read",
+          "port": "file"
+        }
+      },
+      {
+        "id": "read.text-source.first",
+        "from": {
+          "instance": "read",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "first"
+        }
+      },
+      {
+        "id": "paste.text-source.second",
+        "from": {
+          "instance": "paste",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "second"
+        }
+      },
+      {
+        "id": "source.text-ask.text",
+        "from": {
+          "instance": "source",
+          "port": "text"
+        },
+        "to": {
+          "instance": "ask",
+          "port": "text"
+        }
+      },
+      {
+        "id": "ask.rows-table.rows",
+        "from": {
+          "instance": "ask",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "table",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "ask.rows-check.rows",
+        "from": {
+          "instance": "ask",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "check",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "check.good-write.rows",
+        "from": {
+          "instance": "check",
+          "port": "good"
+        },
+        "to": {
+          "instance": "write",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "write.text-save.text",
+        "from": {
+          "instance": "write",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "file",
+          "region": "left",
+          "title": "File"
+        },
+        {
+          "instance": "paste",
+          "region": "left",
+          "title": "Paste (a file wins)",
+          "size": "medium"
+        },
+        {
+          "instance": "ask",
+          "region": "main",
+          "title": "Pull out data"
+        },
+        {
+          "instance": "check",
+          "region": "right",
+          "title": "Needs fixing"
+        },
+        {
+          "instance": "table",
+          "region": "main",
+          "title": "Rows"
+        },
+        {
+          "instance": "save",
+          "region": "right",
+          "title": "Save"
+        }
+      ],
+      "sizes": {
+        "left": 310,
+        "right": 300
+      }
+    }
+  }
+}

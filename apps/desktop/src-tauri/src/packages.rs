@@ -316,7 +316,7 @@ mod tests {
         for (digest, manifest) in catalogue() {
             install(&conn, &manifest, &digest, "catalogue").unwrap();
         }
-        assert_eq!(list(&conn).unwrap().len(), 8);
+        assert_eq!(list(&conn).unwrap().len(), catalogue().len());
     }
 
     #[test]

@@ -1,0 +1,157 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.date-difference",
+  "version": "1.0.0",
+  "title": "Days Between",
+  "description": "Counts the days, weeks and working days between two dates.",
+  "documentation": "Choose two dates, or connect them from Date Input or a record. Example: a deadline connected to To → Days Between → Metric Card.\n\nDates look like 2026-03-09. The first day isn't counted and the last one is. Working days are Monday to Friday; holidays aren't known. If To comes first, the numbers are below zero.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "start": {
+        "type": "value",
+        "schema": "matter.value@1"
+      },
+      "end": {
+        "type": "value",
+        "schema": "matter.value@1"
+      }
+    },
+    "outputs": {
+      "days": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "weekdays": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "problem": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "state": {
+    "start": "",
+    "end": ""
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "input",
+            "state": "start",
+            "label": "From",
+            "as": "date"
+          },
+          {
+            "type": "input",
+            "state": "end",
+            "label": "To",
+            "as": "date"
+          }
+        ]
+      },
+      {
+        "type": "status",
+        "from": "output:problem",
+        "tone": "warning"
+      },
+      {
+        "type": "text",
+        "from": "output:text",
+        "empty": "Choose two dates."
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "counts days and working days",
+      "inputs": {
+        "start": "2026-03-06",
+        "end": "2026-03-16"
+      },
+      "expect": {
+        "outputs": {
+          "days": 10,
+          "weekdays": 6,
+          "text": "10 days (1 week and 3 days)",
+          "problem": ""
+        }
+      }
+    },
+    {
+      "name": "across a leap day",
+      "inputs": {
+        "start": "2028-02-28",
+        "end": "2028-03-01"
+      },
+      "expect": {
+        "outputs": {
+          "days": 2
+        }
+      }
+    },
+    {
+      "name": "backwards",
+      "inputs": {
+        "start": "2026-03-09",
+        "end": "2026-03-08"
+      },
+      "expect": {
+        "outputs": {
+          "days": -1,
+          "weekdays": -1,
+          "text": "1 day earlier"
+        }
+      }
+    },
+    {
+      "name": "a day that doesn't exist",
+      "inputs": {
+        "start": "2026-02-31",
+        "end": "2026-03-01"
+      },
+      "expect": {
+        "outputs": {
+          "days": null,
+          "problem": "From isn't a date like 2026-03-09."
+        }
+      }
+    },
+    {
+      "name": "half filled in",
+      "inputs": {
+        "start": "2026-03-09"
+      },
+      "expect": {
+        "outputs": {
+          "days": null,
+          "text": "",
+          "problem": ""
+        }
+      }
+    }
+  ]
+}

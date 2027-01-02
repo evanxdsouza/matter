@@ -774,6 +774,12 @@ async fn model_connect(app: AppHandle, ask: inference::Connect) -> Result<infere
     })
 }
 
+/// Asks the saved model one small question. The page calls it only from its Test button; it can be cancelled.
+#[tauri::command]
+async fn model_test(host: State<'_, Host>, request_id: String) -> Result<inference::Status> {
+    host.running.race(&request_id, inference::test()).await
+}
+
 #[tauri::command]
 async fn model_forget() -> Result<()> {
     inference::forget()
@@ -830,6 +836,7 @@ pub fn run(context: tauri::Context<Wry>, edition: Edition) {
         asset_read,
         backup_create,
         model_status,
+        model_test,
         model_connect,
         model_forget,
     ];

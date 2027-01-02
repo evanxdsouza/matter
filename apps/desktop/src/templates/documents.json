@@ -1,8 +1,8 @@
 {
   "format": 1,
   "id": "documents",
-  "name": "Document workspace",
-  "description": "Open a PDF or text file, read it, take its text out, change it and save a copy.",
+  "name": "Document workbench",
+  "description": "Open a PDF or text file, read it, clean up its text, find what's in it and save a copy.",
   "graph": {
     "instances": {
       "pick": {
@@ -39,8 +39,17 @@
       "save": {
         "package": "matter.save-file@1.0.0",
         "config": {
-          "label": "Save the text\u2026",
+          "label": "Save the text…",
           "name": "document.txt"
+        }
+      },
+      "count": {
+        "package": "matter.text-stats@1.0.0"
+      },
+      "find": {
+        "package": "matter.extract-pattern@1.0.0",
+        "config": {
+          "what": "Dates"
         }
       }
     },
@@ -99,6 +108,28 @@
           "instance": "save",
           "port": "text"
         }
+      },
+      {
+        "id": "change.text-count.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "count",
+          "port": "text"
+        }
+      },
+      {
+        "id": "change.text-find.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "find",
+          "port": "text"
+        }
       }
     ],
     "layout": {
@@ -128,6 +159,16 @@
           "region": "right",
           "title": "Text",
           "size": "large"
+        },
+        {
+          "instance": "find",
+          "region": "right",
+          "title": "Found in it"
+        },
+        {
+          "instance": "count",
+          "region": "left",
+          "title": "Count"
         }
       ],
       "sizes": {

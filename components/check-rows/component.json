@@ -1,0 +1,184 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.check-rows",
+  "version": "1.0.0",
+  "title": "Check Rows",
+  "description": "Separates rows that are complete and correct from rows that need fixing, and says why.",
+  "documentation": "Connect rows and name the columns to check. Good rows carry on; bad ones come out with a problem column that says what's wrong. Example: Read CSV → Check Rows where email can't be empty and can't repeat → Write CSV.\n\nA blank is only a problem in a column that can't be empty.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "good": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "bad": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "valid": {
+        "type": "value",
+        "schema": "matter.boolean@1"
+      },
+      "problems": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "required": {
+        "type": "string",
+        "title": "Can't be empty",
+        "maxLength": 1000,
+        "description": "Column names, separated by commas.",
+        "default": ""
+      },
+      "numbers": {
+        "type": "string",
+        "title": "Must be a number",
+        "maxLength": 1000,
+        "description": "Column names, separated by commas.",
+        "default": ""
+      },
+      "unique": {
+        "type": "string",
+        "title": "Can't repeat",
+        "maxLength": 1000,
+        "description": "Column names, separated by commas.",
+        "default": ""
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "when",
+        "from": "output:valid",
+        "child": {
+          "type": "status",
+          "text": "Every row passes.",
+          "tone": "success"
+        }
+      },
+      {
+        "type": "when",
+        "from": "output:valid",
+        "is": false,
+        "child": {
+          "type": "column",
+          "children": [
+            {
+              "type": "status",
+              "text": "Some rows need fixing.",
+              "tone": "warning"
+            },
+            {
+              "type": "table",
+              "from": "output:bad"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "says what's wrong with each row",
+      "config": {
+        "required": "id, name",
+        "numbers": "age",
+        "unique": "id"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "id": 1,
+            "name": "a",
+            "age": "5"
+          },
+          {
+            "id": 1,
+            "name": "",
+            "age": "x"
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "good": [
+            {
+              "id": 1,
+              "name": "a",
+              "age": "5"
+            }
+          ],
+          "bad": [
+            {
+              "id": 1,
+              "name": "",
+              "age": "x",
+              "problem": "name is empty; age isn't a number; id repeats an earlier row"
+            }
+          ],
+          "valid": false,
+          "problems": 1
+        }
+      }
+    },
+    {
+      "name": "no rules, no problems",
+      "inputs": {
+        "rows": [
+          {
+            "a": 1
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "valid": true,
+          "problems": 0
+        }
+      }
+    },
+    {
+      "name": "no rows is undecided",
+      "expect": {
+        "outputs": {
+          "good": [],
+          "bad": [],
+          "valid": null,
+          "problems": 0
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": "a"
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

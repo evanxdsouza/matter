@@ -5,8 +5,11 @@ import { useContext, useMemo, useState, type ComponentType } from "react";
 import type { Manifest, UiNode } from "@matter/protocol";
 import { asText } from "@matter/runtime";
 import { blockFor } from "../AppView";
+import { Chart } from "./Chart";
+import { DataTable } from "./DataTable";
 import { Trouble } from "./Generic";
 import { Items, TextBlock } from "./General";
+import { Markdown } from "./Markdown";
 import { BlockBoundary, Ground, Panel, useBlock, type BlockProps } from "./shared";
 
 type Draw = BlockProps & { manifest: Manifest };
@@ -56,14 +59,18 @@ const Field = ({ p, node }: { p: Draw; node: Extract<UiNode, { type: "input" }> 
   const value = read(p, `state:${node.state}`);
   const set = (v: unknown) => p.session.change(p.instanceId, node.state, v);
   const text = value === null ? "" : String(value);
+  const arrived = node.choices ? read(p, node.choices) : null;
+  const options = [...(node.options ?? []), ...(Array.isArray(arrived) ? arrived.map(String) : [])];
   return (
     <label className="form-field">
       <span>{node.label}</span>
       {node.as === "checkbox" ? <input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} />
-        : node.as === "select" ? <select value={text} onChange={(e) => set(e.target.value)}>{!node.options?.includes(text) && <option value={text}>{text || "—"}</option>}{node.options?.map((o) => <option key={o}>{o}</option>)}</select>
+        : node.as === "select" ? <select value={text} onChange={(e) => set(e.target.value)}>{!options.includes(text) && <option value={text}>{text || "—"}</option>}{options.map((o) => <option key={o}>{o}</option>)}</select>
         : node.as === "area" ? <textarea className="text-area" rows={6} value={text} onChange={(e) => set(e.target.value)} />
         : node.as === "number" ? <input type="number" value={text} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value))} />
+        : node.as === "date" ? <input type="date" value={text} onChange={(e) => set(e.target.value)} />
         : <input type="text" value={text} onChange={(e) => set(e.target.value)} />}
+      {node.hint && <span className="muted small">{node.hint}</span>}
     </label>
   );
 };
@@ -73,7 +80,11 @@ const Node = ({ p, node }: { p: Draw; node: UiNode }) => {
   switch (node.type) {
     case "column": case "row": return <div className={node.type === "row" ? "row" : "stack"}>{node.children.map((c, i) => <Node key={i} p={p} node={c} />)}</div>;
     case "tabs": return <Tabs p={p} tabs={node.tabs} />;
-    case "text": return <p className={node.style === "muted" ? "muted" : node.style === "title" ? "row-title" : undefined}>{node.from ? asText(read(p, node.from)) : node.text}</p>;
+    case "text": {
+      const said = node.from ? asText(read(p, node.from)) : node.text;
+      if (!said && node.empty) return <p className="empty muted">{node.empty}</p>;
+      return <p className={node.style === "muted" ? "muted" : node.style === "title" ? "row-title" : undefined}>{said}</p>;
+    }
     case "code": return <TextBlock code text={asText(read(p, node.from))} />;
     case "list": {
       const items = read(p, node.from);
@@ -87,10 +98,23 @@ const Node = ({ p, node }: { p: Draw; node: UiNode }) => {
       const n = Number(read(p, node.from) ?? 0);
       return <progress aria-label={node.label ?? "Progress"} max={node.max ?? 100} value={Number.isFinite(n) ? n : 0} />;
     }
-    case "when": return read(p, node.from) === true ? <Node p={p} node={node.child} /> : null;
+    case "when": return read(p, node.from) === (node.is ?? true) ? <Node p={p} node={node.child} /> : null;
     case "input": return <Field p={p} node={node} />;
     case "button": return <button disabled={p.session.mode === "preview"} onClick={() => send(node.send)}>{node.label}</button>;
     case "block": return <Inner p={p} name={node.block} />;
+    case "table": {
+      const columns = node.columns ? read(p, node.columns) : null;
+      return <DataTable rows={read(p, node.from)} columns={Array.isArray(columns) ? columns.map(String) : undefined} empty={node.empty ?? "No rows yet."} />;
+    }
+    case "chart": return <Chart as={node.as} points={read(p, node.from)} label={node.label ?? "label"} value={node.value ?? "value"} title={node.title ?? p.title} empty={node.empty ?? "Nothing to draw yet."} />;
+    case "markdown": return <Markdown text={asText(read(p, node.from))} empty={node.empty ?? "Nothing to show yet."} />;
+    case "section": return <details className="section" open={node.open}><summary>{node.title}</summary><Node p={p} node={node.child} /></details>;
+    case "status": {
+      const said = node.from ? asText(read(p, node.from)) : node.text;
+      const tone = node.tone ?? "info";
+      return said ? <p className={`message ${tone}`} role={tone === "error" ? "alert" : "status"}>{said}</p> : null;
+    }
+    case "metric": return <p className="metric"><span className="muted small">{node.label}</span><span className="big">{asText(read(p, node.from)) || "—"}</span></p>;
   }
 };
 

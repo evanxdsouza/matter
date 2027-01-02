@@ -1,0 +1,227 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.extract-pattern",
+  "version": "1.0.0",
+  "title": "Find in Text",
+  "description": "Pulls every email address, link, number or date out of text, or anything you describe with a pattern.",
+  "documentation": "Connect text. Items goes to Data Table, Write CSV or Join Text; text is the same list, one on each line. Example: Document Text → Find in Text for Email addresses → Save to File.\n\nIt stops at 5,000 finds. A pattern that takes too long is stopped rather than left to hang.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "items": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "problem": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "what": {
+        "title": "Find",
+        "enum": [
+          "Email addresses",
+          "Web links",
+          "Numbers",
+          "Dates",
+          "Hashtags",
+          "My own pattern"
+        ],
+        "default": "Email addresses"
+      },
+      "pattern": {
+        "type": "string",
+        "title": "My own pattern",
+        "maxLength": 1000,
+        "description": "A regular expression. With brackets in it, you get what's inside the first pair.",
+        "default": ""
+      },
+      "once": {
+        "type": "boolean",
+        "title": "List each one once",
+        "default": true
+      }
+    }
+  },
+  "state": {
+    "what": null,
+    "pattern": null
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "input",
+        "state": "what",
+        "label": "Find",
+        "as": "select",
+        "options": [
+          "Email addresses",
+          "Web links",
+          "Numbers",
+          "Dates",
+          "Hashtags",
+          "My own pattern"
+        ]
+      },
+      {
+        "type": "when",
+        "from": "state:what",
+        "is": "My own pattern",
+        "child": {
+          "type": "input",
+          "state": "pattern",
+          "label": "Pattern",
+          "hint": "Brackets pick out a part, as in Order (\\d+)."
+        }
+      },
+      {
+        "type": "status",
+        "from": "output:problem",
+        "tone": "warning"
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "text",
+            "text": "Found",
+            "style": "muted"
+          },
+          {
+            "type": "text",
+            "from": "output:count"
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "from": "output:items",
+        "empty": "Nothing found."
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "emails, once each",
+      "inputs": {
+        "text": "Ask ada@example.com or ada@example.com, not @home."
+      },
+      "expect": {
+        "outputs": {
+          "items": [
+            "ada@example.com"
+          ],
+          "text": "ada@example.com",
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "links stop at the bracket",
+      "config": {
+        "what": "Web links"
+      },
+      "inputs": {
+        "text": "(see https://a.org/x?y=1) http://b.org"
+      },
+      "expect": {
+        "outputs": {
+          "items": [
+            "https://a.org/x?y=1",
+            "http://b.org"
+          ]
+        }
+      }
+    },
+    {
+      "name": "dates",
+      "config": {
+        "what": "Dates"
+      },
+      "inputs": {
+        "text": "2026-03-09, 9/3/26 and 9 March 2026"
+      },
+      "expect": {
+        "outputs": {
+          "items": [
+            "2026-03-09",
+            "9/3/26",
+            "9 March 2026"
+          ]
+        }
+      }
+    },
+    {
+      "name": "your own, with a group",
+      "config": {
+        "what": "My own pattern",
+        "pattern": "Order (\\d+)"
+      },
+      "inputs": {
+        "text": "Order 12, Order 9"
+      },
+      "expect": {
+        "outputs": {
+          "items": [
+            "12",
+            "9"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a broken pattern finds nothing",
+      "config": {
+        "what": "My own pattern",
+        "pattern": "["
+      },
+      "inputs": {
+        "text": "["
+      },
+      "expect": {
+        "outputs": {
+          "items": [],
+          "count": 0
+        }
+      }
+    },
+    {
+      "name": "nothing connected",
+      "expect": {
+        "outputs": {
+          "items": [],
+          "count": 0,
+          "problem": ""
+        }
+      }
+    }
+  ]
+}

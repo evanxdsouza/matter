@@ -1,0 +1,140 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.map-rows",
+  "version": "1.0.0",
+  "title": "Choose Columns",
+  "description": "Keeps the columns you name, renames them and reaches inside nested data.",
+  "documentation": "Connect rows and list the columns you want, one on a line. Example: with rows from a web service, Name = user.name and First tag = tags.0 give a flat table ready for Write CSV.\n\nA line with no = keeps that column as it is. A column that isn't there comes out empty.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "columns": {
+        "type": "string",
+        "title": "Columns",
+        "maxLength": 4000,
+        "description": "One on each line, as new name = where it is. For example: City = address.city. Empty keeps everything.",
+        "default": ""
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "text": "Rows",
+        "style": "muted"
+      },
+      {
+        "type": "text",
+        "from": "output:count"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "renames and reaches inside",
+      "config": {
+        "columns": "City = address.city\nname\nFirst = tags.0"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "name": "Ada",
+            "address": {
+              "city": "London"
+            },
+            "tags": [
+              "x"
+            ]
+          },
+          {
+            "name": "Bo"
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "City": "London",
+              "name": "Ada",
+              "First": "x"
+            },
+            {
+              "City": null,
+              "name": "Bo",
+              "First": null
+            }
+          ],
+          "count": 2
+        }
+      }
+    },
+    {
+      "name": "empty keeps everything",
+      "inputs": {
+        "rows": [
+          {
+            "a": 1
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no rows",
+      "expect": {
+        "outputs": {
+          "rows": [],
+          "count": 0
+        }
+      }
+    },
+    {
+      "name": "refuses text",
+      "inputs": {
+        "rows": "a"
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

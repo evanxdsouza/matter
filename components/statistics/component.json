@@ -1,0 +1,197 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.statistics",
+  "version": "1.0.0",
+  "title": "Summarise Numbers",
+  "description": "The total, average, middle, smallest, largest and spread of a list of numbers.",
+  "documentation": "Connect rows, or a plain list of numbers. Each figure is an output of its own, and summary is all of them as rows. Example: Read CSV → Summarise Numbers, with average → Metric Card.\n\nAnything that isn't a number is left out of the count. Spread is the standard deviation of the whole list, not a sample of it.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "total": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "average": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "middle": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "smallest": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "largest": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "spread": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "summary": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "column": {
+        "type": "string",
+        "title": "Column",
+        "maxLength": 200,
+        "description": "Empty uses the first column of numbers.",
+        "default": ""
+      }
+    }
+  },
+  "state": {
+    "column": null,
+    "columns": []
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "input",
+        "state": "column",
+        "label": "Column",
+        "as": "select",
+        "choices": "state:columns"
+      },
+      {
+        "type": "table",
+        "from": "output:summary",
+        "empty": "No numbers yet."
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "a list of numbers",
+      "inputs": {
+        "rows": [
+          2,
+          4,
+          4,
+          4,
+          5,
+          5,
+          7,
+          9
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "count": 8,
+          "total": 40,
+          "average": 5,
+          "middle": 4.5,
+          "smallest": 2,
+          "largest": 9,
+          "spread": 2
+        }
+      }
+    },
+    {
+      "name": "finds the numbers in rows",
+      "inputs": {
+        "rows": [
+          {
+            "name": "Ada",
+            "city": "London",
+            "age": 36
+          },
+          {
+            "name": "Alan",
+            "city": "London",
+            "age": 41
+          },
+          {
+            "name": "Grace",
+            "city": "New York",
+            "age": 85
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "average": 54,
+          "middle": 41
+        }
+      }
+    },
+    {
+      "name": "leaves out what isn't a number",
+      "config": {
+        "column": "n"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "n": "3"
+          },
+          {
+            "n": "x"
+          },
+          {
+            "n": ""
+          },
+          {
+            "n": true
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "count": 1,
+          "total": 3
+        }
+      }
+    },
+    {
+      "name": "nothing connected",
+      "expect": {
+        "outputs": {
+          "count": 0,
+          "total": 0,
+          "average": null,
+          "summary": []
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": 3
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

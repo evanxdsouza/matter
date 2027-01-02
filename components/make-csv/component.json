@@ -1,0 +1,154 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.make-csv",
+  "version": "1.0.0",
+  "title": "Write CSV",
+  "description": "Turns rows into CSV text that a spreadsheet can open.",
+  "documentation": "Connect rows, then connect its text to Save to File. Example: Filter Rows → Write CSV → Save to File, with the file named rows.csv.\n\nA cell with a comma, a quote or a line break is quoted. Guarding formulas puts an apostrophe before a cell that starts with =, +, - or @; turn it on for rows that came from someone you don't know.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "count": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "separator": {
+        "title": "Separate columns with",
+        "enum": [
+          "Comma",
+          "Semicolon",
+          "Tab"
+        ],
+        "default": "Comma"
+      },
+      "header": {
+        "type": "boolean",
+        "title": "Put the column names first",
+        "default": true
+      },
+      "guard": {
+        "type": "boolean",
+        "title": "Stop spreadsheets running a cell as a formula",
+        "default": false
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "text": "Rows",
+        "style": "muted"
+      },
+      {
+        "type": "text",
+        "from": "output:count"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "quotes what needs it",
+      "inputs": {
+        "rows": [
+          {
+            "a": "x,y",
+            "b": "say \"hi\""
+          },
+          {
+            "a": 1,
+            "c": true
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "a,b,c\r\n\"x,y\",\"say \"\"hi\"\"\",\r\n1,,true",
+          "count": 2
+        }
+      }
+    },
+    {
+      "name": "guards formulas when asked",
+      "config": {
+        "guard": true,
+        "header": false
+      },
+      "inputs": {
+        "rows": [
+          {
+            "a": "=1+1",
+            "b": -5
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "'=1+1,-5"
+        }
+      }
+    },
+    {
+      "name": "no rows is no text",
+      "inputs": {
+        "rows": []
+      },
+      "expect": {
+        "outputs": {
+          "text": "",
+          "count": 0
+        }
+      }
+    },
+    {
+      "name": "takes a plain list",
+      "inputs": {
+        "rows": [
+          "x",
+          "y"
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "value\r\nx\r\ny"
+        }
+      }
+    },
+    {
+      "name": "refuses something that isn't a list",
+      "inputs": {
+        "rows": {
+          "a": 1
+        }
+      },
+      "expect": {
+        "error": "rows has to be a list"
+      }
+    }
+  ]
+}

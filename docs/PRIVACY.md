@@ -28,7 +28,8 @@ You bring your own key. It goes to Anthropic, or to the server whose address you
 
 - A block that uses the model asks for access first. It sends the text wired into it, and its own instructions, when you press its button. That text can be anything you connected, so look at what's wired in.
 - Nothing else is sent: not your other apps, entries or files.
-- If you haven't given Matter a key, and this Mac already has Anthropic credentials set up for developers (`ANTHROPIC_API_KEY`, or an `ant auth login` profile), Matter uses those.
+- If this Mac already has Anthropic credentials set up for developers (`ANTHROPIC_API_KEY`, or an `ant auth login` profile), Matter says it found them. It uses them only if you choose **The Anthropic sign-in already on this Mac**.
+- **Test connection** sends one very short request when you press it, which your provider may bill. Matter never tests by itself.
 
 Your provider keeps requests under its own rules, and bills you for them. **AI key → Forget every key** removes yours from the Keychain.
 

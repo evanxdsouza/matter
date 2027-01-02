@@ -1,4 +1,4 @@
-// What a new download opens to: your own AI key, if you have one, then one look at how apps are made.
+// What a new download opens to: start, or connect your own AI key first, then one look at how apps are made.
 // There's no account. Picking the first app is the library's job, and the tour takes over inside it.
 import { useEffect, useRef, useState } from "react";
 import type { Template } from "./apps";
@@ -30,7 +30,7 @@ export const Welcome = ({ example, onDone }: { example?: Template; onDone: () =>
         {ready ? (
           <div className="welcome-step">
             <h1 ref={heading} tabIndex={-1}>Everything is a block</h1>
-            <p className="lede">An app is a few blocks on a baseplate. You say what you need, and Matter puts them together for you.</p>
+            <p className="lede">An app is a few blocks on a baseplate. You pick them, Matter joins up the ones that fit, and you can change any of it later.</p>
             <ul className="kinds">
               {KINDS.map(([c, name, does]) => (
                 <li key={name}><span className="brick" style={tint(`var(${c})`)} aria-hidden /><span><strong>{name}</strong> {does}</span></li>
@@ -42,11 +42,14 @@ export const Welcome = ({ example, onDone }: { example?: Template; onDone: () =>
         ) : (
           <div className="welcome-step">
             <h1>Build the app you wish existed</h1>
-            <p className="lede">Paste your AI key and start. No account, no sign-up.</p>
-            {model.error && <p className="error" role="alert">{model.error}</p>}
-            {model.status && <Connect key={String(model.status.connected)} status={model.status} onDone={(s) => (s.connected ? setReady(true) : model.set(s))} />}
-            <button onClick={() => setReady(true)}>Start without AI</button>
-            <p className="muted small">Only the parts that ask a model need a key. You can add one later.</p>
+            <p className="lede">Put a few blocks together and it runs on your Mac. No account, no sign-up.</p>
+            <button className="primary" onClick={() => setReady(true)}>Start building</button>
+            <details className="welcome-key">
+              <summary>Connect an AI key first (optional)</summary>
+              {model.error && <p className="error" role="alert">{model.error}</p>}
+              {model.status && <Connect key={String(model.status.connected)} status={model.status} onDone={(s) => (s.connected ? setReady(true) : model.set(s))} />}
+            </details>
+            <p className="muted small">Most blocks never ask a model anything. The ones that do say so, and you can add a key later.</p>
           </div>
         )}
       </section>

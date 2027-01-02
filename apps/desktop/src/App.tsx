@@ -1,29 +1,35 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { packageRef } from "@matter/protocol";
 import type { Revision } from "@matter/runtime";
 import { appLibrary, createBackup, dataHost, errorText, exportWorkspace, packageHost, recovery, revisionStore } from "./host";
-import { openApp, startApp, type AppSummary, type Template } from "./apps";
-import { Library } from "./Library";
+import { blankGraph, newAppId, openApp, startApp, type AppSummary, type Template } from "./apps";
+import { Library, type Look } from "./Library";
 import { Backups } from "./Backups";
-import { applyInstalled, packages } from "./builtins";
+import { applyInstalled, isBuiltIn, packages } from "./builtins";
+import { pickable } from "./catalog";
+import { addOps } from "./connect";
 import { AppView, useSession } from "./AppView";
 import { Catalogue } from "./Catalogue";
 import { usesData } from "./apps";
 import { Workshop } from "./studio/Workshop";
-import { Change } from "./Change";
 import { Compose } from "./Compose";
+import { Edit } from "./Edit";
 import { community, EditionProvider, useEdition, type Edition } from "./edition";
 import { History } from "./History";
-import { ModelButton } from "./Model";
+import { exportPackage, installFor, makeApp } from "./install";
+import { ModelBox, ModelButton } from "./Model";
+import { Palette, type Command } from "./Palette";
 import { DataManager } from "./data/DataManager";
 import { Cover } from "./bricks";
 import { Icon } from "./icons";
 import { Tour, STEPS, type Mode } from "./Tour";
+import { useDraft } from "./useDraft";
 import { Welcome, type Profile } from "./Welcome";
 
 type Boot =
   | { state: "loading" }
   | { state: "damaged"; problems: string[] }
-  | { state: "library"; apps: AppSummary[]; note?: string }
+  | { state: "library"; apps: AppSummary[]; note?: string; look?: Look }
   | { state: "workshop" }
   | { state: "broken"; error: string }
   | { state: "ready"; app: AppSummary; revision: Revision; way?: "blocks" | "edition" };
@@ -48,8 +54,8 @@ const Shell = ({ templates }: { templates: Template[] }) => {
     setProfile(p);
   };
 
-  const showLibrary = useCallback(async (note?: string) => {
-    setBoot({ state: "library", apps: await appLibrary.list(), note });
+  const showLibrary = useCallback(async (note?: string, look?: Look) => {
+    setBoot({ state: "library", apps: await appLibrary.list(), note, look });
   }, []);
 
   const open = useCallback(async (appId: string, way?: "blocks" | "edition") => {
@@ -90,6 +96,31 @@ const Shell = ({ templates }: { templates: Template[] }) => {
     void start();
   }, [start]);
 
+  const [keyOpen, setKeyOpen] = useState(false);
+  /** What can be done from anywhere. A screen adds its own on top. */
+  const common = async (): Promise<Command[]> => {
+    const library = (note?: string, look?: Look) => {
+      localStorage.removeItem(LAST_APP);
+      void showLibrary(note, look).catch((e) => setBoot({ state: "broken", error: errorText(e) }));
+    };
+    const told = (job: () => Promise<string | null>) => void job().then((said) => said && library(said), (e) => library(errorText(e)));
+    return [
+      ...(await appLibrary.list()).map((a) => ({ label: `Open ${a.name}`, group: "Your apps", words: "switch go", run: () => void open(a.id) })),
+      { label: "Start a blank app", group: "Make", words: "new create empty", run: () => {
+        const id = newAppId();
+        makeApp("Untitled app", blankGraph(id)).then(() => open(id, "blocks"), (e) => library(errorText(e)));
+      } },
+      { label: "Build an app from components", group: "Make", words: "new create blocks", run: () => library(undefined, "components") },
+      ...templates.map((t) => ({ label: `Start from ${t.name}`, group: "Make", words: `new create app starter template ${t.description}`, quiet: true, run: () => library(undefined, t) })),
+      { label: "Open the workshop", group: "Go to", words: "make component block code", run: () => setBoot({ state: "workshop" }) },
+      { label: "Show all apps", group: "Go to", words: "library home", run: () => library() },
+      { label: "AI key and provider", group: "Settings", words: "model anthropic openai connect test connection", run: () => setKeyOpen(true) },
+      ...[...packages.keys()].filter((ref) => !isBuiltIn(ref)).map((ref) => ({ label: `Export ${packages.get(ref)!.title} ${packages.get(ref)!.version}`, group: "Components", words: "save file share", quiet: true, run: () => told(async () => ((await exportPackage(ref)) ? `Exported ${ref}.` : null)) })),
+      ...pickable().map((m) => ({ label: `About ${m.title}`, group: "Help", words: "documentation docs how", quiet: true, about: m })),
+    ];
+  };
+  const keyBox = keyOpen && <ModelBox onClose={() => setKeyOpen(false)} />;
+
   if (boot.state === "loading") return <main data-tauri-drag-region className="splash"><p className="muted">Opening…</p></main>;
   if (boot.state === "damaged") {
     return (
@@ -126,14 +157,16 @@ const Shell = ({ templates }: { templates: Template[] }) => {
       />
     );
   }
-  if (boot.state === "workshop") return <Workshop onOpenApp={(id) => void open(id)} onBack={() => void showLibrary()} />;
+  if (boot.state === "workshop") return <><Workshop onOpenApp={(id) => void open(id)} onBack={() => void showLibrary()} find={<Palette className="tab" load={common} />} />{keyBox}</>;
   if (boot.state === "library") {
     const rename = (name: string) => saveProfile({ name });
-    return <Library person={profile?.name} onRename={rename} apps={boot.apps} templates={templates} note={boot.note} onOpen={(id, way) => void open(id, way)} onWorkshop={() => setBoot({ state: "workshop" })} onChanged={showLibrary} />;
+    return <><Library person={profile?.name} onRename={rename} apps={boot.apps} templates={templates} note={boot.note} start={boot.look} find={<Palette load={common} />} onOpen={(id, way) => void open(id, way)} onWorkshop={() => setBoot({ state: "workshop" })} onChanged={showLibrary} />{keyBox}</>;
   }
   return (
+    <>
     <Workspace
       key={boot.app.id}
+      common={common}
       name={boot.app.name}
       revision={boot.revision}
       way={boot.way}
@@ -143,16 +176,21 @@ const Shell = ({ templates }: { templates: Template[] }) => {
         void showLibrary();
       }}
     />
+    {keyBox}
+    </>
   );
 };
 
-type WorkspaceProps = { name: string; revision: Revision; way?: "blocks" | "edition"; onChanged: (r: Revision) => void; onLibrary: () => void };
+type WorkspaceProps = { common: () => Promise<Command[]>; name: string; revision: Revision; way?: "blocks" | "edition"; onChanged: (r: Revision) => void; onLibrary: () => void };
 
-const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps) => {
+const Workspace = ({ common, name, revision, way, onChanged, onLibrary }: WorkspaceProps) => {
   const { graph } = revision;
   const live = useSession(graph);
   const session = live && "session" in live ? live.session : null;
-  const [mode, setMode] = useState<Mode>(way === "blocks" ? "compose" : "app");
+  const [mode, setMode] = useState<Mode>(way === "blocks" ? "change" : "app");
+  const draft = useDraft(revision);
+  // Counts the times someone asked to add a block, so Edit opens on the picker each time.
+  const [adding, setAdding] = useState(way === "blocks" ? 1 : 0);
   const [list, setList] = useState("");
   // Data is for apps that keep some: one whose blocks use lists, or that has a list already.
   const [lists, setLists] = useState(0);
@@ -205,6 +243,29 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
     name, head: revision, session, mode, started: way === "edition", go: setMode, say: (text) => setStatus({ text }), changed: onChanged, saved,
   });
 
+  const commands = async (): Promise<Command[]> => [
+    { label: "Edit this app", group: "This app", words: "change arrange move", run: () => setMode("change") },
+    { label: "Add a block", group: "This app", words: "component insert new", run: () => (setAdding((n) => n + 1), setMode("change")) },
+    { label: "Open Compose", group: "This app", words: "advanced graph connections wires", run: () => setMode("compose") },
+    { label: "See its history", group: "This app", words: "versions restore go back", run: () => setMode("history") },
+    { label: "Open the Catalogue", group: "This app", words: "components installed packages", run: () => setMode("catalogue") },
+    { label: "Use the app", group: "This app", words: "workspace run", run: () => setMode("app") },
+    ...(lists > 0 || usesData(graph, packages) ? [{ label: "Open its data", group: "This app", words: "records lists", run: () => setMode("data") }] : []),
+    { label: "Back up", group: "This app", words: "backup save copy", run: () => void backup() },
+    { label: "Export this app's data", group: "This app", words: "records files", run: () => void exportAll() },
+    ...pickable().map((m) => ({ label: `Add ${m.title}`, group: "Add to this app", words: m.description, quiet: true, run: () => void addBlock(packageRef(m)) })),
+    ...(await common()),
+  ];
+  const addBlock = (ref: string) =>
+    run("Adding", async () => {
+      await installFor({ instances: { it: { package: ref } } });
+      const m = packages.get(ref)!;
+      const { ops, choices } = addOps(draft.graph, packages, m, { region: "main" });
+      setMode("change"); // which says why, if it can't be added
+      if (!draft.push(ops)) return null;
+      return `Added ${m.title}. ${choices ? "Select it to choose what it's connected to. " : ""}Save to keep it.`;
+    });
+
   const tab = (m: Mode, label: string, icon: ComponentProps<typeof Icon>["name"]) => (
     <button className="tab" data-mode={m} aria-current={mode === m || (m === "change" && mode === "compose") ? "page" : undefined} onClick={() => setMode(m)}><Icon name={icon} />{label}</button>
   );
@@ -224,12 +285,13 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
           {tab("app", "Workspace", "workspace")}
           {(lists > 0 || mode === "data" || usesData(graph, packages)) && tab("data", "Data", "data")}
           {theirTab}
-          {tab("change", "Change", "compose")}
+          {tab("change", draft.count ? "Edit (not saved)" : "Edit", "compose")}
           {tab("history", "History", "history")}
           {tab("catalogue", "Catalogue", "catalogue")}
         </div>
         <div className="tabs">
           {tool}
+          <Palette className="tab" load={commands} />
           <ModelButton className="tab" />
           <button className="tab" onClick={() => (setMode("app"), setTour(startTour()))}><Icon name="tutorial" />Tutorial</button>
         </div>
@@ -247,11 +309,11 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
       {mode === "data" ? (
         <DataManager head={revision} onSaved={(r) => { onChanged(r); setStatus({ text: "Saved." }); }} onShow={(id) => { setList(id); setMode("change"); }} />
       ) : mode === "change" ? (
-        <Change head={revision} list={list} onSaved={saved} onAdvanced={() => setMode("compose")} onData={() => setMode("data")} />
+        <Edit key={adding} draft={draft} list={list} adding={adding > 0} onSaved={saved} onLeave={() => setMode("app")} onCompose={() => setMode("compose")} onData={() => setMode("data")} />
       ) : mode === "edition" ? (
         page
       ) : mode === "compose" ? (
-        <Compose head={revision} session={session} onSaved={saved} />
+        <Compose draft={draft} session={session} onSaved={saved} onEdit={() => setMode("change")} />
       ) : mode === "catalogue" ? (
         <Catalogue head={revision} onChanged={() => setInstalls((n) => n + 1)} />
       ) : mode === "history" ? (
@@ -260,11 +322,8 @@ const Workspace = ({ name, revision, way, onChanged, onLibrary }: WorkspaceProps
         <div className="splash">
           <Cover />
           <h2>This app is empty</h2>
-          <p className="muted">Add something to it, or go back to All apps and start from one that's already made.</p>
-          <div className="row">
-            <button className="primary" onClick={() => setMode("compose")}>Put blocks together</button>
-            <button onClick={() => setMode("change")}>Add a list or a note</button>
-          </div>
+          <p className="muted">Add a block to start. You can move, change or remove it at any time.</p>
+          <button className="primary" onClick={() => (setAdding((n) => n + 1), setMode("change"))}>Add your first block</button>
         </div>
       ) : live === null ? (
         <div className="splash"><p className="muted">Starting…</p></div>

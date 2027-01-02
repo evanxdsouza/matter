@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { validateGraph, validateRecord, type Graph } from "@matter/protocol";
 import { applyPatch, type PatchOp } from "@matter/runtime";
 import { packages } from "./builtins";
-import { extrasFor, listFor, missing, moveOps, nameOf, removeOps, renameOps, showDetail, STARTERS, trackerFor, withDetail } from "./simple";
+import { placeOps } from "./connect";
+import { extrasFor, listFor, missing, nameOf, removeOps, renameOps, showDetail, STARTERS, trackerFor, withDetail } from "./simple";
 
 const errorsIn = (g: Graph) => validateGraph(g, packages).diagnostics.filter((d) => d.severity === "error");
 const after = (g: Graph, ops: PatchOp[]) => {
@@ -65,7 +66,7 @@ describe("changing an app", () => {
     const t = stories();
     const g = after(t.graph, [...renameOps(t.graph, "table", "My beat"), ...renameOps(t.graph, "number", "So far")]);
     expect([nameOf(g, "table"), nameOf(g, "number")]).toEqual(["My beat", "So far"]);
-    const moved = after(g, moveOps(g, "table", "bottom"));
+    const moved = after(g, placeOps(g, "table", "bottom"));
     expect(moved.layout.panels.find((p) => p.instance === "table")).toEqual({ instance: "table", region: "bottom", title: "My beat" });
   });
 });

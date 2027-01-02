@@ -1,0 +1,147 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.compare-text",
+  "version": "1.0.0",
+  "title": "Compare Text",
+  "description": "Shows which lines were added and which were taken away between two texts.",
+  "documentation": "Connect the older text to before and the newer one to after. A line starting with + was added and one starting with − was removed. Example: two Text Editors → Compare Text.\n\nIt compares whole lines. Two long texts with almost nothing in common are shown as everything removed, then everything added.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "before": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "after": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "same": {
+        "type": "value",
+        "schema": "matter.boolean@1"
+      },
+      "added": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "removed": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "when",
+        "from": "output:same",
+        "child": {
+          "type": "status",
+          "text": "They're the same.",
+          "tone": "success"
+        }
+      },
+      {
+        "type": "when",
+        "from": "output:same",
+        "is": false,
+        "child": {
+          "type": "column",
+          "children": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "metric",
+                  "from": "output:added",
+                  "label": "Lines added"
+                },
+                {
+                  "type": "metric",
+                  "from": "output:removed",
+                  "label": "Lines removed"
+                }
+              ]
+            },
+            {
+              "type": "code",
+              "from": "output:text"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "marks what changed",
+      "inputs": {
+        "before": "a\nb\nc",
+        "after": "a\nx\nc\nd"
+      },
+      "expect": {
+        "outputs": {
+          "text": "  a\n− b\n+ x\n  c\n+ d",
+          "same": false,
+          "added": 2,
+          "removed": 1
+        }
+      }
+    },
+    {
+      "name": "the same",
+      "inputs": {
+        "before": "a\nb",
+        "after": "a\r\nb"
+      },
+      "expect": {
+        "outputs": {
+          "same": true,
+          "added": 0,
+          "removed": 0
+        }
+      }
+    },
+    {
+      "name": "from nothing",
+      "inputs": {
+        "after": "a"
+      },
+      "expect": {
+        "outputs": {
+          "text": "+ a",
+          "added": 1
+        }
+      }
+    },
+    {
+      "name": "nothing connected is undecided",
+      "expect": {
+        "outputs": {
+          "text": "",
+          "same": null
+        }
+      }
+    }
+  ]
+}

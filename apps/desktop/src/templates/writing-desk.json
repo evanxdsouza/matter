@@ -1,0 +1,119 @@
+{
+  "format": 1,
+  "id": "writing-desk",
+  "name": "Writing desk",
+  "description": "Write in Markdown beside the finished page, with an outline and a word count.",
+  "graph": {
+    "instances": {
+      "write": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Write",
+          "rows": 22,
+          "initial": "# A first draft\n\nStart typing and watch the page beside this one.\n\n## What works here\n\n- **Bold**, *italic* and `code`\n- Lists, quotes and tables\n\n> Everything you see is made of blocks. Press Edit to change it.\n"
+        }
+      },
+      "page": {
+        "package": "matter.markdown@1.0.0"
+      },
+      "outline": {
+        "package": "matter.item-list@1.0.0",
+        "config": {
+          "titleField": "title",
+          "empty": "Headings show here."
+        }
+      },
+      "count": {
+        "package": "matter.text-stats@1.0.0"
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save as Markdown…",
+          "name": "draft.md"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "write.text-page.text",
+        "from": {
+          "instance": "write",
+          "port": "text"
+        },
+        "to": {
+          "instance": "page",
+          "port": "text"
+        }
+      },
+      {
+        "id": "page.headings-outline.items",
+        "from": {
+          "instance": "page",
+          "port": "headings"
+        },
+        "to": {
+          "instance": "outline",
+          "port": "items"
+        }
+      },
+      {
+        "id": "write.text-count.text",
+        "from": {
+          "instance": "write",
+          "port": "text"
+        },
+        "to": {
+          "instance": "count",
+          "port": "text"
+        }
+      },
+      {
+        "id": "write.text-save.text",
+        "from": {
+          "instance": "write",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "write",
+          "region": "main",
+          "title": "Write",
+          "size": "large"
+        },
+        {
+          "instance": "page",
+          "region": "right",
+          "title": "Page",
+          "size": "large"
+        },
+        {
+          "instance": "outline",
+          "region": "left",
+          "title": "Outline"
+        },
+        {
+          "instance": "count",
+          "region": "left",
+          "title": "Count"
+        },
+        {
+          "instance": "save",
+          "region": "left",
+          "title": "Save"
+        }
+      ],
+      "sizes": {
+        "left": 230,
+        "right": 440
+      }
+    }
+  }
+}

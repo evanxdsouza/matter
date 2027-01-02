@@ -1,0 +1,130 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.text-stats",
+  "version": "1.0.0",
+  "title": "Count Words",
+  "description": "Counts the words, letters, lines and sentences in text, and how long it takes to read.",
+  "documentation": "Connect text; each number can go to another block too. Example: Text Editor → Count Words, with words → Progress to write towards a target.\n\nWords are what's between spaces, so languages written without spaces count low.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "words": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "characters": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "lines": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "sentences": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "minutes": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "pace": {
+        "type": "integer",
+        "title": "Words read in a minute",
+        "minimum": 1,
+        "maximum": 2000,
+        "default": 230
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "row",
+    "children": [
+      {
+        "type": "metric",
+        "from": "output:words",
+        "label": "Words"
+      },
+      {
+        "type": "metric",
+        "from": "output:characters",
+        "label": "Characters"
+      },
+      {
+        "type": "metric",
+        "from": "output:lines",
+        "label": "Lines"
+      },
+      {
+        "type": "metric",
+        "from": "output:sentences",
+        "label": "Sentences"
+      },
+      {
+        "type": "metric",
+        "from": "output:minutes",
+        "label": "Minutes to read"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "counts",
+      "inputs": {
+        "text": "Hello there. It costs 3.50!\n👋"
+      },
+      "expect": {
+        "outputs": {
+          "words": 5,
+          "characters": 29,
+          "lines": 2,
+          "sentences": 2,
+          "minutes": 1
+        }
+      }
+    },
+    {
+      "name": "nothing is nothing",
+      "inputs": {
+        "text": ""
+      },
+      "expect": {
+        "outputs": {
+          "words": 0,
+          "characters": 0,
+          "lines": 0,
+          "sentences": 0,
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "name": "nothing connected",
+      "expect": {
+        "outputs": {
+          "words": 0
+        }
+      }
+    }
+  ]
+}

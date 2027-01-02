@@ -1,0 +1,208 @@
+{
+  "format": 1,
+  "id": "json-studio",
+  "name": "JSON studio",
+  "description": "Check JSON, tidy it, walk inside it and see any part as a table.",
+  "graph": {
+    "instances": {
+      "file": {
+        "package": "matter.file-picker@1.0.0",
+        "config": {
+          "label": "Open a file…",
+          "accept": [
+            "text"
+          ]
+        }
+      },
+      "read": {
+        "package": "matter.document-text@1.0.0"
+      },
+      "paste": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Paste (a file wins)",
+          "initial": "{\"shop\":\"Corner Tea\",\"orders\":[{\"id\":1,\"item\":\"Assam\",\"total\":120},{\"id\":2,\"item\":\"Darjeeling\",\"total\":95}]}",
+          "rows": 10
+        }
+      },
+      "source": {
+        "package": "matter.first-text@1.0.0"
+      },
+      "json": {
+        "package": "matter.parse-json@1.0.0"
+      },
+      "look": {
+        "package": "matter.look-inside@1.0.0",
+        "config": {
+          "path": "orders"
+        }
+      },
+      "table": {
+        "package": "matter.data-table@1.0.0"
+      },
+      "tidy": {
+        "package": "matter.format-json@1.0.0"
+      },
+      "text": {
+        "package": "matter.text-view@1.0.0",
+        "config": {
+          "format": "code",
+          "empty": "Tidy JSON shows here."
+        }
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save tidy JSON…",
+          "name": "tidy.json"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "file.file-read.file",
+        "from": {
+          "instance": "file",
+          "port": "file"
+        },
+        "to": {
+          "instance": "read",
+          "port": "file"
+        }
+      },
+      {
+        "id": "read.text-source.first",
+        "from": {
+          "instance": "read",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "first"
+        }
+      },
+      {
+        "id": "paste.text-source.second",
+        "from": {
+          "instance": "paste",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "second"
+        }
+      },
+      {
+        "id": "source.text-json.text",
+        "from": {
+          "instance": "source",
+          "port": "text"
+        },
+        "to": {
+          "instance": "json",
+          "port": "text"
+        }
+      },
+      {
+        "id": "json.data-look.data",
+        "from": {
+          "instance": "json",
+          "port": "data"
+        },
+        "to": {
+          "instance": "look",
+          "port": "data"
+        }
+      },
+      {
+        "id": "look.rows-table.rows",
+        "from": {
+          "instance": "look",
+          "port": "rows"
+        },
+        "to": {
+          "instance": "table",
+          "port": "rows"
+        }
+      },
+      {
+        "id": "json.data-tidy.data",
+        "from": {
+          "instance": "json",
+          "port": "data"
+        },
+        "to": {
+          "instance": "tidy",
+          "port": "data"
+        }
+      },
+      {
+        "id": "tidy.text-text.text",
+        "from": {
+          "instance": "tidy",
+          "port": "text"
+        },
+        "to": {
+          "instance": "text",
+          "port": "text"
+        }
+      },
+      {
+        "id": "tidy.text-save.text",
+        "from": {
+          "instance": "tidy",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "file",
+          "region": "left",
+          "title": "File"
+        },
+        {
+          "instance": "paste",
+          "region": "left",
+          "title": "Paste (a file wins)",
+          "size": "medium"
+        },
+        {
+          "instance": "json",
+          "region": "left",
+          "title": "Is it right?"
+        },
+        {
+          "instance": "look",
+          "region": "main",
+          "title": "Look inside"
+        },
+        {
+          "instance": "table",
+          "region": "main",
+          "title": "As a table"
+        },
+        {
+          "instance": "text",
+          "region": "right",
+          "title": "Tidied",
+          "size": "large"
+        },
+        {
+          "instance": "save",
+          "region": "right",
+          "title": "Save"
+        }
+      ],
+      "sizes": {
+        "left": 320,
+        "right": 340
+      }
+    }
+  }
+}

@@ -158,10 +158,13 @@ export const dataHost = (appId: string) => ({
     invoke<MigrationPreview | null>("migration_apply", { appId, collectionId, target: preview.to, expectedFrom: preview.from, expectedFingerprint: preview.fingerprint }),
 });
 
-export type ModelStatus = { connected: boolean; provider: "anthropic" | "compatible"; model: string; endpoint: string | null; models: string[] };
+/** `source` is whose key is in use: one given to Matter, this Mac's own Anthropic sign-in, or a local model with none. */
+export type ModelStatus = { connected: boolean; source: "key" | "computer" | "open" | null; found: boolean; tested: boolean; provider: "anthropic" | "compatible"; model: string; endpoint: string | null; models: string[] };
 export const modelHost = {
   status: () => invoke<ModelStatus>("model_status"),
   // A new address is confirmed natively. An empty key keeps the one already given for that address.
-  connect: (ask: { provider: ModelStatus["provider"]; model?: string; endpoint?: string; key?: string }) => invoke<ModelStatus>("model_connect", { ask }),
+  connect: (ask: { provider: ModelStatus["provider"]; model?: string; endpoint?: string; key?: string; borrow?: boolean }) => invoke<ModelStatus>("model_connect", { ask }),
+  /** Sends one tiny question with the saved settings, which may cost the person. Only for a button they press. */
+  test: (signal: AbortSignal) => cancelling(signal, (requestId) => invoke<ModelStatus>("model_test", { requestId })),
   forget: () => invoke<void>("model_forget"),
 };

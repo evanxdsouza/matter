@@ -1,0 +1,212 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.look-inside",
+  "version": "1.0.0",
+  "title": "Look Inside",
+  "description": "Walks into nested data one name at a time and gives you the part you stop at.",
+  "documentation": "Connect data and type a path, or pick the next name from the list. Value is the part itself, rows is the same as a list for Data Table or Chart, and text is it written out. Example: Read JSON → Look Inside at orders.*.total → Summarise Numbers.\n\nPick Part does the same with a path fixed in its settings.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "data": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "value": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      },
+      "found": {
+        "type": "value",
+        "schema": "matter.boolean@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "type": "string",
+        "title": "Path",
+        "maxLength": 300,
+        "description": "Names separated by dots. * means every item, as in orders.*.total.",
+        "default": ""
+      }
+    }
+  },
+  "state": {
+    "path": null,
+    "step": "",
+    "next": []
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "input",
+            "state": "path",
+            "label": "Path",
+            "hint": "Names separated by dots. * means every item, as in orders.*.total."
+          },
+          {
+            "type": "input",
+            "state": "step",
+            "label": "Go into",
+            "as": "select",
+            "choices": "state:next"
+          }
+        ]
+      },
+      {
+        "type": "when",
+        "from": "output:found",
+        "is": false,
+        "child": {
+          "type": "status",
+          "text": "There's nothing at that path.",
+          "tone": "warning"
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "walks in",
+      "config": {
+        "path": "a.1.b"
+      },
+      "inputs": {
+        "data": {
+          "a": [
+            0,
+            {
+              "b": "hi"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "outputs": {
+          "value": "hi",
+          "rows": [
+            "hi"
+          ],
+          "text": "hi",
+          "found": true
+        }
+      }
+    },
+    {
+      "name": "every item",
+      "config": {
+        "path": "o.*.n"
+      },
+      "inputs": {
+        "data": {
+          "o": [
+            {
+              "n": 1
+            },
+            {},
+            {
+              "n": 3
+            }
+          ]
+        }
+      },
+      "expect": {
+        "outputs": {
+          "value": [
+            1,
+            3
+          ],
+          "rows": [
+            1,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "name": "nowhere",
+      "config": {
+        "path": "a.b"
+      },
+      "inputs": {
+        "data": {
+          "a": 1
+        }
+      },
+      "expect": {
+        "outputs": {
+          "value": null,
+          "rows": [],
+          "found": false
+        }
+      }
+    },
+    {
+      "name": "doesn't climb out into the language",
+      "config": {
+        "path": "constructor"
+      },
+      "inputs": {
+        "data": {}
+      },
+      "expect": {
+        "outputs": {
+          "value": null,
+          "found": false
+        }
+      }
+    },
+    {
+      "name": "no path is all of it",
+      "inputs": {
+        "data": [
+          1
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "value": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "nothing connected is undecided",
+      "expect": {
+        "outputs": {
+          "value": null,
+          "rows": [],
+          "text": "",
+          "found": null
+        }
+      }
+    }
+  ]
+}

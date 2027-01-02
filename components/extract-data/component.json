@@ -1,0 +1,298 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.extract-data",
+  "version": "1.0.0",
+  "title": "Pull Out Data",
+  "description": "Asks your AI provider to turn untidy text into rows with the columns you choose.",
+  "documentation": "Connect text, say what to look for, and press the button. Rows go to Data Table, Check Rows or Write CSV. Example: a pasted invoice → Pull Out Data → Check Rows → Write CSV.\n\nTo change the columns, change the shape under Advanced and say the same in what to ask for. Keep the list called items. An answer in another shape is refused.\n\nNeeds an AI provider connected with your own key. It sends the connected text to that provider when someone presses the button, and never before. Your provider may charge for it. Nothing is kept unless another block saves it.",
+  "capabilities": [
+    "ai.generate"
+  ],
+  "dependencies": {
+    "matter.ask-model": "1.0.0",
+    "matter.pick": "1.0.0"
+  },
+  "ports": {
+    "inputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "ask": {
+        "type": "action",
+        "schema": "matter.trigger@1"
+      }
+    },
+    "outputs": {
+      "rows": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "data": {
+        "type": "value",
+        "schema": "matter.json@1"
+      },
+      "done": {
+        "type": "event",
+        "schema": "matter.result@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "title": "Button",
+        "minLength": 1,
+        "maxLength": 80,
+        "default": "Pull it out"
+      },
+      "instructions": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "title": "What to ask for",
+        "default": "List every person, place or thing this text says something about. For each one give its name, the most important detail, and a date as YYYY-MM-DD, or an empty text if there isn't one. Use only what the text says."
+      },
+      "shape": {
+        "type": "object",
+        "title": "Shape of the answer (JSON Schema)",
+        "default": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "detail",
+                  "date"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "entry": {
+    "type": "composite",
+    "graph": {
+      "instances": {
+        "ask": {
+          "package": "matter.ask-model@1.0.0",
+          "config": {
+            "label": {
+              "$config": "label"
+            },
+            "instructions": {
+              "$config": "instructions"
+            },
+            "schema": {
+              "$config": "shape"
+            }
+          }
+        },
+        "rows": {
+          "package": "matter.pick@1.0.0",
+          "config": {
+            "path": "items"
+          }
+        }
+      },
+      "edges": [
+        {
+          "id": "rows",
+          "from": {
+            "instance": "ask",
+            "port": "data"
+          },
+          "to": {
+            "instance": "rows",
+            "port": "data"
+          }
+        }
+      ],
+      "expose": {
+        "inputs": {
+          "text": [
+            {
+              "instance": "ask",
+              "port": "text"
+            }
+          ],
+          "ask": [
+            {
+              "instance": "ask",
+              "port": "ask"
+            }
+          ]
+        },
+        "outputs": {
+          "rows": {
+            "instance": "rows",
+            "port": "value"
+          },
+          "data": {
+            "instance": "ask",
+            "port": "data"
+          },
+          "done": {
+            "instance": "ask",
+            "port": "done"
+          }
+        }
+      }
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "block",
+        "block": "ask"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "gives rows",
+      "inputs": {
+        "text": "Ada was born in 1815."
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "result": {
+            "text": "{}",
+            "data": {
+              "items": [
+                {
+                  "name": "Ada",
+                  "detail": "Born",
+                  "date": "1815-12-10"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "name": "Ada",
+              "detail": "Born",
+              "date": "1815-12-10"
+            }
+          ]
+        },
+        "results": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "name": "refuses an answer in the wrong shape",
+      "inputs": {
+        "text": "Ada"
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "result": {
+            "text": "{}",
+            "data": {
+              "items": "Ada"
+            }
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "MODEL_OUTPUT"
+        ]
+      }
+    },
+    {
+      "name": "says so when no provider is connected",
+      "inputs": {
+        "text": "Hello"
+      },
+      "host": [
+        {
+          "operation": "ai.generate",
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "no model is connected: add an API key"
+          }
+        }
+      ],
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "NOT_FOUND"
+        ]
+      }
+    },
+    {
+      "name": "sends nothing when there's nothing to send",
+      "send": [
+        {
+          "port": "ask"
+        }
+      ],
+      "expect": {
+        "results": [
+          "NOTHING_TO_ASK"
+        ]
+      }
+    },
+    {
+      "name": "sends nothing until it's pressed",
+      "inputs": {
+        "text": "Hello"
+      },
+      "expect": {
+        "events": {
+          "done": 0
+        }
+      }
+    }
+  ]
+}

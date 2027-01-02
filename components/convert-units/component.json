@@ -1,0 +1,305 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.convert-units",
+  "version": "1.0.0",
+  "title": "Convert Units",
+  "description": "Changes a number from one unit to another: length, weight, volume, temperature and more.",
+  "documentation": "Type an amount or connect one, then choose two units. Only units that can be swapped are offered. Example: Number Input → Convert Units from pounds to kilograms.\n\nKilobytes are 1,000 bytes. Teaspoons, tablespoons, cups and gallons are American; pints are British.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "value": {
+        "type": "value",
+        "schema": "matter.number@1"
+      }
+    },
+    "outputs": {
+      "result": {
+        "type": "value",
+        "schema": "matter.number@1"
+      },
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "amount": {
+        "type": "number",
+        "title": "Amount",
+        "default": 1
+      },
+      "from": {
+        "title": "From",
+        "enum": [
+          "millimetres",
+          "centimetres",
+          "metres",
+          "kilometres",
+          "inches",
+          "feet",
+          "yards",
+          "miles",
+          "grams",
+          "kilograms",
+          "tonnes",
+          "ounces",
+          "pounds",
+          "stone",
+          "millilitres",
+          "litres",
+          "cubic metres",
+          "US teaspoons",
+          "US tablespoons",
+          "US cups",
+          "US gallons",
+          "UK pints",
+          "square metres",
+          "hectares",
+          "square kilometres",
+          "square feet",
+          "acres",
+          "metres a second",
+          "kilometres an hour",
+          "miles an hour",
+          "knots",
+          "seconds",
+          "minutes",
+          "hours",
+          "days",
+          "weeks",
+          "bytes",
+          "kilobytes",
+          "megabytes",
+          "gigabytes",
+          "terabytes",
+          "celsius",
+          "fahrenheit",
+          "kelvin"
+        ],
+        "default": "kilometres"
+      },
+      "to": {
+        "title": "To",
+        "enum": [
+          "millimetres",
+          "centimetres",
+          "metres",
+          "kilometres",
+          "inches",
+          "feet",
+          "yards",
+          "miles",
+          "grams",
+          "kilograms",
+          "tonnes",
+          "ounces",
+          "pounds",
+          "stone",
+          "millilitres",
+          "litres",
+          "cubic metres",
+          "US teaspoons",
+          "US tablespoons",
+          "US cups",
+          "US gallons",
+          "UK pints",
+          "square metres",
+          "hectares",
+          "square kilometres",
+          "square feet",
+          "acres",
+          "metres a second",
+          "kilometres an hour",
+          "miles an hour",
+          "knots",
+          "seconds",
+          "minutes",
+          "hours",
+          "days",
+          "weeks",
+          "bytes",
+          "kilobytes",
+          "megabytes",
+          "gigabytes",
+          "terabytes",
+          "celsius",
+          "fahrenheit",
+          "kelvin"
+        ],
+        "default": "miles"
+      }
+    }
+  },
+  "state": {
+    "amount": null,
+    "from": null,
+    "to": null,
+    "fits": []
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "input",
+            "state": "amount",
+            "label": "Amount",
+            "as": "number",
+            "hint": "Used when nothing is connected."
+          },
+          {
+            "type": "input",
+            "state": "from",
+            "label": "From",
+            "as": "select",
+            "options": [
+              "millimetres",
+              "centimetres",
+              "metres",
+              "kilometres",
+              "inches",
+              "feet",
+              "yards",
+              "miles",
+              "grams",
+              "kilograms",
+              "tonnes",
+              "ounces",
+              "pounds",
+              "stone",
+              "millilitres",
+              "litres",
+              "cubic metres",
+              "US teaspoons",
+              "US tablespoons",
+              "US cups",
+              "US gallons",
+              "UK pints",
+              "square metres",
+              "hectares",
+              "square kilometres",
+              "square feet",
+              "acres",
+              "metres a second",
+              "kilometres an hour",
+              "miles an hour",
+              "knots",
+              "seconds",
+              "minutes",
+              "hours",
+              "days",
+              "weeks",
+              "bytes",
+              "kilobytes",
+              "megabytes",
+              "gigabytes",
+              "terabytes",
+              "celsius",
+              "fahrenheit",
+              "kelvin"
+            ]
+          },
+          {
+            "type": "input",
+            "state": "to",
+            "label": "To",
+            "as": "select",
+            "choices": "state:fits"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "from": "output:text"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "miles to kilometres",
+      "config": {
+        "from": "miles",
+        "to": "kilometres"
+      },
+      "inputs": {
+        "value": 2
+      },
+      "expect": {
+        "outputs": {
+          "result": 3.218688,
+          "text": "2 miles = 3.218688 kilometres"
+        }
+      }
+    },
+    {
+      "name": "temperature",
+      "config": {
+        "from": "celsius",
+        "to": "fahrenheit"
+      },
+      "inputs": {
+        "value": -40
+      },
+      "expect": {
+        "outputs": {
+          "result": -40
+        }
+      }
+    },
+    {
+      "name": "uses the typed amount",
+      "config": {
+        "amount": 3,
+        "from": "weeks",
+        "to": "days"
+      },
+      "expect": {
+        "outputs": {
+          "result": 21
+        }
+      }
+    },
+    {
+      "name": "never mixes weight with length",
+      "config": {
+        "from": "kilograms",
+        "to": "miles"
+      },
+      "inputs": {
+        "value": 1
+      },
+      "expect": {
+        "outputs": {
+          "result": 1000,
+          "text": "1 kilograms = 1000 grams"
+        }
+      }
+    },
+    {
+      "name": "zero",
+      "inputs": {
+        "value": 0
+      },
+      "expect": {
+        "outputs": {
+          "result": 0
+        }
+      }
+    }
+  ]
+}

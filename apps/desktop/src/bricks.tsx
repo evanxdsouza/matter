@@ -6,12 +6,15 @@ import { packages } from "./builtins";
 import { shelf } from "./install";
 import { nameOf } from "./simple";
 
-type Look = Pick<Manifest, "kind" | "entry">;
+type Look = Pick<Manifest, "kind" | "entry" | "ui">;
 const handlerOf = (m: Look) => (m.entry.type === "builtin" ? m.entry.handler : "declarative");
 
 const INPUTS = ["input", "form", "recordSelector", "button", "tasks"];
 // Blocks with a lot to show take the room in their region; the rest are only as tall as they need.
 const FILLS = ["sources", "pdfViewer", "notes", "notesBySource", "tasks", "citations", "table", "recordDetail", "declarative", "textView", "textEditor", "itemList"];
+
+// A component that draws a chart, a table or a page is there to be looked at, whatever it works out.
+const shows = (m: Look) => m.kind === "component" && /"type":"(chart|table|markdown|code)"/.test(JSON.stringify(m.ui ?? null));
 
 /** Blue holds data, yellow works on it, red changes it; on screen, sky takes input and green shows. */
 export const tintOf = (m: Look | undefined) => {
@@ -20,9 +23,10 @@ export const tintOf = (m: Look | undefined) => {
   if (m.kind === "data" || handler === "sources") return "var(--blue)";
   if (m.kind === "action") return "var(--red)";
   if (m.kind === "view" && !handler.startsWith("notes")) return INPUTS.includes(handler) ? "var(--sky)" : "var(--green)";
-  return "var(--yellow)";
+  return shows(m) ? "var(--green)" : "var(--yellow)";
 };
-export const fills = (m: Look | undefined) => !!m && FILLS.includes(handlerOf(m));
+// One that only asks a question or gives a figure is as tall as it needs to be.
+export const fills = (m: Look | undefined) => !!m && (m.kind === "component" ? shows(m) || /"type":"(list|image|block)"/.test(JSON.stringify(m.ui ?? null)) : FILLS.includes(handlerOf(m)));
 export const tint = (c: string) => ({ "--c": c }) as CSSProperties;
 
 export const Brick = ({ of }: { of: Look | undefined }) => <span className="brick" style={tint(tintOf(of))} aria-hidden />;

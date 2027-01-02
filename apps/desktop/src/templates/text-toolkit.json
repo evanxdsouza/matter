@@ -1,0 +1,242 @@
+{
+  "format": 1,
+  "id": "text-toolkit",
+  "name": "Text toolkit",
+  "description": "Clean up text, swap words, pull out addresses and dates, and see exactly what changed.",
+  "graph": {
+    "instances": {
+      "file": {
+        "package": "matter.file-picker@1.0.0",
+        "config": {
+          "label": "Open a file…",
+          "accept": [
+            "text"
+          ]
+        }
+      },
+      "read": {
+        "package": "matter.document-text@1.0.0"
+      },
+      "paste": {
+        "package": "matter.text-editor@1.0.0",
+        "config": {
+          "label": "Paste (a file wins)",
+          "initial": "Meet Ada   at 10:00 on 2026-03-09.\nWrite to ada@example.com to say you're coming.\n\n\nWrite to ada@example.com to say you're coming.\n",
+          "rows": 8
+        }
+      },
+      "source": {
+        "package": "matter.first-text@1.0.0"
+      },
+      "change": {
+        "package": "examples.text-transform@1.0.0",
+        "config": {
+          "way": "Tidy spaces"
+        }
+      },
+      "replace": {
+        "package": "matter.find-replace@1.0.0"
+      },
+      "result": {
+        "package": "matter.text-view@1.0.0",
+        "config": {
+          "empty": "Your text shows here."
+        }
+      },
+      "count": {
+        "package": "matter.text-stats@1.0.0"
+      },
+      "find": {
+        "package": "matter.extract-pattern@1.0.0"
+      },
+      "compare": {
+        "package": "matter.compare-text@1.0.0"
+      },
+      "save": {
+        "package": "matter.save-file@1.0.0",
+        "config": {
+          "label": "Save the result…",
+          "name": "text.txt"
+        }
+      }
+    },
+    "edges": [
+      {
+        "id": "file.file-read.file",
+        "from": {
+          "instance": "file",
+          "port": "file"
+        },
+        "to": {
+          "instance": "read",
+          "port": "file"
+        }
+      },
+      {
+        "id": "read.text-source.first",
+        "from": {
+          "instance": "read",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "first"
+        }
+      },
+      {
+        "id": "paste.text-source.second",
+        "from": {
+          "instance": "paste",
+          "port": "text"
+        },
+        "to": {
+          "instance": "source",
+          "port": "second"
+        }
+      },
+      {
+        "id": "source.text-change.text",
+        "from": {
+          "instance": "source",
+          "port": "text"
+        },
+        "to": {
+          "instance": "change",
+          "port": "text"
+        }
+      },
+      {
+        "id": "change.text-replace.text",
+        "from": {
+          "instance": "change",
+          "port": "text"
+        },
+        "to": {
+          "instance": "replace",
+          "port": "text"
+        }
+      },
+      {
+        "id": "replace.text-result.text",
+        "from": {
+          "instance": "replace",
+          "port": "text"
+        },
+        "to": {
+          "instance": "result",
+          "port": "text"
+        }
+      },
+      {
+        "id": "replace.text-count.text",
+        "from": {
+          "instance": "replace",
+          "port": "text"
+        },
+        "to": {
+          "instance": "count",
+          "port": "text"
+        }
+      },
+      {
+        "id": "replace.text-find.text",
+        "from": {
+          "instance": "replace",
+          "port": "text"
+        },
+        "to": {
+          "instance": "find",
+          "port": "text"
+        }
+      },
+      {
+        "id": "source.text-compare.before",
+        "from": {
+          "instance": "source",
+          "port": "text"
+        },
+        "to": {
+          "instance": "compare",
+          "port": "before"
+        }
+      },
+      {
+        "id": "replace.text-compare.after",
+        "from": {
+          "instance": "replace",
+          "port": "text"
+        },
+        "to": {
+          "instance": "compare",
+          "port": "after"
+        }
+      },
+      {
+        "id": "replace.text-save.text",
+        "from": {
+          "instance": "replace",
+          "port": "text"
+        },
+        "to": {
+          "instance": "save",
+          "port": "text"
+        }
+      }
+    ],
+    "layout": {
+      "panels": [
+        {
+          "instance": "file",
+          "region": "left",
+          "title": "File"
+        },
+        {
+          "instance": "paste",
+          "region": "left",
+          "title": "Paste (a file wins)",
+          "size": "medium"
+        },
+        {
+          "instance": "change",
+          "region": "main",
+          "title": "Tidy"
+        },
+        {
+          "instance": "replace",
+          "region": "main",
+          "title": "Find and replace"
+        },
+        {
+          "instance": "result",
+          "region": "main",
+          "title": "Result"
+        },
+        {
+          "instance": "count",
+          "region": "bottom",
+          "title": "Count"
+        },
+        {
+          "instance": "find",
+          "region": "right",
+          "title": "Found in it"
+        },
+        {
+          "instance": "compare",
+          "region": "right",
+          "title": "What changed"
+        },
+        {
+          "instance": "save",
+          "region": "right",
+          "title": "Save"
+        }
+      ],
+      "sizes": {
+        "left": 290,
+        "right": 330,
+        "bottom": 20
+      }
+    }
+  }
+}

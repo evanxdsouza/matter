@@ -203,7 +203,7 @@ Component state is written by one package id. A different package in the same pl
 Three layers, in the order a person meets them:
 
 1. **App layout** places panels. Unchanged.
-2. **Component UI** is a small tree of nodes in the manifest, drawn by Matter: `column`, `row`, `tabs`, `text`, `code`, `list`, `image`, `progress`, `when`, `input`, `button`, `block`.
+2. **Component UI** is a small tree of nodes in the manifest, drawn by Matter: `column`, `row`, `tabs`, `text`, `code`, `list`, `image`, `progress`, `when`, `input`, `button`, `block`, and since 0.2 `table`, `chart`, `markdown`, `section`, `status` and `metric` ([what each takes](../community/v0.2/COMPONENTS.md#drawing-a-component)).
 3. **A block's own view**, used through the `block` node.
 
 A node reads with `from` (`output:x`, `input:x`, `state:x`, `config:x`, or `block:inner.port` in a composite). An `input` writes one key of a sandboxed component's state. A `button` triggers one of the component's own event or action inputs. All text is drawn as text. There is no HTML, no script, no style and no URL loading; images are packaged PNG, JPEG or WebP.

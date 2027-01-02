@@ -1,0 +1,102 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.format-json",
+  "version": "1.0.0",
+  "title": "Write JSON",
+  "description": "Turns data into JSON text, laid out to read or packed small.",
+  "documentation": "Connect any data and send its text to Text Viewer or Save to File. Example: Read JSON → Write JSON → Text Viewer tidies a file someone sent you.\n\nPutting names in order makes two files easy to compare.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "data": {
+        "type": "value",
+        "schema": "matter.json@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "style": {
+        "title": "Layout",
+        "enum": [
+          "Easy to read",
+          "Small"
+        ],
+        "default": "Easy to read"
+      },
+      "sorted": {
+        "type": "boolean",
+        "title": "Put names in order",
+        "default": false
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "text",
+    "text": "Turns what's connected into JSON text.",
+    "style": "muted"
+  },
+  "tests": [
+    {
+      "name": "lays it out",
+      "inputs": {
+        "data": {
+          "b": 1,
+          "a": [
+            2
+          ]
+        }
+      },
+      "expect": {
+        "outputs": {
+          "text": "{\n  \"b\": 1,\n  \"a\": [\n    2\n  ]\n}"
+        }
+      }
+    },
+    {
+      "name": "small and in order",
+      "config": {
+        "style": "Small",
+        "sorted": true
+      },
+      "inputs": {
+        "data": {
+          "b": 1,
+          "a": {
+            "d": 1,
+            "c": 2
+          }
+        }
+      },
+      "expect": {
+        "outputs": {
+          "text": "{\"a\":{\"c\":2,\"d\":1},\"b\":1}"
+        }
+      }
+    },
+    {
+      "name": "nothing connected is no text",
+      "expect": {
+        "outputs": {
+          "text": ""
+        }
+      }
+    }
+  ]
+}

@@ -65,7 +65,13 @@ const ShownWhen = ({ session, when, children }: { session: Session; when: NonNul
   return s.status === "ready" && s.value === true ? <>{children}</> : null;
 };
 
-const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph; session: Session; host: ScopedHost }) => {
+/** How much of its region a panel takes: blocks that fill their space share what's left, the rest are as tall as they need. */
+export const shapeOf = (panel: PanelSpec, manifest?: Manifest) => {
+  const roomy = panel.size !== undefined || fills(manifest) || !manifest;
+  return { className: roomy ? "slot roomy" : "slot", flex: roomy ? `${FLEX[panel.size ?? "medium"]} 1 0` : "none" };
+};
+
+export const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph; session: Session; host: ScopedHost }) => {
   const { packages } = useContext(Ground);
   const id = panel.instance;
   const instance = graph.instances[id];
@@ -86,9 +92,8 @@ const Slot = ({ panel, graph, session, host }: { panel: PanelSpec; graph: Graph;
         </div>
       </Panel>
     );
-  const roomy = panel.size !== undefined || fills(manifest) || !manifest;
-  const style = { ...tint(tintOf(manifest)), flex: roomy ? `${FLEX[panel.size ?? "medium"]} 1 0` : "none" };
-  const shape = roomy ? "slot roomy" : "slot";
+  const { className: shape, flex } = shapeOf(panel, manifest);
+  const style = { ...tint(tintOf(manifest)), flex };
   const slot =
     panel.collapsed === undefined ? (
       <div className={shape} style={style}>{body}</div>

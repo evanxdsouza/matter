@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "handy-sums",
+  "name": "Handy sums",
+  "description": "Percentages, units, dates and a calculator, side by side.",
+  "graph": {
+    "instances": {
+      "sum": {
+        "package": "matter.calculate@1.0.0",
+        "config": {
+          "formula": "(120 + 80) / 4"
+        }
+      },
+      "percent": {
+        "package": "matter.percentage@1.0.0"
+      },
+      "units": {
+        "package": "matter.convert-units@1.0.0"
+      },
+      "dates": {
+        "package": "matter.date-difference@1.0.0"
+      }
+    },
+    "edges": [],
+    "layout": {
+      "panels": [
+        {
+          "instance": "sum",
+          "region": "main",
+          "title": "Calculator"
+        },
+        {
+          "instance": "percent",
+          "region": "main",
+          "title": "Percentages"
+        },
+        {
+          "instance": "units",
+          "region": "right",
+          "title": "Units"
+        },
+        {
+          "instance": "dates",
+          "region": "right",
+          "title": "Between two dates"
+        }
+      ]
+    }
+  }
+}

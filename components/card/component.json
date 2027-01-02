@@ -1,0 +1,175 @@
+{
+  "apiVersion": "matter/v2",
+  "kind": "component",
+  "runtime": 1,
+  "id": "matter.card",
+  "version": "1.0.0",
+  "title": "Card",
+  "description": "A heading, a few words and one connected value, in the tone you choose.",
+  "documentation": "Write a heading and some words, and put {value} where the connected value goes. Example: Count Words → Card with the words \"{value} words so far\".\n\nTo show a card only sometimes, set Show only while in its panel.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "ports": {
+    "inputs": {
+      "value": {
+        "type": "value",
+        "schema": "matter.value@1"
+      },
+      "note": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    },
+    "outputs": {
+      "text": {
+        "type": "value",
+        "schema": "matter.text@1"
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "heading": {
+        "type": "string",
+        "title": "Heading",
+        "maxLength": 120,
+        "default": ""
+      },
+      "text": {
+        "type": "string",
+        "title": "Words",
+        "maxLength": 1000,
+        "description": "{value} puts in what's connected.",
+        "default": ""
+      },
+      "tone": {
+        "title": "Tone",
+        "enum": [
+          "Plain",
+          "Good news",
+          "Warning",
+          "Problem",
+          "Information"
+        ],
+        "default": "Plain"
+      }
+    }
+  },
+  "entry": {
+    "type": "sandboxed",
+    "language": "javascript",
+    "source": {
+      "$file": "main.js"
+    }
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "from": "config:heading",
+        "style": "title"
+      },
+      {
+        "type": "when",
+        "from": "config:tone",
+        "is": "Plain",
+        "child": {
+          "type": "text",
+          "from": "output:text"
+        }
+      },
+      {
+        "type": "when",
+        "from": "config:tone",
+        "is": "Good news",
+        "child": {
+          "type": "status",
+          "from": "output:text",
+          "tone": "success"
+        }
+      },
+      {
+        "type": "when",
+        "from": "config:tone",
+        "is": "Warning",
+        "child": {
+          "type": "status",
+          "from": "output:text",
+          "tone": "warning"
+        }
+      },
+      {
+        "type": "when",
+        "from": "config:tone",
+        "is": "Problem",
+        "child": {
+          "type": "status",
+          "from": "output:text",
+          "tone": "error"
+        }
+      },
+      {
+        "type": "when",
+        "from": "config:tone",
+        "is": "Information",
+        "child": {
+          "type": "status",
+          "from": "output:text",
+          "tone": "info"
+        }
+      },
+      {
+        "type": "text",
+        "from": "input:note",
+        "style": "muted"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "puts the value in the words",
+      "config": {
+        "text": "{value} of them"
+      },
+      "inputs": {
+        "value": 3
+      },
+      "expect": {
+        "outputs": {
+          "text": "3 of them"
+        }
+      }
+    },
+    {
+      "name": "says a dash until one arrives",
+      "config": {
+        "text": "{value} of them"
+      },
+      "expect": {
+        "outputs": {
+          "text": "– of them"
+        }
+      }
+    },
+    {
+      "name": "only the value",
+      "inputs": {
+        "value": "$&"
+      },
+      "expect": {
+        "outputs": {
+          "text": "$&"
+        }
+      }
+    },
+    {
+      "name": "nothing at all",
+      "expect": {
+        "outputs": {
+          "text": ""
+        }
+      }
+    }
+  ]
+}
