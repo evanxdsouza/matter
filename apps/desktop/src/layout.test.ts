@@ -18,6 +18,14 @@ describe("gridFor", () => {
   it("lets side panels fill the window when there is no centre", () => {
     expect(grid("left", "right")).toMatchObject({ gridTemplateAreas: `"left right"`, gridTemplateColumns: "1fr 1fr" });
   });
+
+  it("uses each size someone set for its own side, and its own sizes for the rest", () => {
+    const all = new Set<Region>(["left", "main", "right", "bottom"]);
+    expect(gridFor(all, { left: 210, right: 330, bottom: 45 })).toMatchObject({ gridTemplateColumns: "210px minmax(300px, 1fr) 330px", gridTemplateRows: "minmax(0, 1fr) minmax(150px, 45%)" });
+    expect(gridFor(all, { left: 210 })).toMatchObject({ gridTemplateColumns: "210px minmax(300px, 1fr) minmax(220px, 320px)", gridTemplateRows: "minmax(0, 1fr) minmax(150px, 30%)" });
+    expect(gridFor(all).gridTemplateColumns).toBe("minmax(180px, 240px) minmax(300px, 1fr) minmax(220px, 320px)");
+    expect(gridFor(new Set<Region>(["left", "right"]), { left: 210, right: 330 }).gridTemplateColumns).toBe("1fr 1fr");
+  });
 });
 
 describe("panelsByRegion", () => {

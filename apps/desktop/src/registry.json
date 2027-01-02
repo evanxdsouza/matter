@@ -7065,6 +7065,797 @@
           }
         ]
       }
+    },
+    {
+      "digest": "sha256:8cbb4dd8d69b95e89def5a8b767fb8177ae92bd8bac9b310daa9a14d2de19fb9",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "matter.make-csv",
+        "version": "1.1.0",
+        "title": "Write CSV",
+        "description": "Turns rows into CSV text that a spreadsheet can open.",
+        "documentation": "Connect rows, then connect its text to Save to File. Example: Filter Rows → Write CSV → Save to File, with the file named rows.csv.\n\nA cell is quoted if it has a separator, a quote or a line break in it, has spaces at either end, or is text that looks like a number. Read CSV gives the same text back. Guarding formulas puts an apostrophe before a cell that starts with =, +, - or @; turn it on for rows that came from someone you don't know.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+        "ports": {
+          "inputs": {
+            "rows": {
+              "type": "value",
+              "schema": "matter.json@1"
+            }
+          },
+          "outputs": {
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            },
+            "count": {
+              "type": "value",
+              "schema": "matter.number@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "separator": {
+              "title": "Separate columns with",
+              "enum": [
+                "Comma",
+                "Semicolon",
+                "Tab"
+              ],
+              "default": "Comma"
+            },
+            "header": {
+              "type": "boolean",
+              "title": "Put the column names first",
+              "default": true
+            },
+            "guard": {
+              "type": "boolean",
+              "title": "Stop spreadsheets running a cell as a formula",
+              "default": false
+            }
+          }
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "const SPECIAL = /[\",;\\t|\\r\\n]|^\\s|\\s$/; // every separator, so Read CSV can't mistake which one is in use\nconst MARKS = { Comma: \",\", Semicolon: \";\", Tab: \"\\t\" };\nconst rowsOf = (v) => {\n  if (v === null) return [];\n  if (!Array.isArray(v)) throw new Error(\"rows has to be a list, such as what Read CSV gives\");\n  return v.map((r) => (typeof r === \"object\" && r !== null && !Array.isArray(r) ? r : { value: r }));\n};\nconst columnsOf = (rows) => [...new Set(rows.flatMap((r) => Object.keys(r)))];\n\nfunction run({ inputs, config }) {\n  const rows = rowsOf(inputs.rows);\n  const mark = MARKS[config.separator];\n  const columns = columnsOf(rows);\n  const cell = (v) => {\n    let s = v === null || v === undefined ? \"\" : typeof v === \"object\" ? JSON.stringify(v) : String(v);\n    if (config.guard && typeof v === \"string\" && /^[=+\\-@\\t\\r]/.test(s)) s = \"'\" + s;\n    const looksLikeNumber = typeof v === \"string\" && s !== \"\" && !Number.isNaN(Number(s));\n    const lone = s === \"\" && columns.length === 1; // or the line would be blank\n    return SPECIAL.test(s) || looksLikeNumber || lone ? `\"${s.replaceAll('\"', '\"\"')}\"` : s;\n  };\n  const lines = rows.map((r) => columns.map((c) => cell(r[c])).join(mark));\n  if (config.header && columns.length) lines.unshift(columns.map(cell).join(mark));\n  return { outputs: { text: lines.join(\"\\r\\n\"), count: rows.length } };\n}\n"
+        },
+        "ui": {
+          "type": "row",
+          "children": [
+            {
+              "type": "text",
+              "text": "Rows",
+              "style": "muted"
+            },
+            {
+              "type": "text",
+              "from": "output:count"
+            }
+          ]
+        },
+        "tests": [
+          {
+            "name": "quotes what needs it",
+            "inputs": {
+              "rows": [
+                {
+                  "a": "x,y",
+                  "b": "say \"hi\""
+                },
+                {
+                  "a": 1,
+                  "c": true
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "text": "a,b,c\r\n\"x,y\",\"say \"\"hi\"\"\",\r\n1,,true",
+                "count": 2
+              }
+            }
+          },
+          {
+            "name": "guards formulas when asked",
+            "config": {
+              "guard": true,
+              "header": false
+            },
+            "inputs": {
+              "rows": [
+                {
+                  "a": "=1+1",
+                  "b": -5
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "text": "'=1+1,-5"
+              }
+            }
+          },
+          {
+            "name": "no rows is no text",
+            "inputs": {
+              "rows": []
+            },
+            "expect": {
+              "outputs": {
+                "text": "",
+                "count": 0
+              }
+            }
+          },
+          {
+            "name": "takes a plain list",
+            "inputs": {
+              "rows": [
+                "x",
+                "y"
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "text": "value\r\nx\r\ny"
+              }
+            }
+          },
+          {
+            "name": "refuses something that isn't a list",
+            "inputs": {
+              "rows": {
+                "a": 1
+              }
+            },
+            "expect": {
+              "error": "rows has to be a list"
+            }
+          },
+          {
+            "name": "quotes text a reader would change",
+            "inputs": {
+              "rows": [
+                {
+                  "a": " x",
+                  "b": "42",
+                  "c": 42,
+                  "d": "p;q|r"
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "text": "a,b,c,d\r\n\" x\",\"42\",42,\"p;q|r\""
+              }
+            }
+          },
+          {
+            "name": "an empty row in one column isn't a blank line",
+            "inputs": {
+              "rows": [
+                {
+                  "a": ""
+                },
+                {
+                  "a": "x"
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "text": "a\r\n\"\"\r\nx"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:45191c832701622cb8b586c5d8ec66a0faab1bf0f2c5c39992e81c4049df36de",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "matter.parse-csv",
+        "version": "1.1.0",
+        "title": "Read CSV",
+        "description": "Turns text from a spreadsheet into rows, with the column names and a count.",
+        "documentation": "Connect text, from a picked file or a text box. Example: File Picker → Document Text → Read CSV → Data Table.\n\nCells come through as they are, spaces and empty rows included. A number becomes a number only if nothing is lost: 007, 1.10 and anything in quotes stay as text. Two columns with one name become name and name 2. If the rows are too big to pass on, it keeps the first ones and says how many.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+        "ports": {
+          "inputs": {
+            "text": {
+              "type": "value",
+              "schema": "matter.text@1"
+            }
+          },
+          "outputs": {
+            "rows": {
+              "type": "value",
+              "schema": "matter.json@1"
+            },
+            "columns": {
+              "type": "value",
+              "schema": "matter.list@1"
+            },
+            "count": {
+              "type": "value",
+              "schema": "matter.number@1"
+            },
+            "problem": {
+              "type": "value",
+              "schema": "matter.text@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "separator": {
+              "title": "Columns are separated by",
+              "enum": [
+                "Work it out",
+                "Comma",
+                "Semicolon",
+                "Tab",
+                "Pipe"
+              ],
+              "default": "Work it out"
+            },
+            "header": {
+              "type": "boolean",
+              "title": "The first row has the column names",
+              "default": true
+            },
+            "numbers": {
+              "type": "boolean",
+              "title": "Read numbers as numbers",
+              "default": true
+            },
+            "trim": {
+              "type": "boolean",
+              "title": "Trim spaces around cells",
+              "default": false
+            }
+          }
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "const MARKS = { Comma: \",\", Semicolon: \";\", Tab: \"\\t\", Pipe: \"|\" };\nconst NUMBER = /^-?(0|[1-9]\\d{0,14})(\\.\\d{1,15})?$/;\nconst ROOM = 850000; // what fits through a port, with some to spare\n\n// What's in quotes is data, even when it looks like a separator or a new line.\nconst QUOTED = /(^|[,;\\t|\\n])\"[^\"]*(?:\"\"[^\"]*)*(?:\"|$)/g;\nconst firstLine = (text) => text.slice(0, 5000).replace(QUOTED, \"$1x\").split(\"\\n\").find((l) => l.trim()) ?? \"\";\nconst busiest = (line) => Object.values(MARKS).reduce((best, m) => (line.split(m).length > line.split(best).length ? m : best), \",\");\n\nfunction read(text, mark, { numbers, trim }) {\n  const lines = [];\n  let cells = [];\n  let open = false;\n  let at = 0;\n  let end = text.indexOf(\"\\n\");\n  if (end < 0) end = text.length;\n  while (at <= text.length) {\n    let cell;\n    const quoted = text[at] === '\"';\n    if (quoted) {\n      let from = at + 1;\n      cell = \"\";\n      for (;;) {\n        const quote = text.indexOf('\"', from);\n        if (quote < 0) {\n          cell += text.slice(from);\n          open = true;\n          at = text.length;\n          break;\n        }\n        cell += text.slice(from, quote);\n        if (text[quote + 1] !== '\"') {\n          at = quote + 1;\n          break;\n        }\n        cell += '\"';\n        from = quote + 2;\n      }\n      if (end < at) end = text.indexOf(\"\\n\", at);\n      if (end < 0) end = text.length;\n    } else cell = \"\";\n    let next = text.indexOf(mark, at);\n    if (next < 0 || next > end) next = end;\n    let tail = text.slice(at, next);\n    if (next === end && tail.endsWith(\"\\r\")) tail = tail.slice(0, -1);\n    cell += trim ? tail.trim() : tail;\n    // Only a number that would be written back the same way: 1.10, 007 and -0 stay as they were typed.\n    cells.push(numbers && !quoted && NUMBER.test(cell) && String(Number(cell)) === cell ? Number(cell) : cell);\n    at = next + 1;\n    if (next < end) continue;\n    lines.push(cells.length === 1 && cell === \"\" && !quoted ? [] : cells); // nothing on the line at all\n    cells = [];\n    end = text.indexOf(\"\\n\", at);\n    if (end < 0) end = text.length;\n  }\n  if (!lines.at(-1).length) lines.pop(); // the end of the last line, not another one\n  const first = lines.findIndex((l) => l.length);\n  const wide = lines.reduce((w, l) => Math.max(w, l.length), 0);\n  // With one column a blank line is an empty cell. With more it's only a gap.\n  return { lines: first < 0 ? [] : wide > 1 ? lines.filter((l) => l.length) : lines.slice(first), wide, open };\n}\n\nconst named = (head) => {\n  const seen = new Set();\n  return head.map((h, i) => {\n    const base = h || `column ${i + 1}`;\n    let name = base;\n    for (let n = 2; seen.has(name); n++) name = `${base} ${n}`;\n    seen.add(name);\n    return name;\n  });\n};\n\nfunction run({ inputs, config }) {\n  const text = (inputs.text ?? \"\").replace(/^\\uFEFF/, \"\");\n  const mark = MARKS[config.separator] ?? busiest(firstLine(text));\n  const { lines, wide, open } = read(text, mark, config);\n  const names = named(Array.from({ length: wide }, (_, i) => config.header ? String(lines[0][i] ?? \"\") : \"\"));\n  const body = config.header ? lines.slice(1) : lines;\n  const each = names.reduce((n, c) => n + c.length * 3 + 6, 4);\n  const rows = [];\n  let size = 0;\n  for (const l of body) {\n    // Three bytes a letter is the most UTF-8 needs for anything but emoji, which count as two letters.\n    size += each + l.reduce((n, c) => n + (typeof c === \"number\" ? 20 : /^[\\x20-\\x7e]*$/.test(c) ? c.length : c.length * 3) + 3, 0);\n    if (size > ROOM) break;\n    rows.push(Object.fromEntries(names.map((n, i) => [n, l[i] ?? \"\"])));\n  }\n  const problem = open ? \"A quote was opened and never closed, so the last row may have swallowed others.\"\n    : rows.length < body.length ? `That's too much to pass on at once. These are the first ${rows.length} of ${body.length} rows.` : \"\";\n  return { outputs: { rows, columns: names.slice(0, 500), count: rows.length, problem } };\n}\n"
+        },
+        "ui": {
+          "type": "column",
+          "children": [
+            {
+              "type": "status",
+              "from": "output:problem",
+              "tone": "warning"
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Rows",
+                  "style": "muted"
+                },
+                {
+                  "type": "text",
+                  "from": "output:count"
+                }
+              ]
+            }
+          ]
+        },
+        "tests": [
+          {
+            "name": "reads rows, names and numbers",
+            "inputs": {
+              "text": "name,age\nAda,36\n\"Hopper, Grace\",85\n"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "name": "Ada",
+                    "age": 36
+                  },
+                  {
+                    "name": "Hopper, Grace",
+                    "age": 85
+                  }
+                ],
+                "columns": [
+                  "name",
+                  "age"
+                ],
+                "count": 2,
+                "problem": ""
+              }
+            }
+          },
+          {
+            "name": "keeps quotes, line breaks and leading zeros",
+            "inputs": {
+              "text": "a;b\r\n\"say \"\"hi\"\"\nthere\";007\r\n"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "a": "say \"hi\"\nthere",
+                    "b": "007"
+                  }
+                ],
+                "count": 1
+              }
+            }
+          },
+          {
+            "name": "works without column names",
+            "config": {
+              "separator": "Tab",
+              "header": false
+            },
+            "inputs": {
+              "text": "x\t1\ny\t2"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "column 1": "x",
+                    "column 2": 1
+                  },
+                  {
+                    "column 1": "y",
+                    "column 2": 2
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "names two columns apart and fills short rows",
+            "inputs": {
+              "text": "n,n,z\n1,2"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "n": 1,
+                    "n 2": 2,
+                    "z": ""
+                  }
+                ],
+                "columns": [
+                  "n",
+                  "n 2",
+                  "z"
+                ]
+              }
+            }
+          },
+          {
+            "name": "nothing connected is no rows",
+            "expect": {
+              "outputs": {
+                "rows": [],
+                "columns": [],
+                "count": 0,
+                "problem": ""
+              }
+            }
+          },
+          {
+            "name": "says when a quote never closes",
+            "inputs": {
+              "text": "a\n\"oops"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "a": "oops"
+                  }
+                ],
+                "problem": "A quote was opened and never closed, so the last row may have swallowed others."
+              }
+            }
+          },
+          {
+            "name": "keeps spaces",
+            "inputs": {
+              "text": " a ,b\n\"  x  \",  y "
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    " a ": "  x  ",
+                    "b": "  y "
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "trims what isn't in quotes when asked",
+            "config": {
+              "trim": true
+            },
+            "inputs": {
+              "text": "a, b\n\"  x  \", 5 "
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "a": "  x  ",
+                    "b": 5
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "keeps empty rows, but not gaps",
+            "inputs": {
+              "text": "a,b\n1,2\n,\n\n3,4\n"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "a": 1,
+                    "b": 2
+                  },
+                  {
+                    "a": "",
+                    "b": ""
+                  },
+                  {
+                    "a": 3,
+                    "b": 4
+                  }
+                ],
+                "count": 3
+              }
+            }
+          },
+          {
+            "name": "a blank line in one column is an empty cell",
+            "inputs": {
+              "text": "a\nx\n\n\"\"\ny\n"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "a": "x"
+                  },
+                  {
+                    "a": ""
+                  },
+                  {
+                    "a": ""
+                  },
+                  {
+                    "a": "y"
+                  }
+                ],
+                "count": 4
+              }
+            }
+          },
+          {
+            "name": "keeps text that only looks like a number",
+            "inputs": {
+              "text": "id\n\"12345\"\n1.10\n-0\n123456789012345.123456789\n42"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "id": "12345"
+                  },
+                  {
+                    "id": "1.10"
+                  },
+                  {
+                    "id": "-0"
+                  },
+                  {
+                    "id": "123456789012345.123456789"
+                  },
+                  {
+                    "id": 42
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "isn't fooled by separators in quotes",
+            "inputs": {
+              "text": "d;\"a,b,c \"\"x\"\", y\";e\n1;2;3"
+            },
+            "expect": {
+              "outputs": {
+                "columns": [
+                  "d",
+                  "a,b,c \"x\", y",
+                  "e"
+                ],
+                "count": 1
+              }
+            }
+          },
+          {
+            "name": "nor by a new line in quotes",
+            "inputs": {
+              "text": "\"a\nb;c\";d;e\n1;2;3"
+            },
+            "expect": {
+              "outputs": {
+                "columns": [
+                  "a\nb;c",
+                  "d",
+                  "e"
+                ],
+                "count": 1
+              }
+            }
+          },
+          {
+            "name": "keeps a return inside a cell and drops the one ending a line",
+            "inputs": {
+              "text": "a,b\r\nx\ry,\"1\r\n2\"\r\n"
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "a": "x\ry",
+                    "b": "1\r\n2"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "digest": "sha256:5da84d03985cd4453642bc7a2868da1621df35ef68377ed115fd6ca4953590a6",
+      "manifest": {
+        "apiVersion": "matter/v2",
+        "kind": "component",
+        "runtime": 1,
+        "id": "matter.sort-rows",
+        "version": "1.1.0",
+        "title": "Sort Rows",
+        "description": "Puts rows in order by one column.",
+        "documentation": "Connect rows and choose a column. Numbers go by size, words from A to Z, and blanks always go last. Example: Group Rows → Sort Rows by label → Chart.\n\nRows that tie keep the order they came in.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+        "ports": {
+          "inputs": {
+            "rows": {
+              "type": "value",
+              "schema": "matter.json@1"
+            }
+          },
+          "outputs": {
+            "rows": {
+              "type": "value",
+              "schema": "matter.json@1"
+            }
+          }
+        },
+        "configSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "type": "string",
+              "title": "Column",
+              "maxLength": 200,
+              "default": ""
+            },
+            "order": {
+              "title": "Order",
+              "enum": [
+                "Smallest first",
+                "Largest first"
+              ],
+              "default": "Smallest first"
+            }
+          }
+        },
+        "state": {
+          "column": null,
+          "order": null,
+          "columns": []
+        },
+        "entry": {
+          "type": "sandboxed",
+          "language": "javascript",
+          "source": "const rowsOf = (v) => {\n  if (v === null) return [];\n  if (!Array.isArray(v)) throw new Error(\"rows has to be a list, such as what Read CSV gives\");\n  return v.map((r) => (typeof r === \"object\" && r !== null && !Array.isArray(r) ? r : { value: r }));\n};\nconst columnsOf = (rows) => [...new Set(rows.flatMap((r) => Object.keys(r)))];\n\nconst blank = (v) => v === null || v === undefined || v === \"\";\n// Read CSV keeps 12.50 as text, and it still belongs between 9 and 13.\nconst numberIn = (v) => (typeof v === \"number\" || (typeof v === \"string\" && v.trim()) ? Number(v) : NaN);\nconst compare = (a, b) => {\n  const [n, m] = [numberIn(a), numberIn(b)];\n  if (!Number.isNaN(n) && !Number.isNaN(m)) return n < m ? -1 : n > m ? 1 : 0;\n  if (Number.isNaN(n) !== Number.isNaN(m)) return Number.isNaN(n) ? 1 : -1;\n  const [x, y] = [String(a).toLowerCase(), String(b).toLowerCase()];\n  return x < y ? -1 : x > y ? 1 : 0;\n};\n\nfunction run({ inputs, config, state }) {\n  const rows = rowsOf(inputs.rows);\n  const column = state.column ?? config.column;\n  const order = state.order ?? config.order;\n  const way = order === \"Largest first\" ? -1 : 1;\n  const sorted = column ? [...rows].sort((a, b) => blank(a[column]) - blank(b[column]) || (blank(a[column]) ? 0 : way * compare(a[column], b[column]))) : rows;\n  return { state: { column, order, columns: [\"\", ...columnsOf(rows)] }, outputs: { rows: sorted } };\n}\n"
+        },
+        "ui": {
+          "type": "row",
+          "children": [
+            {
+              "type": "input",
+              "state": "column",
+              "label": "Sort by",
+              "as": "select",
+              "choices": "state:columns"
+            },
+            {
+              "type": "input",
+              "state": "order",
+              "label": "Order",
+              "as": "select",
+              "options": [
+                "Smallest first",
+                "Largest first"
+              ]
+            }
+          ]
+        },
+        "tests": [
+          {
+            "name": "largest first, blanks last",
+            "config": {
+              "column": "n",
+              "order": "Largest first"
+            },
+            "inputs": {
+              "rows": [
+                {
+                  "n": 2
+                },
+                {
+                  "n": null
+                },
+                {
+                  "n": 10
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "n": 10
+                  },
+                  {
+                    "n": 2
+                  },
+                  {
+                    "n": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "words, whatever their case",
+            "config": {
+              "column": "w"
+            },
+            "inputs": {
+              "rows": [
+                {
+                  "w": "b"
+                },
+                {
+                  "w": "A"
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "w": "A"
+                  },
+                  {
+                    "w": "b"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "no column leaves them alone",
+            "inputs": {
+              "rows": [
+                2,
+                1
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "value": 2
+                  },
+                  {
+                    "value": 1
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "no rows",
+            "expect": {
+              "outputs": {
+                "rows": []
+              }
+            }
+          },
+          {
+            "name": "refuses something that isn't a list",
+            "inputs": {
+              "rows": 7
+            },
+            "expect": {
+              "error": "rows has to be a list"
+            }
+          },
+          {
+            "name": "numbers kept as text sort as numbers, before words",
+            "config": {
+              "column": "n"
+            },
+            "inputs": {
+              "rows": [
+                {
+                  "n": "x"
+                },
+                {
+                  "n": "100"
+                },
+                {
+                  "n": "12.50"
+                },
+                {
+                  "n": 9
+                }
+              ]
+            },
+            "expect": {
+              "outputs": {
+                "rows": [
+                  {
+                    "n": 9
+                  },
+                  {
+                    "n": "12.50"
+                  },
+                  {
+                    "n": "100"
+                  },
+                  {
+                    "n": "x"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
     }
   ]
 }

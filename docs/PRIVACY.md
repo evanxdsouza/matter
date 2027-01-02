@@ -8,7 +8,7 @@ Everything lives in `~/Library/Application Support/dev.matter.community/` unless
 
 | What | Where |
 |---|---|
-| Records, layouts, history, grants, installed packages, components you're working on, and what a block was allowed to remember | `matter.sqlite` |
+| Records, layouts, history, grants, installed packages, components you're working on, changes to an app you haven't saved, and what a block was allowed to remember | `matter.sqlite` |
 | Imported PDFs, named by their SHA-256 | `assets/` |
 | Backups: one a day automatically (the last seven are kept), plus any you make | `backups/` |
 | Your name, if you typed one. There's no account | the window's own storage (`~/Library/WebKit/dev.matter.community/`) |

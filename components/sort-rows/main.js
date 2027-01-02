@@ -6,8 +6,12 @@ const rowsOf = (v) => {
 const columnsOf = (rows) => [...new Set(rows.flatMap((r) => Object.keys(r)))];
 
 const blank = (v) => v === null || v === undefined || v === "";
+// Read CSV keeps 12.50 as text, and it still belongs between 9 and 13.
+const numberIn = (v) => (typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN);
 const compare = (a, b) => {
-  if (typeof a === "number" && typeof b === "number") return a - b;
+  const [n, m] = [numberIn(a), numberIn(b)];
+  if (!Number.isNaN(n) && !Number.isNaN(m)) return n < m ? -1 : n > m ? 1 : 0;
+  if (Number.isNaN(n) !== Number.isNaN(m)) return Number.isNaN(n) ? 1 : -1;
   const [x, y] = [String(a).toLowerCase(), String(b).toLowerCase()];
   return x < y ? -1 : x > y ? 1 : 0;
 };

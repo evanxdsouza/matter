@@ -32,7 +32,7 @@ Replacing a block keeps the connections that still fit, and says how many didn't
 
 ## One draft
 
-Edit and Compose are two views of one draft: the saved graph plus the steps since. Going between them, or to another app and back, loses nothing. There is no second format. Drafts are kept while Matter is open, and are gone when it quits.
+Edit and Compose are two views of one draft: the saved graph plus the steps since. Going between them, or to another app and back, loses nothing. There is no second format. What's done while a save is running stays in the draft. If the app moves to another version under a draft, such as by a restore, the draft stays with the version it was made on until the person puts it on the new one or throws it away. Drafts are kept on this Mac and are there again after Matter quits; Undo still works on them, Redo doesn't. One that can't be read is left alone, and the app opens without it and says so.
 
 ## What connects itself
 

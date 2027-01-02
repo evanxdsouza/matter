@@ -75,6 +75,8 @@ export const NO_STEPS: Steps = { done: [], undone: [] };
 export const stepOn = ({ done }: Steps, ops: PatchOp[]): Steps | null => (done.flat().length + ops.length > MAX_OPS ? null : { done: [...done, ops], undone: [] });
 export const stepBack = ({ done, undone }: Steps): Steps => (done.length ? { done: done.slice(0, -1), undone: [done.at(-1)!, ...undone] } : { done, undone });
 export const stepForward = ({ done, undone }: Steps): Steps => (undone.length ? { done: [...done, undone[0]!], undone: undone.slice(1) } : { done, undone });
+/** What's left once `saved` is in the app: anything done while it was being saved. */
+export const stepsAfter = ({ done }: Steps, saved: PatchOp[][]): Steps => ({ done: done.filter((step) => !saved.includes(step)), undone: [] });
 
 export type SaveResult = { ok: true; revision: Revision } | { ok: false; error: string };
 

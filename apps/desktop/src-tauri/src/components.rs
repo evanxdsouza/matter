@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS component_drafts (
   workspace_id TEXT NOT NULL REFERENCES workspaces(id),
   doc_json TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_drafts (
+  app_id TEXT PRIMARY KEY,
+  base_id TEXT NOT NULL,
+  steps_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );";
 
 const RUNTIME: i64 = 1;
@@ -284,13 +290,14 @@ pub fn state_set(conn: &Connection, app: &str, instance: &str, package: &str, ke
 const DRAFT_BYTES: usize = 2_000_000;
 
 /// Components being made. A draft is the person's own unfinished document: never installed, never
-/// run outside a test, and checked in full only when they save a version.
+/// run outside a test, and checked in full only when they save a version. One that can't be read is
+/// listed with no document, so it can be deleted and the others still open.
 pub fn drafts(conn: &Connection) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare("SELECT id, doc_json, updated_at FROM component_drafts WHERE workspace_id = ?1 ORDER BY updated_at DESC")?;
     let rows = stmt.query_map([db::WORKSPACE], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
     rows.map(|row| {
         let (id, json, updated) = row?;
-        let doc: Value = serde_json::from_str(&json).map_err(|e| HostError::Internal(format!("draft {id} is corrupt: {e}")))?;
+        let doc: Option<Value> = serde_json::from_str(&json).ok();
         Ok(json!({ "id": id, "doc": doc, "updatedAt": updated }))
     })
     .collect()
@@ -313,5 +320,41 @@ pub fn save_draft(conn: &Connection, id: &str, doc: &Value) -> Result<()> {
 
 pub fn delete_draft(conn: &Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM component_drafts WHERE id = ?1 AND workspace_id = ?2", [id, db::WORKSPACE])?;
+    Ok(())
+}
+
+/// What someone did to an app and hasn't saved, and the revision they did it to. It changes nothing
+/// in the app and grants nothing: saving goes through a revision like any other change. The steps are
+/// given back as they were stored, so a damaged draft can't stop its app from opening.
+pub fn app_draft(conn: &Connection, app_id: &str) -> Result<Option<Value>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row("SELECT base_id, steps_json FROM app_drafts WHERE app_id = ?1", [app_id], |r| {
+            Ok(json!({ "baseId": r.get::<_, String>(0)?, "steps": r.get::<_, String>(1)? }))
+        })
+        .optional()?)
+}
+
+pub fn save_app_draft(conn: &Connection, app_id: &str, base_id: &str, steps: &Value) -> Result<()> {
+    if !steps.is_array() {
+        return Err(HostError::Invalid("a draft needs a list of steps".into()));
+    }
+    let json = steps.to_string();
+    if json.len() > DRAFT_BYTES {
+        return Err(HostError::Invalid("this draft is too large to keep".into()));
+    }
+    let based: bool = conn.prepare("SELECT 1 FROM revisions WHERE id = ?1 AND app_id = ?2")?.exists([base_id, app_id])?;
+    if !based {
+        return Err(HostError::NotFound(format!("{app_id} has no version {base_id}")));
+    }
+    conn.execute(
+        &format!("INSERT OR REPLACE INTO app_drafts (app_id, base_id, steps_json, updated_at) VALUES (?1, ?2, ?3, {})", db::NOW),
+        params![app_id, base_id, json],
+    )?;
+    Ok(())
+}
+
+pub fn delete_app_draft(conn: &Connection, app_id: &str) -> Result<()> {
+    conn.execute("DELETE FROM app_drafts WHERE app_id = ?1", [app_id])?;
     Ok(())
 }

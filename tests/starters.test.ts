@@ -150,7 +150,7 @@ describe("an extraction workbench", () => {
 
 describe("reuse", () => {
   it("has the same components doing unrelated jobs", () => {
-    const users = (id: string) => templates.filter((t) => Object.values(t.graph.instances).some((i) => i.package === `matter.${id}@1.0.0`)).map((t) => t.id);
+    const users = (id: string) => templates.filter((t) => Object.values(t.graph.instances).some((i) => i.package.startsWith(`matter.${id}@`))).map((t) => t.id);
     expect(users("data-table").length).toBeGreaterThanOrEqual(4);
     expect(users("extract-pattern")).toEqual(["text-toolkit", "documents"]);
     expect(users("make-csv")).toEqual(["csv-workbench", "extraction-workbench"]);

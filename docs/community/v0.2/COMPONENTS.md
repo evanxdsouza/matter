@@ -10,14 +10,14 @@ Every one has typed ports, settings with defaults, a "How to use it" note with a
 
 | Name | Package | What it does | Takes → gives |
 |---|---|---|---|
-| Read CSV | `matter.parse-csv@1.0.0` | Turns text from a spreadsheet into rows, with the column names and a count. | text → rows, columns, count, problem |
-| Write CSV | `matter.make-csv@1.0.0` | Turns rows into CSV text that a spreadsheet can open. | rows → text, count |
+| Read CSV | `matter.parse-csv@1.1.0` | Turns text from a spreadsheet into rows, with the column names and a count. | text → rows, columns, count, problem |
+| Write CSV | `matter.make-csv@1.1.0` | Turns rows into CSV text that a spreadsheet can open. | rows → text, count |
 | Read JSON | `matter.parse-json@1.0.0` | Turns JSON text into data other blocks can use, or says what's wrong with it. | text → data, valid, problem |
 | Write JSON | `matter.format-json@1.0.0` | Turns data into JSON text, laid out to read or packed small. | data → text |
 | Look Inside | `matter.look-inside@1.0.0` | Walks into nested data one name at a time and gives you the part you stop at. | data → value, rows, text, found |
 | Choose Columns | `matter.map-rows@1.0.0` | Keeps the columns you name, renames them and reaches inside nested data. | rows → rows, count |
 | Filter Rows | `matter.filter-rows@1.0.0` | Keeps the rows that match: contains, is, more than, empty and so on. | rows, search → rows, count |
-| Sort Rows | `matter.sort-rows@1.0.0` | Puts rows in order by one column. | rows → rows |
+| Sort Rows | `matter.sort-rows@1.1.0` | Puts rows in order by one column. | rows → rows |
 | Group Rows | `matter.group-rows@1.0.0` | Groups rows by a column and counts or adds up each group. | rows → groups, count |
 | Remove Duplicates | `matter.remove-duplicates@1.0.0` | Keeps the first of any rows that say the same thing. | rows → rows, removed |
 | Check Rows | `matter.check-rows@1.0.0` | Separates rows that are complete and correct from rows that need fixing, and says why. | rows → good, bad, valid, problems |

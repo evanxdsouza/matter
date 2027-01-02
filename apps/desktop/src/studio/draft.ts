@@ -8,6 +8,18 @@ import { versionsOf } from "../draft";
 export type Sample = { config: Record<string, unknown>; inputs: Record<string, unknown>; host: NonNullable<ComponentTest["host"]> };
 export type Draft = { id: string; manifest: Manifest; sample: Sample };
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Whether the workshop can open what was stored. An unfinished component can, whatever else is wrong with it. */
+export const isDraft = (doc: unknown): doc is Omit<Draft, "id"> => {
+  if (!isObject(doc) || !isObject(doc.manifest) || !isObject(doc.sample)) return false;
+  const { manifest: m, sample: s } = doc;
+  const { entry } = m;
+  const inside = isObject(entry) && (entry.type === "sandboxed" ? typeof entry.source === "string"
+    : entry.type === "composite" && isObject(entry.graph) && isObject(entry.graph.instances) && Array.isArray(entry.graph.edges));
+  return inside && [m.id, m.version, m.title].every((v) => typeof v === "string") && isObject(m.ports) && isObject(s.config) && isObject(s.inputs) && Array.isArray(s.host);
+};
+
 /** The id the draft's inner graph goes by while Compose has it open. No app has it. */
 export const INSIDE = "component-draft";
 

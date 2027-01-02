@@ -2,9 +2,9 @@
 import type { InstalledPackage } from "./builtins";
 import type { AppSummary } from "./apps";
 import { invoke } from "@tauri-apps/api/core";
-import { RevisionConflict, type Bundle, type Revision, type RevisionStore } from "@matter/runtime";
+import { RevisionConflict, type Bundle, type PatchOp, type Revision, type RevisionStore } from "@matter/runtime";
 import type { SchemaDefinition } from "@matter/protocol";
-import type { Draft } from "./studio/draft";
+import { isDraft, type Draft } from "./studio/draft";
 
 export type HostError = { code: string; message: string };
 
@@ -78,9 +78,24 @@ export const packageHost = {
   uninstall: (key: string) => invoke<void>("package_uninstall", { key }),
 };
 export const draftHost = {
-  list: async () => (await invoke<{ id: string; doc: Draft; updatedAt: string }[]>("drafts_list")).map((d) => ({ ...d.doc, id: d.id })),
+  /** `damaged` ones can't be opened, only deleted. */
+  list: async () => {
+    const drafts: Draft[] = [];
+    const damaged: { id: string; updatedAt: string }[] = [];
+    for (const { id, doc, updatedAt } of await invoke<{ id: string; doc: unknown; updatedAt: string }[]>("drafts_list")) {
+      if (isDraft(doc)) drafts.push({ ...doc, id });
+      else damaged.push({ id, updatedAt });
+    }
+    return { drafts, damaged };
+  },
   save: (draft: Draft) => invoke<void>("draft_save", { id: draft.id, doc: draft }),
   remove: (id: string) => invoke<void>("draft_delete", { id }),
+};
+/** An app's unsaved steps. `steps` comes back as the text that was stored, for the editor to make sense of. */
+export const appDraftHost = {
+  get: (appId: string) => invoke<{ baseId: string; steps: string } | null>("app_draft_get", { appId }),
+  save: (appId: string, baseId: string, steps: PatchOp[][]) => invoke<void>("app_draft_save", { appId, baseId, steps }),
+  remove: (appId: string) => invoke<void>("app_draft_delete", { appId }),
 };
 export type BackupInfo = { name: string; createdAt: number; automatic: boolean; records: number | null };
 export const recovery = {

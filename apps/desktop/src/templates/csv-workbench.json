@@ -29,13 +29,13 @@
         "package": "matter.first-text@1.0.0"
       },
       "rows": {
-        "package": "matter.parse-csv@1.0.0"
+        "package": "matter.parse-csv@1.1.0"
       },
       "filter": {
         "package": "matter.filter-rows@1.0.0"
       },
       "sort": {
-        "package": "matter.sort-rows@1.0.0"
+        "package": "matter.sort-rows@1.1.0"
       },
       "table": {
         "package": "matter.data-table@1.0.0"
@@ -44,7 +44,7 @@
         "package": "matter.statistics@1.0.0"
       },
       "write": {
-        "package": "matter.make-csv@1.0.0"
+        "package": "matter.make-csv@1.1.0"
       },
       "save": {
         "package": "matter.save-file@1.0.0",

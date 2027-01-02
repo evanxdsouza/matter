@@ -29,7 +29,7 @@
         "package": "matter.first-text@1.0.0"
       },
       "rows": {
-        "package": "matter.parse-csv@1.0.0"
+        "package": "matter.parse-csv@1.1.0"
       },
       "group": {
         "package": "matter.group-rows@1.0.0",

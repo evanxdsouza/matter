@@ -2,29 +2,77 @@
 // going from one to the other loses nothing, and both save the same way.
 import { useEffect, useMemo, useState } from "react";
 import type { Graph } from "@matter/protocol";
-import { describeGrant, type PatchOp, type Revision } from "@matter/runtime";
+import { applyPatch, describeGrant, type PatchOp, type Revision } from "@matter/runtime";
 import { useSession } from "./AppView";
 import { packages } from "./builtins";
-import { draftOf, NO_STEPS, prepareProposal, saveDraft, stepBack, stepForward, stepOn, type Steps } from "./draft";
-import { errorText, isHostError, revisionStore } from "./host";
+import { draftOf, NO_STEPS, prepareProposal, saveDraft, stepBack, stepForward, stepOn, stepsAfter, type Steps } from "./draft";
+import { appDraftHost, errorText, isHostError, revisionStore } from "./host";
 
-// By saved version, and kept while Matter is open, so looking at another app doesn't throw work away.
-// shortcut: gone when Matter quits, keep them in the host beside Workshop drafts if people ask.
-const kept = new Map<string, Steps>();
+// By app, so looking at another app doesn't throw work away. Each draft stays with the version it was
+// made on, whatever the app has moved on to. The host has a copy for when Matter quits.
+type Kept = { base: Revision; steps: Steps };
+const kept = new Map<string, Kept>();
 
-export const useDraft = (head: Revision) => {
-  const [steps, setSteps] = useState<Steps>(() => kept.get(head.id) ?? NO_STEPS);
+// One at a time, each writing the draft as it is by then: the host may finish two calls in either order.
+let writing: Promise<unknown> = Promise.resolve();
+const store = (appId: string) => {
+  const written = writing.then(() => {
+    const { base, steps } = kept.get(appId)!;
+    return steps.done.length ? appDraftHost.save(appId, base.id, steps.done) : appDraftHost.remove(appId);
+  });
+  writing = written.catch(() => undefined); // whoever asked for this one hears about it
+  return written;
+};
+
+const isSteps = (v: unknown): v is PatchOp[][] =>
+  Array.isArray(v) && v.every((step) => Array.isArray(step) && step.every((op) => typeof op === "object" && op !== null && "op" in op));
+
+/**
+ * Brings back what was left unsaved in an app, before it's drawn. Says so if that can't be used. The
+ * host's copy of it stays until there's a new draft to take its place.
+ */
+export const bringBack = async (appId: string): Promise<string | null> => {
+  if (kept.has(appId)) return null;
+  const left = await appDraftHost.get(appId);
+  if (!left) return null;
+  const base = await revisionStore.get(left.baseId);
+  try {
+    const done: unknown = JSON.parse(left.steps);
+    if (base?.appId === appId && isSteps(done) && applyPatch(base.graph, done.flat()).ok) {
+      kept.set(appId, { base, steps: { done, undone: [] } });
+      return null;
+    }
+  } catch {
+    // Not JSON, or a step with parts missing: unusable either way, and said below.
+  }
+  return "Changes you hadn't saved to this app can't be read, so they aren't here. The app itself is as you last saved it.";
+};
+
+/** `lasting` drafts are kept when Matter quits. One for an app that isn't made yet has nowhere to be kept. */
+export const useDraft = (head: Revision, { lasting = false } = {}) => {
+  // Read from the map each time: a save can finish after more was done, or after the person left.
+  const now = (): Kept => {
+    const mine = kept.get(head.appId);
+    return mine && (mine.steps.done.length || mine.base.id === head.id) ? mine : { base: head, steps: NO_STEPS };
+  };
+  const [, redraw] = useState({});
+  const keep = (next: Kept) => {
+    kept.set(head.appId, next);
+    redraw({});
+    if (lasting) store(head.appId).catch((e) => setError(`These changes will be lost if Matter closes before you save: ${errorText(e)}`));
+  };
+  const setSteps = (steps: Steps) => keep({ ...now(), steps });
+  const { base, steps } = now();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => void (steps.done.length ? kept.set(head.id, steps) : kept.delete(head.id)), [head.id, steps]);
 
-  const draft = useMemo(() => draftOf(head.graph, steps.done.flat(), packages), [head, steps]);
+  const draft = useMemo(() => draftOf(base.graph, steps.done.flat(), packages), [base, steps]);
   const errors = draft.diagnostics.filter((d) => d.severity === "error");
 
   /** One call is one thing the person did, and one Undo takes it back. */
   const push = (ops: PatchOp[]) => {
     if (!ops.length) return false;
-    const next = stepOn(steps, ops);
+    const next = stepOn(now().steps, ops);
     setError(next ? null : "That's a lot of changes at once. Save these, then carry on.");
     if (next) setSteps(next);
     return !!next;
@@ -40,22 +88,31 @@ export const useDraft = (head: Revision) => {
   };
   /** A bad connection never enters the draft. */
   const connect = (from: string, to: string, instead: PatchOp[] = []) => fits(from, to, instead) && push([...instead, { op: "connect", from, to }]);
+  // What's being saved can't be taken back halfway.
   const undo = () => {
+    if (saving) return;
     setError(null);
-    setSteps(stepBack);
+    setSteps(stepBack(now().steps));
   };
-  const redo = () => setSteps(stepForward);
+  const redo = () => setSteps(stepForward(now().steps));
   const discard = () => {
+    if (saving) return;
     setError(null);
-    setSteps(NO_STEPS);
+    keep({ base: head, steps: NO_STEPS });
+  };
+  /** The app moved on under this draft, and the person wants their changes on the version it's at now. */
+  const moveUp = () => {
+    setError(null);
+    keep({ ...now(), base: head });
   };
   const save = async (): Promise<Revision | null> => {
+    const { base: from, steps: { done } } = now();
     setSaving(true);
     setError(null);
     try {
-      const r = await saveDraft(revisionStore, packages, head, steps.done.flat(), `changed ${steps.done.length} thing${steps.done.length > 1 ? "s" : ""}`);
+      const r = await saveDraft(revisionStore, packages, from, done.flat(), `changed ${done.length} thing${done.length > 1 ? "s" : ""}`);
       if (r.ok) {
-        discard();
+        keep({ base: r.revision, steps: stepsAfter(now().steps, done) });
         return r.revision;
       }
       setError(r.error);
@@ -66,7 +123,7 @@ export const useDraft = (head: Revision) => {
     }
     return null;
   };
-  return { head, ...draft, errors, count: steps.done.length, ops: steps.done, canRedo: steps.undone.length > 0, saving, error, setError, push, fits, connect, undo, redo, discard, save };
+  return { head: base, latest: head, behind: base.id !== head.id, ...draft, errors, count: steps.done.length, ops: steps.done, canRedo: steps.undone.length > 0, saving, error, setError, push, fits, connect, undo, redo, discard, moveUp, save };
 };
 export type DraftTools = ReturnType<typeof useDraft>;
 

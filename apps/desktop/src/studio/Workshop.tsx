@@ -23,7 +23,7 @@ type Props = { start?: Draft; onOpenApp: (appId: string) => void; onBack: () => 
 const mine = () => [...packages.values()].filter((m) => m.apiVersion === "matter/v2" && !isBuiltIn(packageRef(m))).sort((a, b) => a.title.localeCompare(b.title) || byVersion(b.version, a.version));
 
 export const Workshop = ({ start, onOpenApp, onBack, find }: Props) => {
-  const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [bench, setBench] = useState<Awaited<ReturnType<typeof draftHost.list>> | null>(null);
   const [open, setOpen] = useState<Draft | null>(start ?? null);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export const Workshop = ({ start, onOpenApp, onBack, find }: Props) => {
 
   const refresh = useCallback(async () => {
     await refreshPackages();
-    setDrafts(await draftHost.list());
+    setBench(await draftHost.list());
   }, []);
   useEffect(() => {
     refresh().catch((e) => setError(errorText(e)));
@@ -74,14 +74,20 @@ export const Workshop = ({ start, onOpenApp, onBack, find }: Props) => {
         </div>
       </form>
       <h3>Not finished</h3>
-      {!drafts ? <p className="muted">Loading…</p> : drafts.length === 0 ? <p className="muted small">Nothing on the bench.</p> : (
+      {!bench ? <p className="muted">Loading…</p> : bench.drafts.length + bench.damaged.length === 0 ? <p className="muted small">Nothing on the bench.</p> : (
         <ul className="revisions">
-          {drafts.map((d) => (
+          {bench.drafts.map((d) => (
             <li key={d.id}>
               <Brick of={d.manifest} />
               <div><strong>{d.manifest.title}</strong><p className="muted small">{packageRef(d.manifest)}</p></div>
               <button className="icon-button danger" aria-label={`Delete the draft of ${d.manifest.title}`} title="Delete draft" onClick={() => run(async () => { await draftHost.remove(d.id); await refresh(); return `Deleted the draft of ${d.manifest.title}. Versions you saved are still installed.`; })}><Icon name="delete" /></button>
               <button onClick={() => setOpen(d)}>Open</button>
+            </li>
+          ))}
+          {bench.damaged.map((d) => (
+            <li key={d.id}>
+              <div><strong>A draft that can't be read</strong><p className="muted small">Last changed {new Date(d.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. A backup from before then may still have it.</p></div>
+              <button onClick={() => run(async () => { await draftHost.remove(d.id); await refresh(); return "Deleted the draft that couldn't be read."; })}>Delete</button>
             </li>
           ))}
         </ul>

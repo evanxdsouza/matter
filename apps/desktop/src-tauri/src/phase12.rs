@@ -273,3 +273,17 @@ fn drafts_are_kept_and_never_become_packages_on_their_own() {
     components::delete_draft(&c, "d1").unwrap();
     assert!(components::drafts(&c).unwrap().is_empty());
 }
+
+#[test]
+fn one_damaged_draft_does_not_hide_the_others() {
+    let c = db::tests::mem();
+    for id in ["good", "bad"] {
+        components::save_draft(&c, id, &json!({ "manifest": {} })).unwrap();
+    }
+    c.execute("UPDATE component_drafts SET doc_json = '{\"manif' WHERE id = 'bad'", []).unwrap();
+    let drafts = components::drafts(&c).unwrap();
+    let doc = |id: &str| drafts.iter().find(|d| d["id"] == id).unwrap()["doc"].clone();
+    assert_eq!((drafts.len(), doc("good"), doc("bad")), (2, json!({ "manifest": {} }), Value::Null));
+    components::delete_draft(&c, "bad").unwrap();
+    assert_eq!(components::drafts(&c).unwrap().len(), 1);
+}

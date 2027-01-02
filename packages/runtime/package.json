@@ -1,6 +1,6 @@
 {
   "name": "@matter/runtime",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -8,7 +8,7 @@
   "dependencies": {
     "@cfworker/json-schema": "^4.5.0",
     "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
-    "@matter/protocol": "0.1.0",
+    "@matter/protocol": "0.2.1",
     "quickjs-emscripten-core": "^0.32.0"
   }
 }

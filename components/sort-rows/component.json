@@ -3,7 +3,7 @@
   "kind": "component",
   "runtime": 1,
   "id": "matter.sort-rows",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Sort Rows",
   "description": "Puts rows in order by one column.",
   "documentation": "Connect rows and choose a column. Numbers go by size, words from A to Z, and blanks always go last. Example: Group Rows → Sort Rows by label → Chart.\n\nRows that tie keep the order they came in.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
@@ -175,6 +175,46 @@
       },
       "expect": {
         "error": "rows has to be a list"
+      }
+    },
+    {
+      "name": "numbers kept as text sort as numbers, before words",
+      "config": {
+        "column": "n"
+      },
+      "inputs": {
+        "rows": [
+          {
+            "n": "x"
+          },
+          {
+            "n": "100"
+          },
+          {
+            "n": "12.50"
+          },
+          {
+            "n": 9
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "n": 9
+            },
+            {
+              "n": "12.50"
+            },
+            {
+              "n": "100"
+            },
+            {
+              "n": "x"
+            }
+          ]
+        }
       }
     }
   ]

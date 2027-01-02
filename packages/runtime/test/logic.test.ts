@@ -41,6 +41,26 @@ describe("logic blocks", () => {
     stop();
   });
 
+  it.each([
+    ["trim", "Hello"], ["lowercase", "  hello "], ["uppercase", "  HELLO "], ["prefix", "+   Hello "], ["suffix", "  Hello + "], ["join", "  Hello + 7"],
+  ])("changes text by %s", async (op, expected) => {
+    const { world } = world3();
+    const g = graph("planner", { word: c("  Hello "), n: c(7), change: { package: lib("text-transform"), config: { op, text: "+ " } } }, ["word.value -> change.text", "n.value -> change.other"]);
+    const { session, stop } = start(world, g);
+    await session.idle();
+    expect(value(session.output("change", "value"))).toBe(expected);
+    stop();
+  });
+
+  it("joins to nothing without leaving the separator behind", async () => {
+    const { world } = world3();
+    const g = graph("planner", { word: c("Hello"), change: { package: lib("text-transform"), config: { op: "join", text: ", " } } }, ["word.value -> change.text"]);
+    const { session, stop } = start(world, g);
+    await session.idle();
+    expect(value(session.output("change", "value"))).toBe("Hello");
+    stop();
+  });
+
   it("an All Of with nothing connected is no answer, which keeps a button off", async () => {
     const { world } = world3();
     const g = graph("planner", { all: { package: lib("all-of") }, go: { package: lib11("button") }, add: { package: lib11("create-record"), config: { collectionId: "homework", values: { title: "x" } } } },

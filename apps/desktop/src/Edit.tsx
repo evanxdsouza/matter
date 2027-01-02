@@ -15,7 +15,7 @@ import { errorText } from "./host";
 import { Icon } from "./icons";
 import { gridFor, REGIONS } from "./layout";
 import { Picker } from "./Picker";
-import { ConfigForm, Connections, PanelForm, PreviewAccess, usePickers } from "./settings";
+import { Behind, ConfigForm, Connections, PanelForm, PreviewAccess, usePickers } from "./settings";
 import { nameOf, removeOps, renameOps } from "./simple";
 import { useNewAccess, usePreview, useUndoKeys, type DraftTools } from "./useDraft";
 
@@ -83,12 +83,13 @@ export const Edit = ({ draft, list, adding, onSaved, onLeave, onCompose, onData 
           <button aria-pressed={view === "arrange"} onClick={() => setView("arrange")}>Arrange</button>
           <button aria-pressed={view === "try"} onClick={() => setView("try")}>Try it</button>
         </div>
-        <button onClick={draft.undo} disabled={!count} title="Undo (⌘Z)">Undo</button>
+        <button onClick={draft.undo} disabled={!count || draft.saving} title="Undo (⌘Z)">Undo</button>
         <button onClick={draft.redo} disabled={!draft.canRedo} title="Redo (⇧⌘Z)">Redo</button>
-        {count ? <button onClick={() => (draft.discard(), setSaid("Put back to the version you saved."))}>Discard</button> : <button onClick={onLeave}>Done</button>}
-        <button className="primary" onClick={() => void save()} disabled={!count || errors.length > 0 || draft.saving}>{draft.saving ? "Saving…" : "Save"}</button>
+        {count ? <button disabled={draft.saving} onClick={() => (draft.discard(), setSaid("Put back to the version you saved."))}>Discard</button> : <button onClick={onLeave}>Done</button>}
+        <button className="primary" onClick={() => void save()} disabled={!count || errors.length > 0 || draft.behind || draft.saving}>{draft.saving ? "Saving…" : "Save"}</button>
       </div>
       {(error || preview.error) && <p className="message error" role="alert">{error ?? `The preview couldn't start: ${preview.error}`}</p>}
+      <Behind draft={draft} />
       <div className="compose-main">
         {view === "try" ? (
           <div className="preview" aria-label="Your changes, running">

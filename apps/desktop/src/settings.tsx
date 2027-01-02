@@ -11,6 +11,18 @@ import { dataHost, schemaHost, type CollectionInfo } from "./host";
 import { nameOf } from "./simple";
 import type { DraftTools } from "./useDraft";
 
+/** Says when the app has moved on since a draft was begun. Nothing of the draft lands on the new version unasked. */
+export const Behind = ({ draft }: { draft: DraftTools }) =>
+  draft.behind && (
+    <div className="notice" role="alert">
+      <p>You made these changes on version {draft.head.graph.revision}, and the app is now at version {draft.latest.graph.revision}. Your changes aren't in it.</p>
+      <div className="actions">
+        <button onClick={draft.moveUp}>Put them on version {draft.latest.graph.revision}</button>
+        <button onClick={draft.discard}>Throw them away</button>
+      </div>
+    </div>
+  );
+
 export type Pickers = { fields: string[]; collections: string[]; conditions: string[] };
 
 /** What a setting can be chosen from: the app's lists, the fields of what reaches a block, and yes/no outputs. */

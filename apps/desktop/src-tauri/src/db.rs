@@ -751,6 +751,7 @@ pub fn delete_app(conn: &mut Connection, app_id: &str) -> Result<()> {
     tx.execute("DELETE FROM records WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM collections WHERE workspace_id = ?1 AND app_id = ?2", [WORKSPACE, app_id])?;
     tx.execute("DELETE FROM component_state WHERE app_id = ?1", [app_id])?;
+    tx.execute("DELETE FROM app_drafts WHERE app_id = ?1", [app_id])?;
     tx.execute("DELETE FROM grants WHERE app_id = ?1", [app_id])?;
     tx.execute("UPDATE evolutions SET undoes = NULL WHERE app_id = ?1", [app_id])?; // they point at each other
     tx.execute("DELETE FROM evolutions WHERE app_id = ?1", [app_id])?;

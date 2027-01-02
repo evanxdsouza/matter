@@ -1,7 +1,7 @@
 //! Changing an app on the real store: the host works out access for itself, saves all or nothing,
 //! and keeps a history that can be taken back without touching anybody's records.
 
-use crate::db::{self, NewRevision, Result};
+use crate::db::{self, HostError, NewRevision, Result};
 use crate::changes::{self, apply, check, Change, Staged};
 use crate::{components, packages};
 use rusqlite::Connection;
@@ -218,4 +218,33 @@ fn a_store_from_before_this_opens_and_keeps_everything() {
     assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 6);
     go(&c, &adding(&c, "x", "matter.text-view@1.0.0", vec![])).unwrap();
     assert!(components::flatten(&c, &db::head(&c, "a").unwrap().unwrap().graph).is_ok());
+}
+
+#[test]
+fn unsaved_changes_to_an_app_outlive_matter_and_go_with_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("matter.db");
+    let steps = json!([[{ "op": "removeInstance", "id": "type" }]]);
+    {
+        let mut c = db::open(&file).unwrap();
+        let graph = json!({ "schemaVersion": 1, "appId": "a", "revision": 1, "instances": {}, "edges": [], "layout": { "panels": [] } });
+        db::commit_revision(&mut c, &NewRevision { id: "r1".into(), app_id: "a".into(), parent_id: None, graph, author: "user".into(), reason: "start".into() }, None, &[], &BTreeSet::new()).unwrap();
+        components::save_app_draft(&c, "a", "r1", &steps).unwrap();
+    }
+    let mut c = db::open(&file).unwrap();
+    let left = components::app_draft(&c, "a").unwrap().unwrap();
+    assert_eq!(left["baseId"], "r1");
+    assert_eq!(serde_json::from_str::<Value>(left["steps"].as_str().unwrap()).unwrap(), steps);
+    assert_eq!(db::head(&c, "a").unwrap().unwrap().id, "r1", "a draft is not a version");
+
+    assert!(matches!(components::save_app_draft(&c, "a", "r9", &steps), Err(HostError::NotFound(_))));
+    assert!(matches!(components::save_app_draft(&c, "b", "r1", &steps), Err(HostError::NotFound(_))));
+    assert!(matches!(components::save_app_draft(&c, "a", "r1", &json!("no")), Err(HostError::Invalid(_))));
+    assert!(matches!(components::save_app_draft(&c, "a", "r1", &json!(["x".repeat(2_000_001)])), Err(HostError::Invalid(_))));
+
+    c.execute("UPDATE app_drafts SET steps_json = '[[{'", []).unwrap();
+    assert_eq!(components::app_draft(&c, "a").unwrap().unwrap()["steps"], "[[{", "a damaged one is handed over, not an error");
+
+    db::delete_app(&mut c, "a").unwrap();
+    assert!(components::app_draft(&c, "a").unwrap().is_none());
 }

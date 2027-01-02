@@ -10,6 +10,8 @@ A local-first platform for making your own desktop software from blocks. Put blo
 
 Download the `.dmg` from [Releases](https://github.com/evanxdsouza/matter/releases), open it, and drag Matter Community to Applications.
 
+The download can be older than what's described here. This is the source of 0.2.1; to run it before there's a release of it, [build it](#build-it).
+
 The beta isn't signed with an Apple Developer ID yet, so macOS refuses to open it the first time. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once.
 
 Press **Start building**. Nothing needs an account, and most ready-made apps work offline. A few blocks ask an AI model; for those, paste a key of your own (Anthropic, OpenAI, or a server that works like OpenAI's) on the first screen or later under **AI key**.

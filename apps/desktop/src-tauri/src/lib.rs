@@ -256,6 +256,21 @@ async fn draft_delete(host: State<'_, Host>, id: String) -> Result<()> {
     host.db(|c| components::delete_draft(c, &id))
 }
 
+#[tauri::command]
+async fn app_draft_get(host: State<'_, Host>, app_id: String) -> Result<Option<serde_json::Value>> {
+    host.db(|c| components::app_draft(c, &app_id))
+}
+
+#[tauri::command]
+async fn app_draft_save(host: State<'_, Host>, app_id: String, base_id: String, steps: serde_json::Value) -> Result<()> {
+    host.db(|c| components::save_app_draft(c, &app_id, &base_id, &steps))
+}
+
+#[tauri::command]
+async fn app_draft_delete(host: State<'_, Host>, app_id: String) -> Result<()> {
+    host.db(|c| components::delete_app_draft(c, &app_id))
+}
+
 /// A block asking for something outside its app's collections. `admit` checks it against the
 /// host's own graph and grants; only then does any dialog open or anything leave this computer.
 #[tauri::command]
@@ -806,6 +821,9 @@ pub fn run(context: tauri::Context<Wry>, edition: Edition) {
         drafts_list,
         draft_save,
         draft_delete,
+        app_draft_get,
+        app_draft_save,
+        app_draft_delete,
         capability_request,
         capability_cancel,
         files_release,

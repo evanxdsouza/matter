@@ -3,10 +3,10 @@
   "kind": "component",
   "runtime": 1,
   "id": "matter.make-csv",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Write CSV",
   "description": "Turns rows into CSV text that a spreadsheet can open.",
-  "documentation": "Connect rows, then connect its text to Save to File. Example: Filter Rows → Write CSV → Save to File, with the file named rows.csv.\n\nA cell with a comma, a quote or a line break is quoted. Guarding formulas puts an apostrophe before a cell that starts with =, +, - or @; turn it on for rows that came from someone you don't know.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "documentation": "Connect rows, then connect its text to Save to File. Example: Filter Rows → Write CSV → Save to File, with the file named rows.csv.\n\nA cell is quoted if it has a separator, a quote or a line break in it, has spaces at either end, or is text that looks like a number. Read CSV gives the same text back. Guarding formulas puts an apostrophe before a cell that starts with =, +, - or @; turn it on for rows that came from someone you don't know.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
   "ports": {
     "inputs": {
       "rows": {
@@ -148,6 +148,42 @@
       },
       "expect": {
         "error": "rows has to be a list"
+      }
+    },
+    {
+      "name": "quotes text a reader would change",
+      "inputs": {
+        "rows": [
+          {
+            "a": " x",
+            "b": "42",
+            "c": 42,
+            "d": "p;q|r"
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "a,b,c,d\r\n\" x\",\"42\",42,\"p;q|r\""
+        }
+      }
+    },
+    {
+      "name": "an empty row in one column isn't a blank line",
+      "inputs": {
+        "rows": [
+          {
+            "a": ""
+          },
+          {
+            "a": "x"
+          }
+        ]
+      },
+      "expect": {
+        "outputs": {
+          "text": "a\r\n\"\"\r\nx"
+        }
       }
     }
   ]

@@ -23,7 +23,7 @@ import { DataManager } from "./data/DataManager";
 import { Cover } from "./bricks";
 import { Icon } from "./icons";
 import { Tour, STEPS, type Mode } from "./Tour";
-import { useDraft } from "./useDraft";
+import { bringBack, useDraft } from "./useDraft";
 import { Welcome, type Profile } from "./Welcome";
 
 type Boot =
@@ -32,7 +32,7 @@ type Boot =
   | { state: "library"; apps: AppSummary[]; note?: string; look?: Look }
   | { state: "workshop" }
   | { state: "broken"; error: string }
-  | { state: "ready"; app: AppSummary; revision: Revision; way?: "blocks" | "edition" };
+  | { state: "ready"; app: AppSummary; revision: Revision; way?: "blocks" | "edition"; trouble: string | null };
 
 const LAST_APP = "matter.lastApp";
 const PROFILE = "matter.profile";
@@ -65,8 +65,9 @@ const Shell = ({ templates }: { templates: Template[] }) => {
       if (!opened.ok) return setBoot({ state: "broken", error: opened.error });
       const app = (await appLibrary.list()).find((a) => a.id === appId);
       if (!app) return setBoot({ state: "broken", error: `there's no app ${appId}` });
+      const trouble = await bringBack(appId);
       localStorage.setItem(LAST_APP, appId);
-      setBoot({ state: "ready", app, revision: opened.revision, way });
+      setBoot({ state: "ready", app, revision: opened.revision, way, trouble });
     } catch (e) {
       setBoot({ state: "broken", error: errorText(e) });
     }
@@ -170,6 +171,7 @@ const Shell = ({ templates }: { templates: Template[] }) => {
       name={boot.app.name}
       revision={boot.revision}
       way={boot.way}
+      trouble={boot.trouble}
       onChanged={(revision) => setBoot({ ...boot, revision })}
       onLibrary={() => {
         localStorage.removeItem(LAST_APP);
@@ -181,14 +183,14 @@ const Shell = ({ templates }: { templates: Template[] }) => {
   );
 };
 
-type WorkspaceProps = { common: () => Promise<Command[]>; name: string; revision: Revision; way?: "blocks" | "edition"; onChanged: (r: Revision) => void; onLibrary: () => void };
+type WorkspaceProps = { common: () => Promise<Command[]>; name: string; revision: Revision; way?: "blocks" | "edition"; trouble: string | null; onChanged: (r: Revision) => void; onLibrary: () => void };
 
-const Workspace = ({ common, name, revision, way, onChanged, onLibrary }: WorkspaceProps) => {
+export const Workspace = ({ common, name, revision, way, trouble, onChanged, onLibrary }: WorkspaceProps) => {
   const { graph } = revision;
   const live = useSession(graph);
   const session = live && "session" in live ? live.session : null;
   const [mode, setMode] = useState<Mode>(way === "blocks" ? "change" : "app");
-  const draft = useDraft(revision);
+  const draft = useDraft(revision, { lasting: true });
   // Counts the times someone asked to add a block, so Edit opens on the picker each time.
   const [adding, setAdding] = useState(way === "blocks" ? 1 : 0);
   const [list, setList] = useState("");
@@ -205,7 +207,7 @@ const Workspace = ({ common, name, revision, way, onChanged, onLibrary }: Worksp
   const onStep = useCallback((step: number) => setTour((t) => t && { ...t, step }), []);
   // Bumped after an install so views re-read the package index.
   const [, setInstalls] = useState(0);
-  const [status, setStatus] = useState<{ text: string; failed?: boolean } | null>(null);
+  const [status, setStatus] = useState<{ text: string; failed?: boolean } | null>(trouble === null ? null : { text: trouble, failed: true });
   const [busy, setBusy] = useState<string | null>(null);
 
   // Good news clears itself; a failure stays until it's read.

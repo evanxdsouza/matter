@@ -22,7 +22,7 @@ import { REGIONS } from "./layout";
 import { tint, tintOf } from "./bricks";
 import { autoLayout, versionsOf } from "./draft";
 import { Picker } from "./Picker";
-import { ConfigForm, Connections, PanelForm, PreviewAccess, usePickers, type Pickers } from "./settings";
+import { Behind, ConfigForm, Connections, PanelForm, PreviewAccess, usePickers, type Pickers } from "./settings";
 import { Extract } from "./studio/Extract";
 import { useNewAccess, usePreview, useUndoKeys, type DraftTools } from "./useDraft";
 
@@ -160,13 +160,14 @@ export const Compose = ({ draft, session, onSaved, onEdit, inside }: Props) => {
           <button aria-pressed={view === "graph"} onClick={() => setView("graph")}>Blocks</button>
           <button aria-pressed={view === "preview"} onClick={() => setView("preview")}>Preview</button>
         </div>
-        <button onClick={undo} disabled={!count} title="Undo (⌘Z)">Undo</button>
+        <button onClick={undo} disabled={!count || draft.saving} title="Undo (⌘Z)">Undo</button>
         <button onClick={redo} disabled={!draft.canRedo} title="Redo (⇧⌘Z)">Redo</button>
-        <button onClick={discard} disabled={!count}>Discard</button>
-        <button className="primary" onClick={save} disabled={!count || errors.length > 0 || draft.saving}>
+        <button onClick={discard} disabled={!count || draft.saving}>Discard</button>
+        <button className="primary" onClick={save} disabled={!count || errors.length > 0 || draft.behind || draft.saving}>
           {draft.saving ? "Saving…" : "Save"}
         </button>
       </div>}
+      <Behind draft={draft} />
       <div className="compose-main">
         {view === "preview" ? (
           <div className="preview" aria-label="Preview of the draft">

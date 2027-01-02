@@ -3,10 +3,10 @@
   "kind": "component",
   "runtime": 1,
   "id": "matter.parse-csv",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Read CSV",
   "description": "Turns text from a spreadsheet into rows, with the column names and a count.",
-  "documentation": "Connect text, from a picked file or a text box. Example: File Picker → Document Text → Read CSV → Data Table.\n\nNumbers with a leading zero, such as a phone number, stay as text. Two columns with one name become name and name 2. If the rows are too big to pass on, it keeps the first ones and says how many.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
+  "documentation": "Connect text, from a picked file or a text box. Example: File Picker → Document Text → Read CSV → Data Table.\n\nCells come through as they are, spaces and empty rows included. A number becomes a number only if nothing is lost: 007, 1.10 and anything in quotes stay as text. Two columns with one name become name and name 2. If the rows are too big to pass on, it keeps the first ones and says how many.\n\nRuns sealed off: no files, no web, no other data. It gets at most 1 MB and one second a time; past that it stops and says so.",
   "ports": {
     "inputs": {
       "text": {
@@ -57,6 +57,11 @@
         "type": "boolean",
         "title": "Read numbers as numbers",
         "default": true
+      },
+      "trim": {
+        "type": "boolean",
+        "title": "Trim spaces around cells",
+        "default": false
       }
     }
   },
@@ -205,6 +210,166 @@
             }
           ],
           "problem": "A quote was opened and never closed, so the last row may have swallowed others."
+        }
+      }
+    },
+    {
+      "name": "keeps spaces",
+      "inputs": {
+        "text": " a ,b\n\"  x  \",  y "
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              " a ": "  x  ",
+              "b": "  y "
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "trims what isn't in quotes when asked",
+      "config": {
+        "trim": true
+      },
+      "inputs": {
+        "text": "a, b\n\"  x  \", 5 "
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": "  x  ",
+              "b": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "keeps empty rows, but not gaps",
+      "inputs": {
+        "text": "a,b\n1,2\n,\n\n3,4\n"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": 1,
+              "b": 2
+            },
+            {
+              "a": "",
+              "b": ""
+            },
+            {
+              "a": 3,
+              "b": 4
+            }
+          ],
+          "count": 3
+        }
+      }
+    },
+    {
+      "name": "a blank line in one column is an empty cell",
+      "inputs": {
+        "text": "a\nx\n\n\"\"\ny\n"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": "x"
+            },
+            {
+              "a": ""
+            },
+            {
+              "a": ""
+            },
+            {
+              "a": "y"
+            }
+          ],
+          "count": 4
+        }
+      }
+    },
+    {
+      "name": "keeps text that only looks like a number",
+      "inputs": {
+        "text": "id\n\"12345\"\n1.10\n-0\n123456789012345.123456789\n42"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "id": "12345"
+            },
+            {
+              "id": "1.10"
+            },
+            {
+              "id": "-0"
+            },
+            {
+              "id": "123456789012345.123456789"
+            },
+            {
+              "id": 42
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "isn't fooled by separators in quotes",
+      "inputs": {
+        "text": "d;\"a,b,c \"\"x\"\", y\";e\n1;2;3"
+      },
+      "expect": {
+        "outputs": {
+          "columns": [
+            "d",
+            "a,b,c \"x\", y",
+            "e"
+          ],
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "nor by a new line in quotes",
+      "inputs": {
+        "text": "\"a\nb;c\";d;e\n1;2;3"
+      },
+      "expect": {
+        "outputs": {
+          "columns": [
+            "a\nb;c",
+            "d",
+            "e"
+          ],
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "keeps a return inside a cell and drops the one ending a line",
+      "inputs": {
+        "text": "a,b\r\nx\ry,\"1\r\n2\"\r\n"
+      },
+      "expect": {
+        "outputs": {
+          "rows": [
+            {
+              "a": "x\ry",
+              "b": "1\r\n2"
+            }
+          ]
         }
       }
     }

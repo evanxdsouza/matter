@@ -42,7 +42,7 @@
         "package": "matter.data-table@1.0.0"
       },
       "write": {
-        "package": "matter.make-csv@1.0.0",
+        "package": "matter.make-csv@1.1.0",
         "config": {
           "guard": true
         }

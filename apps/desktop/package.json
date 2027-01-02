@@ -1,6 +1,6 @@
 {
   "name": "@matter/desktop",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.3",
-    "@matter/protocol": "0.1.0",
-    "@matter/runtime": "0.1.0",
+    "@matter/protocol": "0.2.1",
+    "@matter/runtime": "0.2.1",
     "@tauri-apps/api": "^2.13.0",
     "@xyflow/react": "^13.1.0",
     "pdfjs-dist": "^5.7.284",
